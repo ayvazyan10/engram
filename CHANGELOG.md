@@ -9,6 +9,14 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ## [Unreleased]
 
+## [0.15.3] — 2026-11-30
+
+Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.15.3, and the Claude Desktop extension bundle 0.15.3. Private workspace versions unchanged.
+
+### Fixed
+
+- **The stale-build notice no longer reads as "Engram is down".** When the running MCP or HTTP server is older than the installed build, the SessionStart notice now says the memory tools work now and a restart only loads the new build. The old wording ("was started before the installed build — restart the client") led an agent to skip memory for a whole session.
+
 ## [0.15.2] — 2026-11-27
 
 Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.15.2, and the Claude Desktop extension bundle 0.15.2. Private workspace versions unchanged.
