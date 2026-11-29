@@ -44,7 +44,7 @@ describe('ConnectClients', () => {
       'Use the plugin or engram setup, never both: with both, Engram is connected twice and every session is stored twice.'
     );
     expect(screen.getByRole('radio', { name: 'Plugin (recommended)' })).toBeChecked();
-    expect(screen.getByText(/\/plugin marketplace add ayvazyan10\/engram/)).toHaveTextContent('/plugin install engram@engram');
+    expect(screen.getByText(/\/plugin marketplace add ayvazyan10\/engram/)).toHaveTextContent('/plugin install engram-ayvazyan@engram');
     expect(screen.queryByText(/cli setup/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('radio', { name: 'engram setup' }));
