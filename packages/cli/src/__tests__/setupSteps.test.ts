@@ -19,6 +19,7 @@ import {
   checkPrerequisites,
   recordBuild,
   currentBuildStatus,
+  claudePluginEnabled,
   configureMcpClient,
   setupClaudeCode,
   refreshClaudeHooks,
@@ -166,7 +167,10 @@ describe('configureMcpClient', () => {
     expect(fs.existsSync(path.join(home, '.mcp.json'))).toBe(false);
     expect(output()).toContain('Prefer the Claude Code plugin instead (do not use both):');
     expect(output()).toContain('/plugin marketplace add ayvazyan10/engram');
-    expect(output()).toContain('/plugin install engram@engram');
+    expect(output()).toContain('/plugin install engram-ayvazyan@engram');
+    expect(claudePluginEnabled({ enabledPlugins: { 'engram@engram': false, 'engram-ayvazyan@engram': true } })).toBe(true);
+    expect(claudePluginEnabled({ enabledPlugins: { 'engram-ayvazyan@another-marketplace': true } })).toBe(true);
+    expect(claudePluginEnabled({ enabledPlugins: { 'engram-ayvazyan@engram': 'true', 'engram@other': true } })).toBe(false);
   });
 
   it.each(['claude-code', 'claude', 'claudecode'])('leaves %s MCP to an enabled plugin', (source) => {
@@ -295,7 +299,7 @@ describe('setupClaudeCode', () => {
         ENGRAM_NAMESPACE_MODE: config.namespaceMode,
       },
     });
-    expect(output().match(/\/plugin install engram@engram/g)).toHaveLength(1);
+    expect(output().match(/\/plugin install engram-ayvazyan@engram/g)).toHaveLength(1);
 
     const settings = JSON.parse(fs.readFileSync(paths.settings, 'utf8'));
     const commands = Object.values(settings.hooks as Record<string, Array<{ hooks: Array<{ command: string }> }>>)
@@ -487,7 +491,7 @@ describe('setup command', () => {
 
       expect(result.error).toBeUndefined();
       expect(result.status, stdout).toBe(0);
-      expect(stdout.match(/\/plugin install engram@engram/g) ?? []).toHaveLength(adviceCount);
+      expect(stdout.match(/\/plugin install engram-ayvazyan@engram/g) ?? []).toHaveLength(adviceCount);
       // A second write would create a backup of the freshly registered MCP config.
       expect(fs.readdirSync(home).filter((file) => file.endsWith('.bak'))).toEqual([]);
       expect(stdout).toContain('Engram installed');

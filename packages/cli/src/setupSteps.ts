@@ -188,7 +188,9 @@ export function writeGlobalRules(home: string, skipped: string[], source?: strin
 }
 
 export function claudePluginEnabled(settings: Record<string, unknown>): boolean {
-  return configObject(settings.enabledPlugins, 'enabledPlugins')['engram@engram'] === true;
+  return Object.entries(configObject(settings.enabledPlugins, 'enabledPlugins')).some(
+    ([id, enabled]) => enabled === true && (id === 'engram@engram' || id.startsWith('engram-ayvazyan@')),
+  );
 }
 
 /** Both Claude setup paths must leave MCP and hooks to an enabled plugin. */
@@ -204,7 +206,7 @@ function shouldConfigureClaudeCode(settings: string, skipped: string[]): boolean
   }
   console.log('  Prefer the Claude Code plugin instead (do not use both):');
   console.log('  /plugin marketplace add ayvazyan10/engram');
-  console.log('  /plugin install engram@engram');
+  console.log('  /plugin install engram-ayvazyan@engram');
   return true;
 }
 

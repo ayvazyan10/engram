@@ -83,14 +83,14 @@ Run these commands in Claude Code:
 
 ```text
 /plugin marketplace add ayvazyan10/engram
-/plugin install engram@engram
+/plugin install engram-ayvazyan@engram
 ```
 
-The marketplace points to `plugins/engram/`. Its `.claude-plugin/plugin.json` declares version `0.15.2`, `.mcp.json` launches `engram-mcp` via `npx` at `@latest`, and `hooks/hooks.json` registers three command hooks. SessionStart runs `engram-session-start` and returns project context when available.
+The marketplace points to `plugins/engram/`. Its `.claude-plugin/plugin.json` declares version `0.15.2`. The `.mcp.json` entry launches `engram-mcp` via `npx` and pins it to the plugin version, so MCP updates arrive with plugin updates. The `hooks/hooks.json` file registers three command hooks. SessionStart runs `engram-session-start` and returns project context when available.
 
 SessionEnd saves a transcript summary on exit or `/clear` and skips `resume`. After a Write, Edit or MultiEdit to a Claude project memory Markdown file, PostToolUse mirrors its contents into the same local database. SessionEnd launches `engram-store-session` and PostToolUse launches `engram-store-memory-file` in the background. SessionStart runs in the foreground. The plugin MCP entry defaults `ENGRAM_SOURCE` to `claude-code`, `ENGRAM_NAMESPACE_MODE` to `project` and `ENGRAM_ADMIN_TOOLS` to `0`. Edits reuse the file’s Engram record, and the mirror skips `MEMORY.md`. Node.js 22 or newer and npm are required.
 
-With the default `ENGRAM_SOURCE=claude-code` and global rules enabled, the plugin’s `@latest` MCP entry refreshes `~/.claude/CLAUDE.md` on launch. Hook changes arrive with the versioned plugin. Claude Code defaults to manual updates for third-party marketplaces. Run `claude plugin update engram@engram` and start a new session, or enable marketplace auto-update. [Claude Code plugin updates](https://code.claude.com/docs/en/plugins/host-marketplace#keep-users-up-to-date)
+With the default `ENGRAM_SOURCE=claude-code` and global rules enabled, the MCP server refreshes `~/.claude/CLAUDE.md` on launch. Hook changes also arrive with plugin updates. Claude Code defaults to manual updates for third-party marketplaces. Run `claude plugin update engram-ayvazyan@engram` and start a new session, or enable marketplace auto-update. [Claude Code plugin updates](https://code.claude.com/docs/en/plugins/host-marketplace#keep-users-up-to-date)
 
 The MCP server exposes Engram as native tools inside any MCP-compatible AI client. No API calls needed — your AI uses `store_memory`, `recall_context`, etc. directly as tool calls.
 

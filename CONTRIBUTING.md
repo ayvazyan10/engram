@@ -134,6 +134,12 @@ ESLint runs via `pnpm turbo run lint`. Fix issues before opening a PR.
 
 ---
 
+## Release
+
+For each version bump, update `CHANGELOG.md`, `SKILL.md`, `packages/{core,mcp,cli}/package.json`, `packages/mcpb/manifest.json`, `DEFAULT_VERSION` in `packages/mcpb/server/index.js`, `plugins/engram/.claude-plugin/plugin.json`, and the MCP package pins in `plugins/engram/.mcp.json` and `plugins/engram/hooks/hooks.json`.
+
+---
+
 ## Questions?
 
 Open a [GitHub Discussion](https://github.com/ayvazyan10/engram/discussions) — not an issue — for questions, ideas, and general conversation.
