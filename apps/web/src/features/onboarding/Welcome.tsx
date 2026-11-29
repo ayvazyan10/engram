@@ -46,7 +46,7 @@ export const CLIENTS: { id: string; name: string; setups: ClientSetup[]; note?: 
       {
         label: 'Plugin (recommended)',
         where: 'Run these two commands inside Claude Code:',
-        code: '/plugin marketplace add ayvazyan10/engram\n/plugin install engram-ayvazyan@engram',
+        code: '/plugin marketplace add ayvazyan10/engram\n/plugin install engram@engram',
       },
       {
         label: 'engram setup',
