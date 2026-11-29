@@ -120,8 +120,8 @@ async function staleServerNotice(installed: string): Promise<string> {
         if (!bin || await realpath(bin).catch(() => '') !== filename) continue;
       }
       return kind === 'MCP'
-        ? `Engram MCP in this session was started before the installed v${installed} build — restart the client to load it.`
-        : 'An Engram HTTP server was started before the installed build. Run `engram stop` then `engram start` to load it.';
+        ? `Engram MCP in this session runs an older build than the installed v${installed}. The memory tools work now; restart the client to load the new build.`
+        : 'An Engram HTTP server runs an older build than the installed one. It works now; run `engram stop` then `engram start` to load the new build.';
     }
   }
   return '';
