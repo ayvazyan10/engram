@@ -9,6 +9,10 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ## [Unreleased]
 
+## [0.16.0] — 2026-11-30
+
+Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.16.0, and the Claude Desktop extension bundle 0.16.0. Private workspace versions unchanged.
+
 ### Changed
 
 - **Memory search uses a higher default similarity threshold.** `search_memory`, `brain.search()`, `POST /api/search` and `engram search` now use a minimum cosine similarity of 0.45, up from 0.3. Hybrid search can still return keyword matches below this threshold.
