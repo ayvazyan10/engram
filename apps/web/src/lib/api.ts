@@ -287,7 +287,7 @@ export const api = {
       body: JSON.stringify({ query, maxTokens, namespace: namespace ?? undefined, global: namespace === null ? true : undefined }),
     }),
 
-  /** `threshold` is the server's cosine floor (0.3 when left out). */
+  /** `threshold` is the server's cosine floor (0.45 when left out). */
   search: (query: string, topK = 10, types?: string[], namespace?: string | null, threshold?: number) =>
     request<{ count: number; results: unknown[] }>('/search', {
       method: 'POST',

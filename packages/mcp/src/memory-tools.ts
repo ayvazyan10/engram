@@ -12,25 +12,25 @@ export function registerMemoryTools(context: ToolContext): void {
 }
 
 function registerStoreMemory({ server, brain, ensureInitialized, syncEngine, clientSource }: ToolContext): void {
-  server.tool(
-    'store_memory',
-    'Store durable facts, decisions, conventions, fixes, or user preferences in persistent memory, following the user\'s wishes about what to store.',
-    {
-      content: z.string().min(1).describe('The content to store as a memory'),
-      type: z.enum(['episodic', 'semantic', 'procedural']).optional().default('episodic')
-        .describe('Memory type: episodic (events/conversations), semantic (facts/knowledge), procedural (patterns/skills)'),
-      source: z.string().optional().describe('Source system storing this memory'),
-      tags: z.array(z.string()).optional().describe('Tags for categorization'),
-      importance: z.number().min(0).max(1).optional().describe('Importance score 0.0–1.0 (default varies by type)'),
-      concept: z.string().optional().describe('For semantic memories: the concept name'),
-      sessionId: z.string().optional().describe('Session ID to group related episodic memories'),
-      namespace: z.string().optional().describe(brain.getNamespace()
-        ? 'Leave unset to store in the current project.'
-        : 'Set the project namespace for a project-specific memory. Omitting it stores the memory globally.'),
-      global: z.boolean().optional().describe('true only for facts about the user that hold in every project.'),
-    },
-    { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-    async ({ content, type, source, tags, importance, concept, sessionId, namespace, global }) => {
+  server.registerTool(
+    'store_memory', {
+      description: 'Store durable facts, decisions, conventions, fixes, or user preferences in persistent memory, following the user\'s wishes about what to store.',
+      inputSchema: z.strictObject({
+        content: z.string().min(1).describe('The content to store as a memory'),
+        type: z.enum(['episodic', 'semantic', 'procedural']).optional().default('episodic')
+          .describe('Memory type: episodic (events/conversations), semantic (facts/knowledge), procedural (patterns/skills)'),
+        source: z.string().optional().describe('Source system storing this memory'),
+        tags: z.array(z.string()).optional().describe('Tags for categorization'),
+        importance: z.number().min(0).max(1).optional().describe('Importance score 0.0–1.0 (default varies by type)'),
+        concept: z.string().optional().describe('For semantic memories: the concept name'),
+        sessionId: z.string().optional().describe('Session ID to group related episodic memories'),
+        namespace: z.string().optional().describe(brain.getNamespace()
+          ? 'Leave unset to store in the current project.'
+          : 'Set the project namespace for a project-specific memory. Omitting it stores the memory globally.'),
+        global: z.boolean().optional().describe('true only for facts about the user that hold in every project.'),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    }, async ({ content, type, source, tags, importance, concept, sessionId, namespace, global }) => {
       await ensureInitialized();
       const result = await brain.store({ content, type, source: source ?? clientSource(), tags,
         importance, concept, sessionId, namespace: global ? null : namespace });
@@ -44,8 +44,7 @@ function registerStoreMemory({ server, brain, ensureInitialized, syncEngine, cli
       const response = {
         id: result.memory.id, type: result.memory.type,
         importance: result.memory.importance, deduplicated: result.deduplicated ?? false,
-        message: candidates.length
-          ? `Possible conflicts: ${candidates.length} existing memory/memories.`
+        message: candidates.length ? `Possible conflicts: ${candidates.length} existing memory/memories.`
           : 'Memory stored successfully',
         ...(candidates.length ? {
           contradictionCandidates: {
@@ -59,23 +58,22 @@ function registerStoreMemory({ server, brain, ensureInitialized, syncEngine, cli
         } : {}),
       };
       return { content: [{ type: 'text', text: JSON.stringify(response) }] };
-    }
-  );
+    });
 }
 
 function registerUpdateMemory({ server, brain, ensureInitialized, syncEngine }: ToolContext): void {
-  server.tool(
-    'update_memory',
-    'Correct a stale fact or edit an existing memory by its full ID or unique prefix of at least 8 characters.',
-    {
-      id: z.string().describe('Memory ID or unique prefix (at least 8 characters)'),
-      content: z.string().min(1).optional().describe('Replacement memory content'),
-      importance: z.number().min(0).max(1).optional().describe('Importance score 0.0–1.0'),
-      tags: z.array(z.string()).optional().describe('Replacement tags'),
-      concept: z.string().optional().describe('Replacement concept name'),
-    },
-    { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
-    async ({ id, ...updates }) => {
+  server.registerTool(
+    'update_memory', {
+      description: 'Correct a stale fact or edit an existing memory by its full ID or unique prefix of at least 8 characters.',
+      inputSchema: z.strictObject({
+        id: z.string().describe('Memory ID or unique prefix (at least 8 characters)'),
+        content: z.string().min(1).optional().describe('Replacement memory content'),
+        importance: z.number().min(0).max(1).optional().describe('Importance score 0.0–1.0'),
+        tags: z.array(z.string()).optional().describe('Replacement tags'),
+        concept: z.string().optional().describe('Replacement concept name'),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    }, async ({ id, ...updates }) => {
       if (!Object.keys(updates).length) throw new Error('Provide at least one of content, importance, tags, or concept.');
       await ensureInitialized();
       const memory = await brain.updateMemory(id, updates);
@@ -89,35 +87,34 @@ function registerUpdateMemory({ server, brain, ensureInitialized, syncEngine }: 
           })
         }],
       };
-    }
-  );
+    });
 }
 
 function registerSearchMemory({ server, brain, ensureInitialized }: ToolContext): void {
-  server.tool(
-    'search_memory',
-    'Search memories by semantic similarity for a specific fact, prior decision, or project detail.',
-    {
-      query: z.string().describe('The search query'),
-      topK: z.number().int().min(1).max(50).optional().default(10).describe('Number of results'),
-      threshold: z
-        .number()
-        .min(0)
-        .max(1)
-        .optional()
-        .default(0.3)
-        .describe('Minimum cosine similarity (0.0–1.0). Hybrid search can also return keyword matches below this threshold.'),
-      types: z
-        .array(z.enum(['episodic', 'semantic', 'procedural']))
-        .optional()
-        .describe('Filter by memory type'),
-      since: z.string().datetime({ offset: true }).optional().describe('Inclusive event date lower bound (falls back to creation date)'),
-      until: z.string().datetime({ offset: true }).optional().describe('Inclusive event date upper bound (falls back to creation date)'),
-      tags: z.array(z.string()).optional().describe('Require all of these tags'),
-      crossNamespace: z.boolean().optional().default(false).describe('Search every project in filter mode; rejected in isolated mode'),
-    },
-    { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    async ({ query, topK, threshold, types, since, until, tags, crossNamespace }) => {
+  server.registerTool(
+    'search_memory', {
+      description: 'Search memories by semantic similarity for a specific fact, prior decision, or project detail.',
+      inputSchema: z.strictObject({
+        query: z.string().describe('The search query'),
+        topK: z.number().int().min(1).max(50).optional().default(10).describe('Number of results'),
+        threshold: z
+          .number()
+          .min(0)
+          .max(1)
+          .optional()
+          .default(0.45)
+          .describe('Minimum cosine similarity (0.0–1.0). Hybrid search can also return keyword matches below this threshold.'),
+        types: z
+          .array(z.enum(['episodic', 'semantic', 'procedural']))
+          .optional()
+          .describe('Filter by memory type'),
+        since: z.string().datetime({ offset: true }).optional().describe('Inclusive event date lower bound (falls back to creation date)'),
+        until: z.string().datetime({ offset: true }).optional().describe('Inclusive event date upper bound (falls back to creation date)'),
+        tags: z.array(z.string()).optional().describe('Require all of these tags'),
+        crossNamespace: z.boolean().optional().default(false).describe('Search every project in filter mode; rejected in isolated mode'),
+      }),
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }, async ({ query, topK, threshold, types, since, until, tags, crossNamespace }) => {
       await ensureInitialized();
       const memories = await brain.search(query, { topK, threshold, types, since, until, tags, crossNamespace });
       return {
@@ -136,40 +133,39 @@ function registerSearchMemory({ server, brain, ensureInitialized }: ToolContext)
           }),
         }],
       };
-    }
-  );
+    });
 }
 
 function registerRecallContext({ server, brain, ensureInitialized, clientSource }: ToolContext): void {
-  server.tool(
-    'recall_context',
-    'Recall relevant memories about prior decisions, preferences, and project history as formatted context text.',
-    {
-      query: z.string().describe('The query or topic to recall context for'),
-      maxTokens: z
-        .number()
-        .int()
-        .min(100)
-        .max(8000)
-        .optional()
-        .default(2000)
-        .describe('Maximum context tokens to return'),
-      types: z
-        .array(z.enum(['episodic', 'semantic', 'procedural']))
-        .optional()
-        .describe('Filter by memory types to include'),
-      sources: z
-        .array(z.string())
-        .optional()
-        .describe('Filter by source systems (e.g. ["claude-code", "ollama"])'),
-      since: z.string().datetime({ offset: true }).optional().describe('Inclusive event date lower bound (falls back to creation date)'),
-      until: z.string().datetime({ offset: true }).optional().describe('Inclusive event date upper bound (falls back to creation date)'),
-      tags: z.array(z.string()).optional().describe('Require all of these tags'),
-      crossNamespace: z.boolean().optional().default(false).describe('Search every project in filter mode; rejected in isolated mode'),
-      progressive: z.boolean().optional().default(false).describe('Use streaming recall to assemble the context text'),
-    },
-    { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-    async ({ query, maxTokens, types, sources, since, until, tags, crossNamespace, progressive }) => {
+  server.registerTool(
+    'recall_context', {
+      description: 'Recall relevant memories about prior decisions, preferences, and project history as formatted context text.',
+      inputSchema: z.strictObject({
+        query: z.string().describe('The query or topic to recall context for'),
+        maxTokens: z
+          .number()
+          .int()
+          .min(100)
+          .max(8000)
+          .optional()
+          .default(2000)
+          .describe('Maximum context tokens to return'),
+        types: z
+          .array(z.enum(['episodic', 'semantic', 'procedural']))
+          .optional()
+          .describe('Filter by memory types to include'),
+        sources: z
+          .array(z.string())
+          .optional()
+          .describe('Filter by source systems (e.g. ["claude-code", "ollama"])'),
+        since: z.string().datetime({ offset: true }).optional().describe('Inclusive event date lower bound (falls back to creation date)'),
+        until: z.string().datetime({ offset: true }).optional().describe('Inclusive event date upper bound (falls back to creation date)'),
+        tags: z.array(z.string()).optional().describe('Require all of these tags'),
+        crossNamespace: z.boolean().optional().default(false).describe('Search every project in filter mode; rejected in isolated mode'),
+        progressive: z.boolean().optional().default(false).describe('Use streaming recall to assemble the context text'),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    }, async ({ query, maxTokens, types, sources, since, until, tags, crossNamespace, progressive }) => {
       await ensureInitialized();
       const options = { maxTokens, types, sources, since, until, tags, source: clientSource(), crossNamespace };
       if (progressive) {
@@ -183,28 +179,27 @@ function registerRecallContext({ server, brain, ensureInitialized, clientSource 
       }
       const result = await brain.recall(query, options);
       return { content: [{ type: 'text', text: result.context || 'No relevant memories found.' }] };
-    }
-  );
+    });
 }
 
 function registerAddKnowledge({ server, brain, ensureInitialized, syncEngine, clientSource }: ToolContext): void {
-  server.tool(
-    'add_knowledge',
-    'Store a named fact (e.g., "TypeScript: project uses TS 5.7 strict"). Use for reusable knowledge — the concept field acts as a label for retrieval.',
-    {
-      concept: z.string().describe('The concept or entity name (e.g. "TypeScript", "User")'),
-      content: z.string().describe('The fact or knowledge content'),
-      tags: z.array(z.string()).optional().describe('Categorization tags'),
-      importance: z
-        .number()
-        .min(0)
-        .max(1)
-        .optional()
-        .default(0.7)
-        .describe('Importance 0.0–1.0'),
-    },
-    { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-    async ({ concept, content, tags, importance }) => {
+  server.registerTool(
+    'add_knowledge', {
+      description: 'Store a named fact (e.g., "TypeScript: project uses TS 5.7 strict"). Use for reusable knowledge — the concept field acts as a label for retrieval.',
+      inputSchema: z.strictObject({
+        concept: z.string().describe('The concept or entity name (e.g. "TypeScript", "User")'),
+        content: z.string().describe('The fact or knowledge content'),
+        tags: z.array(z.string()).optional().describe('Categorization tags'),
+        importance: z
+          .number()
+          .min(0)
+          .max(1)
+          .optional()
+          .default(0.7)
+          .describe('Importance 0.0–1.0'),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    }, async ({ concept, content, tags, importance }) => {
       await ensureInitialized();
       const { memory } = await brain.store({
         type: 'semantic',
@@ -220,6 +215,5 @@ function registerAddKnowledge({ server, brain, ensureInitialized, syncEngine, cl
           type: 'text', text: JSON.stringify({ id: memory.id, concept, message: 'Knowledge stored' }),
         }],
       };
-    }
-  );
+    });
 }

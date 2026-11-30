@@ -1240,7 +1240,7 @@ program
   .command('search <query>')
   .description('Semantic vector search')
   .option('-k, --top <n>', 'Number of results', (value) => positiveInteger(value, 50), 10)
-  .option('--threshold <n>', 'Minimum similarity', parseFloat, 0.3)
+  .option('--threshold <n>', 'Minimum similarity', parseFloat, 0.45)
   .option('-t, --type <type>', 'Filter by type')
   .option('--json', 'Output as JSON')
   .action(async (query: string, opts) => {

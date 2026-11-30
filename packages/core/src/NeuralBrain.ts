@@ -1333,10 +1333,11 @@ export class NeuralBrain {
       || options.until !== undefined || Boolean(options.tags?.length);
     const candidateLimit = rowFilters ? Number.MAX_SAFE_INTEGER
       : hasRecallFilters(options) ? topK * FILTER_CANDIDATE_MULTIPLIER : topK;
+    const threshold = options.threshold ?? 0.45;
     const results = this.config.hybridSearch
-      ? hybridSearch(this.vectorSearch, query, queryVec, candidateLimit, options.threshold ?? 0.3,
+      ? hybridSearch(this.vectorSearch, query, queryVec, candidateLimit, threshold,
         options.types, namespace, acrossProjects, includeGlobal)
-      : this.vectorSearch.search(queryVec, candidateLimit, options.threshold ?? 0.3,
+      : this.vectorSearch.search(queryVec, candidateLimit, threshold,
         options.types, namespace, acrossProjects, includeGlobal);
 
     const db = getDb();

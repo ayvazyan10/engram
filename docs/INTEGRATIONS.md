@@ -518,7 +518,7 @@ Search for specific memories by semantic similarity.
 Input:
   query      string   required
   topK       integer  optional  — 1–50 results (default: 10)
-  threshold  float    optional  — minimum cosine similarity, 0–1 (default: 0.3). Hybrid keyword matches may score lower.
+  threshold  float    optional  — minimum cosine similarity, 0–1 (default: 0.45). Hybrid keyword matches may score lower.
   types      string[] optional  — episodic, semantic or procedural
   since, until   string   optional — inclusive ISO date-time bounds with timezone
   tags           string[] optional — require every tag

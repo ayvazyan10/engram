@@ -56,12 +56,11 @@ export function registerTools(
 }
 
 function registerMemoryStats({ server, brain, ensureInitialized }: ToolContext): void {
-  server.tool(
-    'memory_stats',
-    'Get statistics about the current state of the AI brain memory system.',
-    {},
-    { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    async () => {
+  server.registerTool(
+    'memory_stats', {
+      description: 'Get statistics about the current state of the AI brain memory system.',
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }, async () => {
       await ensureInitialized();
       const stats = await brain.stats();
       return {
@@ -69,20 +68,19 @@ function registerMemoryStats({ server, brain, ensureInitialized }: ToolContext):
           type: 'text', text: JSON.stringify(stats),
         }],
       };
-    }
-  );
+    });
 }
 
 function registerForget({ server, brain, ensureInitialized, syncEngine }: ToolContext): void {
-  server.tool(
-    'forget',
-    'Archive outdated or incorrect memories. Use when info is superseded, user asks to forget, or after resolving contradictions.',
-    {
-      ids: z.array(z.string()).describe('Memory IDs or unique prefixes (at least 8 characters) to archive'),
-      reason: z.string().optional().describe('Reason for forgetting (logged only)'),
-    },
-    { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
-    async ({ ids, reason }) => {
+  server.registerTool(
+    'forget', {
+      description: 'Archive outdated or incorrect memories. Use when info is superseded, user asks to forget, or after resolving contradictions.',
+      inputSchema: z.strictObject({
+        ids: z.array(z.string()).describe('Memory IDs or unique prefixes (at least 8 characters) to archive'),
+        reason: z.string().optional().describe('Reason for forgetting (logged only)'),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    }, async ({ ids, reason }) => {
       await ensureInitialized();
       // Resolve first so aliases count once and missing or ambiguous ids are reported.
       const partition = partitionByExistence(brain, ids);
@@ -97,23 +95,22 @@ function registerForget({ server, brain, ensureInitialized, syncEngine }: ToolCo
           type: 'text', text: JSON.stringify(report),
         }],
       };
-    }
-  );
+    });
 }
 
 function registerDecaySweep({ server, ensureInitialized, syncEngine }: ToolContext, maintenance: Maintenance): void {
-  server.tool(
-    'decay_sweep',
-    'Run a memory decay sweep — evaluates all memories and archives stale ones based on the decay policy. Also triggers auto-consolidation of old episodic memories if enabled.',
-    {
-      dryRun: z
-        .boolean()
-        .optional()
-        .default(false)
-        .describe('If true, compute what would be archived without actually modifying anything'),
-    },
-    { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
-    async ({ dryRun }) => {
+  server.registerTool(
+    'decay_sweep', {
+      description: 'Run a memory decay sweep — evaluates all memories and archives stale ones based on the decay policy. Also triggers auto-consolidation of old episodic memories if enabled.',
+      inputSchema: z.strictObject({
+        dryRun: z
+          .boolean()
+          .optional()
+          .default(false)
+          .describe('If true, compute what would be archived without actually modifying anything'),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    }, async ({ dryRun }) => {
       await ensureInitialized();
       const result = await maintenance.runDecaySweep(dryRun);
       if (!dryRun) syncEngine?.notifyWrite();
@@ -128,24 +125,23 @@ function registerDecaySweep({ server, ensureInitialized, syncEngine }: ToolConte
           }),
         }],
       };
-    }
-  );
+    });
 }
 
 function registerDecayPolicy({ server, brain, ensureInitialized }: ToolContext): void {
-  server.tool(
-    'decay_policy',
-    'View or update the memory decay policy configuration. Controls how aggressively memories are forgotten and when auto-consolidation runs.',
-    {
-      action: z.enum(['get', 'update']).describe("'get' to view current policy, 'update' to modify it"),
-      halfLifeDays: z.number().min(1).optional().describe('Ebbinghaus half-life in days'),
-      archiveThreshold: z.number().min(0).max(1).optional().describe('Retention score below which memories are archived'),
-      importanceDecayRate: z.number().min(0).max(1).optional().describe('Daily importance reduction rate'),
-      importanceFloor: z.number().min(0).max(1).optional().describe('Minimum importance after decay'),
-      consolidationEnabled: z.boolean().optional().describe('Enable/disable auto-consolidation'),
-    },
-    { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    async ({ action, halfLifeDays, archiveThreshold, importanceDecayRate, importanceFloor, consolidationEnabled }) => {
+  server.registerTool(
+    'decay_policy', {
+      description: 'View or update the memory decay policy configuration. Controls how aggressively memories are forgotten and when auto-consolidation runs.',
+      inputSchema: z.strictObject({
+        action: z.enum(['get', 'update']).describe("'get' to view current policy, 'update' to modify it"),
+        halfLifeDays: z.number().min(1).optional().describe('Ebbinghaus half-life in days'),
+        archiveThreshold: z.number().min(0).max(1).optional().describe('Retention score below which memories are archived'),
+        importanceDecayRate: z.number().min(0).max(1).optional().describe('Daily importance reduction rate'),
+        importanceFloor: z.number().min(0).max(1).optional().describe('Minimum importance after decay'),
+        consolidationEnabled: z.boolean().optional().describe('Enable/disable auto-consolidation'),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }, async ({ action, halfLifeDays, archiveThreshold, importanceDecayRate, importanceFloor, consolidationEnabled }) => {
       await ensureInitialized();
       if (action === 'update') {
         const updates: Partial<DecayPolicyConfig> = {};
@@ -178,19 +174,18 @@ function registerDecayPolicy({ server, brain, ensureInitialized }: ToolContext):
           }),
         }],
       };
-    }
-  );
+    });
 }
 
 function registerCheckContradictions({ server, brain, ensureInitialized }: ToolContext): void {
-  server.tool(
-    'check_contradictions',
-    'Check a memory for contradictions with existing memories, or list all unresolved contradictions.',
-    {
-      memoryId: z.string().optional().describe('Memory ID to check. If omitted, lists all unresolved contradictions.'),
-    },
-    { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    async ({ memoryId }) => {
+  server.registerTool(
+    'check_contradictions', {
+      description: 'Check a memory for contradictions with existing memories, or list all unresolved contradictions.',
+      inputSchema: z.strictObject({
+        memoryId: z.string().optional().describe('Memory ID to check. If omitted, lists all unresolved contradictions.'),
+      }),
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }, async ({ memoryId }) => {
       await ensureInitialized();
       if (memoryId) {
         const result = await brain.checkContradictions(memoryId);
@@ -223,23 +218,22 @@ function registerCheckContradictions({ server, brain, ensureInitialized }: ToolC
           }),
         }],
       };
-    }
-  );
+    });
 }
 
 function registerResolveContradiction({ server, brain, ensureInitialized, syncEngine }: ToolContext): void {
-  server.tool(
-    'resolve_contradiction',
-    'Resolve a contradiction between two memories using a strategy: keep_newest (archive old), keep_oldest (archive new), keep_important (archive lower importance), keep_both (keep both, resolve edge), manual (no action).',
-    {
-      sourceId: z.string().describe('ID of the first memory in the contradiction'),
-      targetId: z.string().describe('ID of the second memory in the contradiction'),
-      strategy: z
-        .enum(['keep_newest', 'keep_oldest', 'keep_important', 'keep_both', 'manual'])
-        .describe('Resolution strategy'),
-    },
-    { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
-    async ({ sourceId, targetId, strategy }) => {
+  server.registerTool(
+    'resolve_contradiction', {
+      description: 'Resolve a contradiction between two memories using a strategy: keep_newest (archive old), keep_oldest (archive new), keep_important (archive lower importance), keep_both (keep both, resolve edge), manual (no action).',
+      inputSchema: z.strictObject({
+        sourceId: z.string().describe('ID of the first memory in the contradiction'),
+        targetId: z.string().describe('ID of the second memory in the contradiction'),
+        strategy: z
+          .enum(['keep_newest', 'keep_oldest', 'keep_important', 'keep_both', 'manual'])
+          .describe('Resolution strategy'),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    }, async ({ sourceId, targetId, strategy }) => {
       await ensureInitialized();
       const result = await brain.resolveContradiction(sourceId, targetId, strategy);
       if (result.resolved) syncEngine?.notifyWrite();
@@ -254,17 +248,15 @@ function registerResolveContradiction({ server, brain, ensureInitialized, syncEn
           }),
         }],
       };
-    }
-  );
+    });
 }
 
 function registerPluginList({ server, brain, ensureInitialized }: ToolContext): void {
-  server.tool(
-    'plugin_list',
-    'List all registered Engram plugins with their hooks and metadata.',
-    {},
-    { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    async () => {
+  server.registerTool(
+    'plugin_list', {
+      description: 'List all registered Engram plugins with their hooks and metadata.',
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }, async () => {
       await ensureInitialized();
       const plugins = brain.listPlugins();
       return {
@@ -279,20 +271,19 @@ function registerPluginList({ server, brain, ensureInitialized }: ToolContext): 
           }),
         }],
       };
-    }
-  );
+    });
 }
 
 function registerListTags({ server, brain, ensureInitialized }: ToolContext): void {
-  server.tool(
-    'list_tags',
-    'Get all tags with memory counts (tag cloud), or get memories for a specific tag.',
-    {
-      tag: z.string().optional().describe('If provided, returns memories with this tag. If omitted, returns the tag cloud.'),
-      limit: z.number().min(1).max(200).optional().default(50).describe('Max memories to return when filtering by tag.'),
-    },
-    { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    async ({ tag, limit }) => {
+  server.registerTool(
+    'list_tags', {
+      description: 'Get all tags with memory counts (tag cloud), or get memories for a specific tag.',
+      inputSchema: z.strictObject({
+        tag: z.string().optional().describe('If provided, returns memories with this tag. If omitted, returns the tag cloud.'),
+        limit: z.number().min(1).max(200).optional().default(50).describe('Max memories to return when filtering by tag.'),
+      }),
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }, async ({ tag, limit }) => {
       await ensureInitialized();
       if (tag) {
         const memories = await brain.getByTag(tag, limit);
@@ -321,21 +312,20 @@ function registerListTags({ server, brain, ensureInitialized }: ToolContext): vo
           }),
         }],
       };
-    }
-  );
+    });
 }
 
 function registerTagMemory({ server, brain, ensureInitialized, syncEngine }: ToolContext): void {
-  server.tool(
-    'tag_memory',
-    'Add or remove a tag on a memory.',
-    {
-      memoryId: z.string().describe('Memory ID to tag/untag'),
-      tag: z.string().describe('Tag string to add or remove'),
-      action: z.enum(['add', 'remove']).default('add').describe('Whether to add or remove the tag'),
-    },
-    { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-    async ({ memoryId, tag, action }) => {
+  server.registerTool(
+    'tag_memory', {
+      description: 'Add or remove a tag on a memory.',
+      inputSchema: z.strictObject({
+        memoryId: z.string().describe('Memory ID to tag/untag'),
+        tag: z.string().describe('Tag string to add or remove'),
+        action: z.enum(['add', 'remove']).default('add').describe('Whether to add or remove the tag'),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    }, async ({ memoryId, tag, action }) => {
       await ensureInitialized();
       const tags = action === 'add'
         ? await brain.addTag(memoryId, tag)
@@ -351,38 +341,35 @@ function registerTagMemory({ server, brain, ensureInitialized, syncEngine }: Too
           }),
         }],
       };
-    }
-  );
+    });
 }
 
 function registerWebhookSubscribe({ server, brain, ensureInitialized }: ToolContext): void {
-  server.tool(
-    'webhook_subscribe',
-    'Subscribe a URL to receive HTTP callbacks when memory events occur. Events: stored, forgotten, decayed, consolidated, contradiction, reflected.',
-    {
-      url: z.string().url().describe('The HTTP(S) URL to receive webhook POST requests'),
-      events: z.array(z.enum(['stored', 'forgotten', 'decayed', 'consolidated', 'contradiction', 'reflected'])).describe('Events to subscribe to'),
-      secret: z.string().optional().describe('Shared secret for HMAC-SHA256 signature verification'),
-      description: z.string().optional().describe('Human-readable description of this webhook'),
-    },
-    { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-    async ({ url, events, secret, description }) => {
+  server.registerTool(
+    'webhook_subscribe', {
+      description: 'Subscribe a URL to receive HTTP callbacks when memory events occur. Events: stored, forgotten, decayed, consolidated, contradiction, reflected.',
+      inputSchema: z.strictObject({
+        url: z.string().url().describe('The HTTP(S) URL to receive webhook POST requests'),
+        events: z.array(z.enum(['stored', 'forgotten', 'decayed', 'consolidated', 'contradiction', 'reflected'])).describe('Events to subscribe to'),
+        secret: z.string().optional().describe('Shared secret for HMAC-SHA256 signature verification'),
+        description: z.string().optional().describe('Human-readable description of this webhook'),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    }, async ({ url, events, secret, description }) => {
       await ensureInitialized();
       const hook = await brain.getWebhookManager().subscribe({ url, events, secret, description });
       return {
         content: [{ type: 'text', text: JSON.stringify({ ...hook, message: `Webhook subscribed: ${hook.id}` }) }],
       };
-    }
-  );
+    });
 }
 
 function registerWebhookList({ server, brain, ensureInitialized }: ToolContext): void {
-  server.tool(
-    'webhook_list',
-    'List all webhook subscriptions.',
-    {},
-    { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    async () => {
+  server.registerTool(
+    'webhook_list', {
+      description: 'List all webhook subscriptions.',
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }, async () => {
       await ensureInitialized();
       const hooks = await brain.getWebhookManager().list();
       return {
@@ -401,17 +388,15 @@ function registerWebhookList({ server, brain, ensureInitialized }: ToolContext):
           }),
         }],
       };
-    }
-  );
+    });
 }
 
 function registerIndexStatus({ server, brain, ensureInitialized }: ToolContext): void {
-  server.tool(
-    'index_status',
-    'Get the vector index status — how it was loaded (disk cache or full rebuild), entry count, and persistence info.',
-    {},
-    { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    async () => {
+  server.registerTool(
+    'index_status', {
+      description: 'Get the vector index status — how it was loaded (disk cache or full rebuild), entry count, and persistence info.',
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }, async () => {
       await ensureInitialized();
       // Reconcile first, so this reports the index as it stands rather than as it
       // was loaded — several engram processes share one database.
@@ -431,17 +416,15 @@ function registerIndexStatus({ server, brain, ensureInitialized }: ToolContext):
           }),
         }],
       };
-    }
-  );
+    });
 }
 
 function registerEmbeddingStatus({ server, brain, ensureInitialized }: ToolContext): void {
-  server.tool(
-    'embedding_status',
-    'Get the status of the embedding model — shows current model, dimension, and how many memories need re-embedding.',
-    {},
-    { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    async () => {
+  server.registerTool(
+    'embedding_status', {
+      description: 'Get the status of the embedding model — shows current model, dimension, and how many memories need re-embedding.',
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }, async () => {
       await ensureInitialized();
       const status = await brain.embeddingStatus();
       return {
@@ -454,20 +437,19 @@ function registerEmbeddingStatus({ server, brain, ensureInitialized }: ToolConte
           }),
         }],
       };
-    }
-  );
+    });
 }
 
 function registerReEmbed({ server, brain, ensureInitialized, syncEngine }: ToolContext, maintenance: Maintenance): void {
-  server.tool(
-    're_embed',
-    'Re-embed memories with the current embedding model. Use after switching models to update stale vectors. Can be slow for large stores.',
-    {
-      onlyStale: z.boolean().optional().default(true).describe('If true, only repair embeddings whose model ID or dimension differs from the active model. Default: true.'),
-      batchSize: z.number().min(1).max(100).optional().default(32).describe('Batch size for processing. Default: 32.'),
-    },
-    { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    async ({ onlyStale, batchSize }) => {
+  server.registerTool(
+    're_embed', {
+      description: 'Re-embed memories with the current embedding model. Use after switching models to update stale vectors. Can be slow for large stores.',
+      inputSchema: z.strictObject({
+        onlyStale: z.boolean().optional().default(true).describe('If true, only repair embeddings whose model ID or dimension differs from the active model. Default: true.'),
+        batchSize: z.number().min(1).max(100).optional().default(32).describe('Batch size for processing. Default: 32.'),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }, async ({ onlyStale, batchSize }) => {
       await ensureInitialized();
       const result = await maintenance.reEmbed(onlyStale, batchSize);
       if (result.processed > 0) syncEngine?.notifyWrite();
@@ -482,17 +464,16 @@ function registerReEmbed({ server, brain, ensureInitialized, syncEngine }: ToolC
           }),
         }],
       };
-    }
-  );
+    });
 }
 
 function registerGetContradictionTasks({ server, brain, ensureInitialized }: ToolContext): void {
-  server.tool(
-    'get_contradiction_tasks',
-    'Get unverified possible contradictions with memory excerpts. Similarity and heuristic signals are not proof of a conflict.',
-    { limit: z.number().int().min(1).max(100).optional().default(20) },
-    { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    async ({ limit }) => {
+  server.registerTool(
+    'get_contradiction_tasks', {
+      description: 'Get unverified possible contradictions with memory excerpts. Similarity and heuristic signals are not proof of a conflict.',
+      inputSchema: z.strictObject({ limit: z.number().int().min(1).max(100).optional().default(20) }),
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }, async ({ limit }) => {
       try {
         await ensureInitialized();
         const tasks = await brain.getContradictionTasks(limit);
@@ -511,21 +492,20 @@ function registerGetContradictionTasks({ server, brain, ensureInitialized }: Too
         console.error('[engram-mcp] get_contradiction_tasks failed:', err);
         throw err;
       }
-    }
-  );
+    });
 }
 
 function registerCompleteContradictionCheck({ server, brain, ensureInitialized, syncEngine }: ToolContext): void {
-  server.tool(
-    'complete_contradiction_check',
-    'Record a judgment of a candidate: none permanently dismisses it; contradiction confirms it. An optional strategy also resolves it. keep_newest archives the older memory and applies when the newer memory fully replaces it.',
-    {
-      sourceId: z.string().min(1), targetId: z.string().min(1),
-      verdict: z.enum(['contradiction', 'none']),
-      strategy: z.enum(['keep_newest', 'keep_oldest', 'keep_important', 'keep_both', 'manual']).optional(),
-    },
-    { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
-    async ({ sourceId, targetId, verdict, strategy }) => {
+  server.registerTool(
+    'complete_contradiction_check', {
+      description: 'Record a judgment of a candidate: none permanently dismisses it; contradiction confirms it. An optional strategy also resolves it. keep_newest archives the older memory and applies when the newer memory fully replaces it.',
+      inputSchema: z.strictObject({
+        sourceId: z.string().min(1), targetId: z.string().min(1),
+        verdict: z.enum(['contradiction', 'none']),
+        strategy: z.enum(['keep_newest', 'keep_oldest', 'keep_important', 'keep_both', 'manual']).optional(),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    }, async ({ sourceId, targetId, verdict, strategy }) => {
       try {
         await ensureInitialized();
         if (verdict === 'none' && strategy) throw new Error('strategy requires verdict contradiction');
@@ -538,19 +518,18 @@ function registerCompleteContradictionCheck({ server, brain, ensureInitialized, 
         console.error('[engram-mcp] complete_contradiction_check failed:', err);
         throw err;
       }
-    }
-  );
+    });
 }
 
 function registerGetDistillTasks({ server, brain, ensureInitialized }: ToolContext): void {
-  server.tool(
-    'get_distill_tasks',
-    'Get pending raw sessions for extracting durable facts, preferences, decisions, and workflows. Session content is limited to 6000 characters.',
-    {
-      limit: z.number().int().min(1).max(100).optional().default(20).describe('Maximum number of pending sessions to return'),
-    },
-    { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    async ({ limit }) => {
+  server.registerTool(
+    'get_distill_tasks', {
+      description: 'Get pending raw sessions for extracting durable facts, preferences, decisions, and workflows. Session content is limited to 6000 characters.',
+      inputSchema: z.strictObject({
+        limit: z.number().int().min(1).max(100).optional().default(20).describe('Maximum number of pending sessions to return'),
+      }),
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }, async ({ limit }) => {
       try {
         await ensureInitialized();
         const { getPendingDistillSessions }: typeof StoreModule = await import(storeModulePath);
@@ -570,26 +549,25 @@ function registerGetDistillTasks({ server, brain, ensureInitialized }: ToolConte
         console.error('[engram-mcp] get_distill_tasks failed:', err);
         throw err;
       }
-    }
-  );
+    });
 }
 
 function registerCompleteDistill({ server, brain, ensureInitialized, syncEngine, clientSource }: ToolContext): void {
-  server.tool(
-    'complete_distill',
-    'Store facts extracted from a pending session, then archive the raw session after all facts are stored. An empty facts array archives without retaining facts. On failure the session stays pending; stored facts may be reused by deduplication on retry.',
-    {
-      id: z.string().min(1).describe('Full raw session memory ID from get_distill_tasks'),
-      facts: z.array(z.object({
-        content: z.string().trim().min(1).describe('The durable fact to store'),
-        type: z.enum(['episodic', 'semantic', 'procedural']).optional().default('semantic'),
-        importance: z.number().min(0).max(1).optional(),
-        tags: z.array(z.string()).optional(),
-        global: z.boolean().optional().describe('true only for facts about the user that hold in every project.'),
-      })).max(100).describe('Extracted facts; at most 100, or [] when nothing is worth retaining'),
-    },
-    { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
-    async ({ id, facts }) => {
+  server.registerTool(
+    'complete_distill', {
+      description: 'Store facts extracted from a pending session, then archive the raw session after all facts are stored. An empty facts array archives without retaining facts. On failure the session stays pending; stored facts may be reused by deduplication on retry.',
+      inputSchema: z.strictObject({
+        id: z.string().min(1).describe('Full raw session memory ID from get_distill_tasks'),
+        facts: z.array(z.strictObject({
+          content: z.string().trim().min(1).describe('The durable fact to store'),
+          type: z.enum(['episodic', 'semantic', 'procedural']).optional().default('semantic'),
+          importance: z.number().min(0).max(1).optional(),
+          tags: z.array(z.string()).optional(),
+          global: z.boolean().optional().describe('true only for facts about the user that hold in every project.'),
+        })).max(100).describe('Extracted facts; at most 100, or [] when nothing is worth retaining'),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    }, async ({ id, facts }) => {
       try {
         await ensureInitialized();
         const { getPendingDistillSessions }: typeof StoreModule = await import(storeModulePath);
@@ -619,16 +597,14 @@ function registerCompleteDistill({ server, brain, ensureInitialized, syncEngine,
         console.error('[engram-mcp] complete_distill failed:', err);
         throw err;
       }
-    }
-  );
+    });
 }
 
 function registerRequestReflection({ server, brain, ensureInitialized }: ToolContext): void {
-  server.tool(
-    'request_reflection',
-    'Get prompts for reasoning over memory patterns, knowledge gaps, trends, and contradictions. Engram selects and summarizes relevant memories for each reflection type.',
-    {},
-    async () => {
+  server.registerTool(
+    'request_reflection', {
+      description: 'Get prompts for reasoning over memory patterns, knowledge gaps, trends, and contradictions. Engram selects and summarizes relevant memories for each reflection type.',
+    }, async () => {
       await ensureInitialized();
       const tasks = await brain.getReflectionTasks();
       if (tasks.length === 0) {
@@ -647,21 +623,20 @@ function registerRequestReflection({ server, brain, ensureInitialized }: ToolCon
           text: `${tasks.length} reflection task(s). store_reflection accepts { type, insight, relatedMemoryIds } for insights supported by these memories.\n\n${JSON.stringify(payload, null, 2)}`,
         }],
       };
-    }
-  );
+    });
 }
 
 function registerStoreReflection({ server, brain, ensureInitialized, syncEngine }: ToolContext): void {
-  server.tool(
-    'store_reflection',
-    'Store an insight generated from a reflection task as a semantic memory tagged reflection:<type>. Confidence (0-1) describes support from the memories. Empty or NO_INSIGHT results are not stored.',
-    {
-      type: z.enum(['pattern', 'knowledge_gap', 'trend', 'contradiction_summary']).describe('The reflection type this insight answers'),
-      insight: z.string().min(1).describe('The insight text (1-3 concise sentences)'),
-      relatedMemoryIds: z.array(z.string()).optional().default([]).describe('IDs of the memories this insight is drawn from (from the task)'),
-      confidence: z.number().min(0).max(1).optional().describe('How strongly the memories support this insight (0-1)'),
-    },
-    async ({ type, insight, relatedMemoryIds, confidence }) => {
+  server.registerTool(
+    'store_reflection', {
+      description: 'Store an insight generated from a reflection task as a semantic memory tagged reflection:<type>. Confidence (0-1) describes support from the memories. Empty or NO_INSIGHT results are not stored.',
+      inputSchema: z.strictObject({
+        type: z.enum(['pattern', 'knowledge_gap', 'trend', 'contradiction_summary']).describe('The reflection type this insight answers'),
+        insight: z.string().min(1).describe('The insight text (1-3 concise sentences)'),
+        relatedMemoryIds: z.array(z.string()).optional().default([]).describe('IDs of the memories this insight is drawn from (from the task)'),
+        confidence: z.number().min(0).max(1).optional().describe('How strongly the memories support this insight (0-1)'),
+      }),
+    }, async ({ type, insight, relatedMemoryIds, confidence }) => {
       await ensureInitialized();
       const stored = await brain.storeReflection({ type, insight, relatedMemoryIds, confidence });
       if (!stored) {
@@ -673,20 +648,19 @@ function registerStoreReflection({ server, brain, ensureInitialized, syncEngine 
       return {
         content: [{ type: 'text' as const, text: `Stored ${type} reflection (${stored.id}).` }],
       };
-    }
-  );
+    });
 }
 
 function registerGetReflections({ server, brain, ensureInitialized }: ToolContext): void {
-  server.tool(
-    'get_reflections',
-    'Retrieve stored reflection insights — patterns, knowledge gaps, trends, and contradiction summaries generated by the reflection engine.',
-    {
-      limit: z.number().int().min(1).max(100).optional().default(20).describe('Maximum number of reflections to return'),
-      type: z.enum(['pattern', 'knowledge_gap', 'trend', 'contradiction_summary']).optional().describe('Filter by reflection type'),
-    },
-    { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    async ({ limit, type }) => {
+  server.registerTool(
+    'get_reflections', {
+      description: 'Retrieve stored reflection insights — patterns, knowledge gaps, trends, and contradiction summaries generated by the reflection engine.',
+      inputSchema: z.strictObject({
+        limit: z.number().int().min(1).max(100).optional().default(20).describe('Maximum number of reflections to return'),
+        type: z.enum(['pattern', 'knowledge_gap', 'trend', 'contradiction_summary']).optional().describe('Filter by reflection type'),
+      }),
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }, async ({ limit, type }) => {
       await ensureInitialized();
       // Type filtering happens in SQL so LIMIT applies after it. Filtering the
       // already-limited rows in memory could return nothing while matching
@@ -706,6 +680,5 @@ function registerGetReflections({ server, brain, ensureInitialized }: ToolContex
       return {
         content: [{ type: 'text' as const, text: `${filtered.length} reflections:\n\n${text}` }],
       };
-    }
-  );
+    });
 }

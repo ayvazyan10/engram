@@ -586,7 +586,7 @@ Search visible memories by retrieval relevance. Each result is a memory row plus
 |---|---|---|---|
 | `query` | string | yes | Nonempty natural language search query |
 | `topK` | integer 1–50 | — | Number of results, default 10 |
-| `threshold` | number 0–1 | — | Minimum similarity score, default 0.3 |
+| `threshold` | number 0–1 | — | Minimum similarity score, default 0.45 |
 | `types` | string[] | — | Filter to specific memory types |
 | `sources` | string[] | — | Filter to specific sources |
 | `since`, `until` | date-time string | — | Inclusive bounds on `eventAt`, falling back to `createdAt` |
@@ -2014,7 +2014,7 @@ The stdio and HTTP transports share the following 15 default tools. For `search_
 |---|---|---|
 | `store_memory` | `content` nonempty string; `type?` memory type (episodic), `source?`, `concept?`, `sessionId?`, `namespace?` strings, `tags?` string[], `importance?` number 0–1 (same defaults as REST store), `global?` boolean | `{ id, type, importance, deduplicated, message, contradictionCandidates? }`. Global true overrides namespace; conflicting writes are refused in isolated mode. Candidates have `count` and `items` with `existingMemoryId`, `content` (first 500 characters), `createdAt`, `confidence`, signal names and `suggestedStrategy`. |
 | `update_memory` | `id` string (full ID or unique prefix ≥ 8 characters), plus at least one of `content?` nonempty string, `importance?` number 0–1, `tags?` string[], `concept?` string | `{ id, content, importance, tags, concept, message }` with the replacement values and parsed tags |
-| `search_memory` | `query` string; `topK?` integer 1–50 (10), `threshold?` number 0–1 (0.3), `types?` memory type[], `since?`, `until?` ISO date-time strings with timezone, `tags?` string[], `crossNamespace?` boolean (false) | `{ count, results }`. Each hit has `id`, `type`, `content` (first 500 characters), `summary`, `importance`, `source`, `createdAt`. |
+| `search_memory` | `query` string; `topK?` integer 1–50 (10), `threshold?` number 0–1 (0.45), `types?` memory type[], `since?`, `until?` ISO date-time strings with timezone, `tags?` string[], `crossNamespace?` boolean (false) | `{ count, results }`. Each hit has `id`, `type`, `content` (first 500 characters), `summary`, `importance`, `source`, `createdAt`. |
 | `recall_context` | `query` string; `maxTokens?` integer 100–8000 (2000), `types?` memory type[], `sources?`, `tags?` string[], `since?`, `until?` ISO date-time strings with timezone, `crossNamespace?`, `progressive?` booleans (false) | Formatted context text, or `No relevant memories found.` Progressive mode assembles the final text from streaming recall. |
 | `add_knowledge` | `concept`, `content` strings; `tags?` string[], `importance?` number 0–1 (0.7) | `{ id, concept, message }` for a semantic memory |
 | `forget` | `ids` string[] (full IDs or unique prefixes ≥ 8 characters), `reason?` string (reported as `not specified` if omitted) | `{ archived, notFound, reason, message }`. Valid IDs are archived once. Missing or ambiguous IDs set `isError`. |

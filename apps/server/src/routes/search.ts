@@ -53,7 +53,7 @@ export const searchRoutes: FastifyPluginAsync = async (app) => {
           // `slice(0, topK)`, and a negative topK makes that return everything
           // above the threshold — the cap of 50 silently became "no cap".
           topK: { type: 'integer', default: 10, minimum: 1, maximum: 50 },
-          threshold: { type: 'number', default: 0.3, minimum: 0, maximum: 1 },
+          threshold: { type: 'number', default: 0.45, minimum: 0, maximum: 1 },
           types: {
             type: 'array',
             items: { type: 'string', enum: ['episodic', 'semantic', 'procedural'] },
@@ -84,7 +84,7 @@ export const searchRoutes: FastifyPluginAsync = async (app) => {
       const start = Date.now();
       const memories = await brain.search(req.body.query, {
         topK: req.body.topK ?? 10,
-        threshold: req.body.threshold ?? 0.3,
+        threshold: req.body.threshold ?? 0.45,
         types: req.body.types,
         sources: req.body.sources,
         since: req.body.since,
