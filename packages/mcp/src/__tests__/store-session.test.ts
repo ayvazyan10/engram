@@ -39,7 +39,8 @@ async function searchAs(
   const brain = new NeuralBrain({ dbPath, namespaceMode, ...(namespace ? { namespace } : {}) });
   await brain.initialize();
   try {
-    const results = await brain.search(query, { topK: 20, threshold: 0.1 });
+    // Session summaries are tagged auto-stored, which default search skips.
+    const results = await brain.search(query, { topK: 20, threshold: 0.1, tags: ['auto-stored'] });
     return results.map((m) => m.content);
   } finally {
     brain.shutdown();
