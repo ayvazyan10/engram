@@ -58,6 +58,21 @@ async function retrieve(mode: string, options: RecallOptions): Promise<string[]>
 }
 
 describe.each(['search', 'recall', 'stream', 'explain'])('%s filters', (mode) => {
+  it('fills topK past auto-stored rows and honors explicit source or tag requests', async () => {
+    for (let i = 0; i < 12; i++) {
+      insert(`auto-${i}`, 1, { source: 'worker', tags: '["auto-stored","project"]' });
+    }
+    insert('ordinary', 0.9, { tags: '["project"]' });
+    insert('other', 0.8);
+    expect(await retrieve(mode, { topK: 2 })).toEqual(['ordinary', 'other']);
+    expect(await retrieve(mode, { tags: ['project'] })).toEqual(['ordinary']);
+    for (const filter of [{ sources: ['worker'] }, { tags: ['auto-stored'] }]) {
+      const ids = await retrieve(mode, { ...filter, topK: 2 });
+      expect(ids).toHaveLength(2);
+      expect(ids.every((id) => id.startsWith('auto-'))).toBe(true);
+    }
+  });
+
   it('uses inclusive event dates, falling back to creation dates and comparing instants', async () => {
     insert('before', 1, { eventAt: '2026-01-09T23:59:59.999Z' });
     insert('lower', 0.99, { eventAt: SINCE });
@@ -105,7 +120,8 @@ describe.each(['recall', 'stream', 'explain'])('%s graph filters', (mode) => {
     insert('neighbor-tags', 0.9, { eventAt: SINCE });
     insert('neighbor-date', 0.9, { tags: '["keep"]' });
     insert('neighbor-keep', 0.9, { eventAt: SINCE, tags: '["keep"]' });
-    for (const targetId of ['neighbor-tags', 'neighbor-date', 'neighbor-keep']) {
+    insert('neighbor-auto', 0.9, { eventAt: SINCE, tags: '["keep","auto-stored"]' });
+    for (const targetId of ['neighbor-auto', 'neighbor-tags', 'neighbor-date', 'neighbor-keep']) {
       getDb().insert(schema.memoryConnections).values({
         id: targetId, sourceId: 'seed', targetId, relationship: 'related_to', strength: 1,
       }).run();

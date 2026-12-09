@@ -576,6 +576,8 @@ Unknown or already-archived ids are counted as not archived and fire no webhook.
 
 ## Search & Recall
 
+Search, recall, recall explain and recall stream skip memories tagged `auto-stored` (raw session summaries, machine-written task events) unless the request sets `sources` or asks for the `auto-stored` tag. Tag and ID lookups still return them.
+
 ### `POST /api/search`
 
 Search visible memories by retrieval relevance. Each result is a memory row plus `score` (cosine similarity). With hybrid search enabled, keyword matches can rank even below `threshold`.
@@ -2008,7 +2010,7 @@ Stateless Streamable HTTP MCP over the REST server’s brain. Send a JSON-RPC 2.
 
 ### MCP tools
 
-The stdio and HTTP transports share the following 15 default tools. For `search_memory` and `recall_context`, `since`/`until` are inclusive on event time (creation time if absent), all supplied tags must match, and `crossNamespace: true` is refused in isolated mode. `?` marks optional input or output fields. Memory types are `episodic`, `semantic` and `procedural`. Reflection types and resolution strategies are the values listed under Reflections and Contradiction Detection above. Source attribution defaults to `ENGRAM_SOURCE`, then the MCP client's name, then `mcp-client`.
+The stdio and HTTP transports share the following 15 default tools. For `search_memory` and `recall_context`, `since`/`until` are inclusive on event time (creation time if absent), all supplied tags must match, memories tagged `auto-stored` are skipped unless `sources` is set or `tags` includes `auto-stored`, and `crossNamespace: true` is refused in isolated mode. `?` marks optional input or output fields. Memory types are `episodic`, `semantic` and `procedural`. Reflection types and resolution strategies are the values listed under Reflections and Contradiction Detection above. Source attribution defaults to `ENGRAM_SOURCE`, then the MCP client's name, then `mcp-client`.
 
 | Tool | Parameters | Returns |
 |---|---|---|

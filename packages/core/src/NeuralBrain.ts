@@ -45,7 +45,7 @@ import { WebhookManager } from './webhooks/WebhookManager.js';
 import { PluginRegistry } from './plugins/PluginRegistry.js';
 import type { EngramPlugin, PluginInfo } from './plugins/PluginRegistry.js';
 import { assertValidImportance, clampImportance } from './retrieval/ImportanceScorer.js';
-import { ContextAssembler, FILTER_CANDIDATE_MULTIPLIER, hasRecallFilters, matchesMemoryFilters } from './retrieval/ContextAssembler.js';
+import { ContextAssembler, matchesMemoryFilters } from './retrieval/ContextAssembler.js';
 import type { RecallOptions, RecallResult, RecallExplanation, RecallChunk, RecallStreamComplete } from './retrieval/ContextAssembler.js';
 import { VectorSearch } from './retrieval/VectorSearch.js';
 import { hybridSearch } from './retrieval/HybridSearch.js';
@@ -1327,12 +1327,8 @@ export class NeuralBrain {
     const includeGlobal = exactNamespace === undefined && this.namespaceMode === 'filter';
     const namespace = exactNamespace !== undefined ? exactNamespace : this.activeNamespace ?? (includeGlobal ? null : undefined);
     const acrossProjects = exactNamespace === undefined && crossNamespace;
-    // Source, date and tag filters need stored rows. Keep the complete ranking
-    // for those requests and stop fetching batches once enough rows qualify.
-    const rowFilters = options.sources !== undefined || options.since !== undefined
-      || options.until !== undefined || Boolean(options.tags?.length);
-    const candidateLimit = rowFilters ? Number.MAX_SAFE_INTEGER
-      : hasRecallFilters(options) ? topK * FILTER_CANDIDATE_MULTIPLIER : topK;
+    // Tags live on stored rows. Keep the ranking until enough visible rows have been loaded.
+    const candidateLimit = Number.MAX_SAFE_INTEGER;
     const threshold = options.threshold ?? 0.45;
     const results = this.config.hybridSearch
       ? hybridSearch(this.vectorSearch, query, queryVec, candidateLimit, threshold,

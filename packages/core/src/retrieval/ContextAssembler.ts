@@ -155,9 +155,10 @@ export function matchesMemoryFilters(memory: Memory, options: RecallOptions): bo
   const effectiveDate = new Date(memory.eventAt ?? memory.createdAt).getTime();
   if (options.since !== undefined && effectiveDate < new Date(options.since).getTime()) return false;
   if (options.until !== undefined && effectiveDate > new Date(options.until).getTime()) return false;
-  if (options.tags?.length) {
+  if (options.sources === undefined || options.tags?.length) {
     const tags: string[] = JSON.parse(memory.tags);
-    if (!options.tags.every((tag) => tags.includes(tag))) return false;
+    if (options.sources === undefined && tags.includes('auto-stored') && !options.tags?.includes('auto-stored')) return false;
+    if (options.tags?.some((tag) => !tags.includes(tag))) return false;
   }
   return true;
 }
@@ -208,44 +209,44 @@ export class ContextAssembler {
     const exactNamespace = options.namespace !== undefined || options.global === true;
     const namespace = options.global === true ? null : options.namespace ?? this.namespace;
     const includeGlobal = !exactNamespace && this.includeGlobal;
-    const vectorResults: Array<SearchResult & { relevance?: number }> = this.hybridSearch
-      ? hybridSearch(this.vectorSearch, query, queryVec, candidateLimit, threshold, types,
+    const rankingLimit = topK >= 1 ? Number.MAX_SAFE_INTEGER : 0;
+    const ranked: Array<SearchResult & { relevance?: number }> = this.hybridSearch
+      ? hybridSearch(this.vectorSearch, query, queryVec, rankingLimit, threshold, types,
         namespace, !exactNamespace && crossNamespace, includeGlobal)
-      : this.vectorSearch.search(queryVec, candidateLimit, threshold, types,
+      : this.vectorSearch.search(queryVec, rankingLimit, threshold, types,
         namespace === undefined && includeGlobal ? null : namespace,
         !exactNamespace && crossNamespace, includeGlobal);
     const entries = this.vectorSearch.entriesById();
-    const candidateIds = new Set(vectorResults.map((r) => r.id));
+    const records = new Map<string, Memory>();
+    const loadRecords = async (ids: string[]) => {
+      const rows = await db.select().from(schema.memories).where(inArray(schema.memories.id, ids));
+      return rows.filter((row) => !row.archivedAt && row.embeddingModel === model && this.matchesScope(row, options));
+    };
 
-    // Step 3: Graph expansion
-    const graphNeighbors = this.graph.expand(
-      vectorResults.slice(0, 10).map((r) => r.id),
-      graphDepth
-    );
-    for (const neighbor of graphNeighbors) {
-      candidateIds.add(neighbor.id);
-    }
-
-    // Step 4: Load memory records from DB
-    const idList = [...candidateIds];
-    const records: Memory[] = [];
-
-    // Fetch in batches of 50 — one query per batch, not one per id.
-    for (let i = 0; i < idList.length; i += 50) {
-      const batch = idList.slice(i, i + 50);
-      const rows = await db
-        .select()
-        .from(schema.memories)
-        .where(inArray(schema.memories.id, batch));
-
-      for (const record of rows) {
-        if (record.archivedAt || record.embeddingModel !== model) continue;
-        if (this.matchesScope(record, options)) records.push(record);
+    // Fill the original vector window with eligible rows before choosing graph seeds.
+    const vectorResults: typeof ranked = [];
+    for (let i = 0; i < ranked.length && vectorResults.length < candidateLimit; i += 50) {
+      const batch = ranked.slice(i, i + 50);
+      const rows = await loadRecords(batch.map((r) => r.id));
+      const byId = new Map(rows.map((row) => [row.id, row]));
+      for (const result of batch) {
+        const row = byId.get(result.id);
+        if (!row) continue;
+        records.set(row.id, row);
+        vectorResults.push(result);
+        if (vectorResults.length >= candidateLimit) break;
       }
     }
 
+    const neighbors = this.graph.expand(vectorResults.slice(0, 10).map((r) => r.id), graphDepth)
+      .filter((neighbor) => !records.has(neighbor.id));
+    for (let i = 0; i < neighbors.length; i += 50) {
+      const rows = await loadRecords(neighbors.slice(i, i + 50).map((neighbor) => neighbor.id));
+      for (const row of rows) records.set(row.id, row);
+    }
+
     // Step 4 cont: Score each memory
-    const scored = records.flatMap((record) => {
+    const scored = [...records.values()].flatMap((record) => {
       const vectorResult = vectorResults.find((r) => r.id === record.id);
       const entry = entries.get(record.id);
       const similarity = vectorResult?.similarity ?? (entry
@@ -334,7 +335,7 @@ export class ContextAssembler {
       queryVec,
       options,
       startTime,
-      hasCandidates: candidateIds.size > 0,
+      hasCandidates: ranked.length > 0,
       selected,
     };
   }

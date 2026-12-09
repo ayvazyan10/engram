@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import os from 'node:os';
 import path from 'node:path';
-import { buildRecallQuery, runSessionStart } from '../session-start.ts';
+import { buildRecallQuery, runSessionStart, sessionLines } from '../session-start.ts';
 
 const mocks = vi.hoisted(() => ({
   getDb: vi.fn(),
@@ -19,7 +19,7 @@ const hit = {
   score: 0.62, importance: 0.8, summary: null, content: 'Past project decisions.',
   createdAt: '2026-11-21T12:00:00Z',
 } as const;
-const decisionLine = '[12345678 · 2026-11-21 · mcp-client] Past project decisions.';
+const decisionLine = 'Recent decisions (7 days):\n[12345678 · 2026-11-21 · mcp-client] Past project decisions.';
 
 vi.mock('../versionNotice.ts', () => ({ versionNotice: mocks.versionNotice }));
 vi.mock('node:fs', () => ({ mkdirSync: mocks.mkdir }));
@@ -36,6 +36,7 @@ vi.mock('@engram-ai-memory/core', async (importOriginal) => ({
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(hit.createdAt));
   mocks.git.mockReturnValue('/work/neuralCore/.git\n');
   mocks.getDb.mockReturnValue({ query: { memories: { findMany: mocks.findMany } } });
   mocks.findMany.mockResolvedValue([hit]);
@@ -60,6 +61,59 @@ describe('buildRecallQuery', () => {
   });
 });
 
+describe('sessionLines', () => {
+  const now = Date.parse(hit.createdAt);
+  const mirror = { ...hit, tags: '["memory-file:handover-project.md"]',
+    content: '---\ntitle: Internal title\n---\nMirror body.', summary: 'Mirror summary.' };
+
+  it('prefers plain handovers on the same UTC day, then recency over importance', () => {
+    const handoff = { ...hit, id: 'aaaaaaaa', content: 'Handoff for today.', importance: 0.1,
+      createdAt: '2026-11-21T06:00:00Z' };
+    const older = { ...hit, id: 'bbbbbbbb', content: 'Handover yesterday.', importance: 1,
+      createdAt: '2026-11-20T22:00:00Z' };
+    expect(sessionLines([older, handoff, mirror], hit.source, now))
+      .toBe('Latest handover:\n[aaaaaaaa · 2026-11-21 · mcp-client] Handoff for today.');
+    expect(sessionLines([older, mirror], hit.source, now))
+      .toBe('Latest handover:\n[12345678 · 2026-11-21 · mcp-client] Mirror body.');
+  });
+
+  it('shows other memory-file mirrors by their frontmatter description', () => {
+    const file = { ...hit, tags: '["memory-file","memory-file:notes.md"]',
+      content: '---\nname: notes\ndescription: "One-line hook."\n---\nLong body.' };
+    expect(sessionLines([file], hit.source, now))
+      .toBe('Recent decisions (7 days):\n[12345678 · 2026-11-21 · mcp-client] One-line hook.');
+    expect(sessionLines([{ ...file, content: '---\nname: notes\n---\nBody.' }], hit.source, now)).toBe('');
+  });
+
+  it.each(['A sentence. ', '一。', 'A heading\n', 'A phrase '])('cuts long handovers at %j', (start) => {
+    expect(sessionLines([{ ...hit, tags: '["handover"]', content: start + 'x'.repeat(1500) }], hit.source, now))
+      .toBe(`Latest handover:\n[12345678 · 2026-11-21 · mcp-client] ${start.trimEnd()} … (full: search_memory id 12345678)`);
+  });
+
+  it('applies the rolling cutoff inclusively and keeps up to three older pins', () => {
+    const cutoff = now - 7 * 86400000;
+    const old = { ...hit, createdAt: new Date(cutoff - 1).toISOString() };
+    expect(sessionLines([old, { ...old, tags: '["handover"]' }], hit.source, now)).toBe('');
+    const pins = [1, 2, 3, 4].map((n) => ({ ...old, id: 'pin-' + n, tags: '["pinned"]', content: 'Pin ' + n }));
+    const lines = sessionLines([...pins, { ...hit, createdAt: new Date(cutoff).toISOString() }], hit.source, now);
+    expect(lines.split('\n')).toHaveLength(6);
+    expect(lines).not.toContain('Pin 4');
+    expect(lines).toContain('Recent decisions (7 days):\n[12345678 · 2026-11-14');
+  });
+
+  it('shows the first sentence of the five newest distinct decisions and cuts long words at the preceding space', () => {
+    const notes = [1, 2, 3, 4, 5, 6].map((n) => ({ ...hit, id: 'note-' + n,
+      importance: n === 1 ? 1 : 0.8, content: 'Decision ' + n + '. Details.',
+      createdAt: new Date(now - (6 - n) * 1000).toISOString() }));
+    const duplicate = { ...notes[5]!, id: 'other-id' };
+    const sameId = { ...notes[4]!, id: notes[5]!.id, content: 'Duplicate ID.' };
+    const lines = sessionLines([...notes, duplicate, sameId], hit.source, now).split('\n');
+    expect(lines.slice(1).map((line) => line.split('] ')[1])).toEqual([6, 5, 4, 3, 2].map((n) => 'Decision ' + n + '.'));
+    expect(sessionLines([{ ...hit, content: 'Keep ' + 'abc '.repeat(53) + 'longword' }], hit.source, now))
+      .toContain('Keep ' + 'abc '.repeat(53).trimEnd() + '…');
+  });
+});
+
 describe('runSessionStart', () => {
   const env = { ENGRAM_DB_PATH: '/tmp/engram-hook-test/memory.db' };
 
@@ -81,7 +135,7 @@ describe('runSessionStart', () => {
     expect(queriedScope()).toBe('namespace = /work/neuralCore AND archivedAt IS NULL');
   });
 
-  it('emits up to three ranked memory lines and appends the version notice', async () => {
+  it('emits grouped memory lines and appends the version notice', async () => {
     const write = vi.fn();
     mocks.findMany.mockResolvedValue([
       { ...hit, id: '44444444-abcd', content: 'Fourth decision.', score: 0.5 },
@@ -93,9 +147,9 @@ describe('runSessionStart', () => {
     expect(await runSessionStart('{"cwd":"/work/neuralCore"}', env, write)).toBe(0);
     expect(JSON.parse(write.mock.calls[0]![0] as string)).toEqual({
       hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: [
-        '[33333333 · 2026-11-21 · mcp-client] ' + 'x'.repeat(800),
-        '[22222222 · 2026-11-21 · mcp-client] Next steps.',
-        decisionLine, '', 'Update available.',
+        'Pinned:', '[33333333 · 2026-11-21 · mcp-client] ' + 'x'.repeat(800) + ' … (full: search_memory id 33333333)',
+        'Latest handover:', '[22222222 · 2026-11-21 · mcp-client] Next steps.',
+        decisionLine, '[44444444 · 2026-11-21 · mcp-client] Fourth decision.', '', 'Update available.',
       ].join('\n') },
     });
     expect(queriedScope()).toBe('namespace = /work/neuralCore AND archivedAt IS NULL');
@@ -232,6 +286,6 @@ describe('runSessionStart', () => {
     const write = vi.fn();
     await runSessionStart('{}', { ...env, ENGRAM_RECALL_MIN_SIM: '0.62', ENGRAM_SOURCE: 'claude-code' }, write);
     expect(JSON.parse(write.mock.calls[0]![0] as string).hookSpecificOutput.additionalContext)
-      .toBe('[55555555 · 2026-11-21 · mcp-client] Below the gate.\n[12345678 · 2026-11-21 · claude-code] Past project decisions.');
+      .toBe('Pinned:\n[55555555 · 2026-11-21 · mcp-client] Below the gate.\nRecent decisions (7 days):\n[12345678 · 2026-11-21 · claude-code] Past project decisions.');
   });
 });

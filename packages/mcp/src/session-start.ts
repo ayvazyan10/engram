@@ -21,7 +21,22 @@ export function buildRecallQuery(cwd: string, branch = ''): string {
 
 type SessionMemory = Pick<Memory, 'id' | 'content' | 'summary' | 'type' | 'tags' | 'source' | 'importance' | 'createdAt'>;
 
-function sessionLines(hits: SessionMemory[], source: string): string {
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+function digestExcerpt(text: string, limit: number, suffix: string, preferSentence = false): string {
+  if (text.length <= limit) return text;
+  let cut = 0;
+  if (preferSentence) {
+    cut = 1 + Math.max(...['. ', '。', '\n'].map((end) => text.lastIndexOf(end, limit - 1)));
+  }
+  if (!cut) {
+    const space = text.lastIndexOf(' ', limit);
+    cut = space < 0 ? limit : space;
+  }
+  return text.slice(0, cut).trimEnd() + suffix;
+}
+
+export function sessionLines(hits: SessionMemory[], source: string, now = Date.now()): string {
   const transcript = /^\s*(?:user\s*:|assistant\s*:|claude code session [^:\n]+:|session summary\s*:)/im;
   const candidates = hits.flatMap((hit) => {
     const tags: string[] = JSON.parse(hit.tags);
@@ -31,25 +46,50 @@ function sessionLines(hits: SessionMemory[], source: string): string {
     if (hit.type === 'episodic'
       && (hit.source !== source || tags.includes('pending-distill') || tags.includes('session-summary'))) return [];
 
-    const text = (hit.summary ?? hit.content).trim().replace(/[\r\n]+/g, ' ');
+    const fileMirror = tags.some((tag) => tag.startsWith('memory-file:')) && /^---\r?\n/.test(hit.content);
+    const mirror = fileMirror && tags.some((tag) => tag.startsWith('memory-file:handover-'));
+    // Other memory-file mirrors stand for their one-line frontmatter description.
+    const description = fileMirror && !mirror
+      ? /^description:[ \t]*(.+)$/m.exec(hit.content)?.[1]?.trim().replace(/^(["'])(.*)\1$/, '$2') ?? '' : '';
+    const body = mirror ? hit.content.replace(/^---\r?\n[\s\S]*?^---[ \t]*(?:\r?\n|$)/m, '')
+      : fileMirror ? description : hit.summary ?? hit.content;
+    const text = body.trim().replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n');
     const pinned = tags.includes('pinned');
-    const handover = tags.includes('handover') || tags.includes('handoff') || /^hand(?:over|off)\b/i.test(text);
-    if (!text || !(pinned || handover || hit.importance >= 0.8)) return [];
-    return [{ hit, text, pinned, handover }];
-  });
-  candidates.sort((a, b) => Number(b.pinned) - Number(a.pinned) || Number(b.handover) - Number(a.handover)
-    || b.hit.importance - a.hit.importance || b.hit.createdAt.localeCompare(a.hit.createdAt)
-    || a.hit.id.localeCompare(b.hit.id));
+    const handover = mirror || tags.includes('handover') || tags.includes('handoff')
+      || /^hand(?:over|off)\b/i.test(text) || /^hand(?:over|off)\b/i.test(hit.content.trimStart());
+    const created = Date.parse(hit.createdAt.replace(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)$/, '$1T$2Z'));
+    const recent = created >= now - WEEK_MS && created <= now;
+    if (!text || !(pinned || (recent && (handover || hit.importance >= 0.8)))) return [];
+    return [{ hit, text, pinned, handover, mirror, recent, created }];
+  }).sort((a, b) => b.created - a.created || a.hit.id.localeCompare(b.hit.id));
 
   const lines: string[] = [];
-  const seen = new Set<string>();
-  for (const { hit, text } of candidates) {
-    if (seen.has(text)) continue;
-    seen.add(text);
-    const origin = (hit.source || 'unknown').replace(/[\r\n]+/g, ' ');
-    lines.push(`[${hit.id.slice(0, 8)} · ${hit.createdAt.slice(0, 10)} · ${origin}] ${text.slice(0, 800)}`);
-    if (lines.length === 3) break;
+  const ids = new Set<string>();
+  const texts = new Set<string>();
+  function group(header: string, rows: typeof candidates, count: number, limit: number): void {
+    let added = 0;
+    for (const { hit, text, handover, pinned } of rows) {
+      const flat = text.replaceAll('\n', ' ');
+      if (ids.has(hit.id) || texts.has(flat)) continue;
+      ids.add(hit.id);
+      texts.add(flat);
+      const id = hit.id.slice(0, 8);
+      const sentence = pinned || handover ? text : text.match(/^[\s\S]*?(?:[.!?](?=\s|$)|。|\n|$)/)![0].trimEnd();
+      const excerpt = digestExcerpt(sentence, handover ? 1500 : limit, pinned || handover ? ` … (full: search_memory id ${id})` : '…', pinned || handover);
+      const origin = (hit.source || 'unknown').replace(/[\r\n]+/g, ' ');
+      if (!added) lines.push(header);
+      lines.push(`[${id} · ${hit.createdAt.slice(0, 10)} · ${origin}] ${excerpt.replaceAll('\n', ' ')}`);
+      if (++added === count) break;
+    }
   }
+
+  group('Pinned:', candidates.filter((c) => c.pinned).sort((a, b) =>
+    Number(b.handover) - Number(a.handover) || b.hit.importance - a.hit.importance), 3, 800);
+  const handovers = candidates.filter((c) => c.recent && c.handover).sort((a, b) =>
+    Math.floor(b.created / 86400000) - Math.floor(a.created / 86400000)
+    || Number(a.mirror) - Number(b.mirror) || b.created - a.created);
+  group('Latest handover:', handovers.slice(0, 1), 1, 1500);
+  group('Recent decisions (7 days):', candidates.filter((c) => c.recent && !c.handover && !c.pinned && c.hit.importance >= 0.8), 5, 220);
   return lines.join('\n');
 }
 
