@@ -9,6 +9,15 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ## [Unreleased]
 
+## [0.17.0] — 2026-12-10
+
+Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.17.0, and the Claude Desktop extension bundle 0.17.0. Private workspace versions unchanged.
+
+### Changed
+
+- **SessionStart shows a short, current digest.** Claude Code's SessionStart hook now prints up to three pinned memories, the newest handover from the last seven days (cut at a sentence end near 1500 characters, with its ID for the full text) and the first sentence of up to five decisions of importance ≥0.8 from the last seven days. Handovers are chosen by recency, so an older handover stored at a higher importance no longer hides today's. Older unpinned memories are left out, and Claude memory-file mirrors appear by their frontmatter `description`.
+- **Search and recall skip `auto-stored` memories by default.** `search_memory`, `recall_context`, `brain.search()`, `brain.recall()` and the `/api/search` and `/api/recall*` routes leave out memories tagged `auto-stored` (raw session summaries and machine-written events) unless the request sets `sources` or asks for the `auto-stored` tag. Tag and ID lookups are unchanged. Writers of automatic events can add the tag to keep them out of everyday lookups.
+
 ## [0.16.0] — 2026-11-30
 
 Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.16.0, and the Claude Desktop extension bundle 0.16.0. Private workspace versions unchanged.
