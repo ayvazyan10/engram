@@ -86,10 +86,16 @@ function runOp(map: CodeMap, namespace: string, a: Args): { result: object; node
       const isFile = node.kind === 'file';
       const counts = isFile ? new Map<string, number>()
         : map.symbolCounts(namespace, children.filter((c) => c.kind === 'file').map((c) => c.path));
+      // Children repeat what the parent implies: a file's symbols share its path, and a
+      // directory child's path is the parent's path plus its name. Print kind only when
+      // it differs from the usual child (symbols of a file, files of a directory).
+      const usualKind = isFile ? 'symbol' : 'file';
+      const prefix = node.path ? node.path + '/' : '';
       const result = {
         node: slim(node),
         children: children.map((c) => ({
-          ...slim(c, isFile),
+          ...slim(c, isFile || c.path === prefix + c.name),
+          kind: c.kind === usualKind ? undefined : c.kind,
           ...(c.kind === 'file' ? { symbols: counts.get(c.path) ?? 0 } : {}),
         })),
       };

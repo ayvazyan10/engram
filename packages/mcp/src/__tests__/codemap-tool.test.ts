@@ -165,16 +165,17 @@ describe('indexed repository', () => {
     expect(file.node).toEqual({ kind: 'file', name: 'util.ts', path: 'src/util.ts' });
     // Symbols of a file leave out the file's path.
     const helper = file.children?.find((n) => n.name === 'helper');
-    expect(helper).toMatchObject({ kind: 'symbol' });
-    for (const key of ['id', 'path', 'lang', 'stale', 'symbols']) expect(helper).not.toHaveProperty(key);
+    expect(helper).toMatchObject({ name: 'helper', symbolKind: 'function' });
+    for (const key of ['id', 'kind', 'path', 'lang', 'stale', 'symbols']) expect(helper).not.toHaveProperty(key);
   });
 
   it('outline of a directory gives each file its symbol count', async () => {
     const dir = await codeMap({ op: 'outline', path: 'src' });
     expect(dir.node).toEqual({ kind: 'module', name: 'src', path: 'src' });
+    // A file child's kind and path follow from the directory.
     expect(dir.children).toEqual([
-      { kind: 'file', name: 'main.ts', path: 'src/main.ts', symbols: 1 },
-      { kind: 'file', name: 'util.ts', path: 'src/util.ts', symbols: 1 },
+      { name: 'main.ts', symbols: 1 },
+      { name: 'util.ts', symbols: 1 },
     ]);
     const project = await codeMap({ op: 'outline' });
     for (const child of project.children ?? []) expect(child).not.toHaveProperty('symbols');
