@@ -156,7 +156,7 @@ engram map hook uninstall [path]   # remove that hook block, keeping the rest of
 engram map stats [path]            # code_map usage for the repo
 ```
 
-The index uses the same namespace as the MCP server in `project` mode (the git repository root, or `ENGRAM_NAMESPACE` when set) and the database directory from `ENGRAM_DB_PATH` or `dbPath`. The hook calls `engram` from `PATH`, never blocks the commit and discards its output.
+The index uses the same namespace as the MCP server in `project` mode (the git repository root, or `ENGRAM_NAMESPACE` when set) and the database directory from `ENGRAM_DB_PATH` or `dbPath`. The hook calls the node binary and CLI that installed it by absolute path (an older `engram` earlier on `PATH` cannot shadow it), never blocks the commit and discards its output. Re-run `engram map hook install` if that CLI moves.
 
 With `ENGRAM_CODEMAP=1` the MCP server adds the `code_map` tool (`op`: `where`, `who_calls`, `impact`, `outline`). Each answer lists the memories linked to the files and symbols it returns. `store_memory` accepts `code_refs: [{ path, symbol? }]` (repo-relative, up to 20) to make that link, and `forget` removes the links of archived memories.
 

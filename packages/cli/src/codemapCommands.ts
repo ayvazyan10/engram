@@ -12,11 +12,21 @@ import type { Command } from 'commander';
 
 const HOOK_BEGIN = '# >>> engram code map >>>';
 const HOOK_END = '# <<< engram code map <<<';
-const HOOK_BLOCK = [
-  HOOK_BEGIN,
-  '(engram map index --files $(git diff-tree --no-commit-id --name-only -r HEAD) >/dev/null 2>&1 || true) &',
-  HOOK_END,
-].join('\n');
+const shellQuote = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`;
+
+/**
+ * Call the exact node and CLI that installed the hook. A bare `engram` resolves
+ * through git's PATH, where an older global install without `map` can shadow
+ * this one, and the hook discards errors, so the index would silently go stale.
+ */
+function hookBlock(): string {
+  const cli = shellQuote(fs.realpathSync(process.argv[1] ?? ''));
+  return [
+    HOOK_BEGIN,
+    `(${shellQuote(process.execPath)} ${cli} map index --files $(git diff-tree --no-commit-id --name-only -r HEAD) >/dev/null 2>&1 || true) &`,
+    HOOK_END,
+  ].join('\n');
+}
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', ['-C', cwd, ...args], {
@@ -70,7 +80,7 @@ function installHook(dir: string): string {
   const current = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '#!/bin/sh\n';
   const base = withoutBlock(current).replace(/\n*$/, '\n');
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${base}\n${HOOK_BLOCK}\n`);
+  fs.writeFileSync(file, `${base}\n${hookBlock()}\n`);
   fs.chmodSync(file, 0o755);
   return file;
 }
