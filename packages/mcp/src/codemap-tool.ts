@@ -25,7 +25,25 @@ type Args = {
   kind?: 'project' | 'module' | 'file' | 'symbol' | undefined;
   depth?: number | undefined;
   limit?: number | undefined;
+  memory_limit?: number | undefined;
 };
+
+/**
+ * A node as the tool prints it: no id (no op takes one), no lang (the path's
+ * extension says it), `stale` only when true, `path` omitted when the caller
+ * says it equals the parent's.
+ */
+function slim(n: CodeNodeRef, omitPath = false) {
+  return {
+    kind: n.kind,
+    name: n.name,
+    path: omitPath ? undefined : n.path,
+    symbolKind: n.symbolKind,
+    startLine: n.startLine,
+    endLine: n.endLine,
+    stale: n.stale || undefined,
+  };
+}
 
 function runOp(map: CodeMap, namespace: string, a: Args): { result: object; nodes: CodeNodeRef[] } {
   const need = (value: string | undefined, field: string): string => {
@@ -34,27 +52,71 @@ function runOp(map: CodeMap, namespace: string, a: Args): { result: object; node
   };
   switch (a.op) {
     case 'where': {
-      const result = map.where({ namespace, name: need(a.query, 'query'), kind: a.kind, limit: a.limit });
-      return { result, nodes: result.nodes };
+      const name = need(a.query, 'query');
+      const { nodes } = map.where({ namespace, name, kind: a.kind, limit: a.limit });
+      const result = nodes.length
+        ? { nodes: nodes.map((n) => slim(n)) }
+        : { nodes: [], suggestions: map.suggest({ namespace, name }) };
+      return { result, nodes };
     }
     case 'who_calls': {
-      const result = map.whoCalls({ namespace, symbol: need(a.query, 'query'), path: a.path, depth: a.depth });
-      return { result, nodes: [...result.target, ...result.callers.map((c) => c.node)] };
+      const { target, callers } = map.whoCalls({ namespace, symbol: need(a.query, 'query'), path: a.path, depth: a.depth });
+      return {
+        result: {
+          target: target.map((n) => slim(n)),
+          callers: callers.map((c) => ({ ...c, node: slim(c.node) })),
+        },
+        nodes: [...target, ...callers.map((c) => c.node)],
+      };
     }
     case 'impact': {
-      const result = map.impact({ namespace, target: need(a.query ?? a.path, 'query'), depth: a.depth });
-      const affected = a.limit ? result.affected.slice(0, a.limit) : result.affected;
-      return { result: { ...result, affected }, nodes: [...result.target, ...affected.map((x) => x.node)] };
+      const { target, affected: all } = map.impact({ namespace, target: need(a.query ?? a.path, 'query'), depth: a.depth });
+      const affected = a.limit ? all.slice(0, a.limit) : all;
+      return {
+        result: {
+          target: target.map((n) => slim(n)),
+          affected: affected.map((x) => ({ ...x, node: slim(x.node) })),
+        },
+        nodes: [...target, ...affected.map((x) => x.node)],
+      };
     }
     case 'outline': {
-      const result = map.outline({ namespace, path: a.path ?? a.query });
-      return { result, nodes: result.node ? [result.node, ...result.children] : [] };
+      const { node, children } = map.outline({ namespace, path: a.path ?? a.query });
+      if (!node) return { result: { node: null, children: [] }, nodes: [] };
+      const isFile = node.kind === 'file';
+      const counts = isFile ? new Map<string, number>()
+        : map.symbolCounts(namespace, children.filter((c) => c.kind === 'file').map((c) => c.path));
+      const result = {
+        node: slim(node),
+        children: children.map((c) => ({
+          ...slim(c, isFile),
+          ...(c.kind === 'file' ? { symbols: counts.get(c.path) ?? 0 } : {}),
+        })),
+      };
+      return { result, nodes: [node, ...children] };
     }
   }
 }
 
-/** Memories linked to the result's files and symbols: the "why" next to the "where". Explicit links first. */
-async function linkedMemories(map: CodeMap, namespace: string, nodes: CodeNodeRef[]) {
+const PREVIEW_CHARS = 160;
+/** A Claude memory-file mirror starts "[slug] description" and a "(file memory, last edited …)" line. */
+const MIRROR_HEADER = /^\[[^\]\n]+\] ([^\n]*)\n\(file memory, last edited [^)\n]*\)/;
+
+/** Up to 160 characters on one line, cut at a word boundary; a mirror starts at its description. */
+function preview(content: string): string {
+  const text = content.replace(MIRROR_HEADER, '$1').replace(/\s+/g, ' ').trim();
+  if (text.length <= PREVIEW_CHARS) return text;
+  const space = text.slice(0, PREVIEW_CHARS).lastIndexOf(' ');
+  return text.slice(0, space > 0 ? space : PREVIEW_CHARS - 1).trimEnd() + '…';
+}
+
+/**
+ * Memories linked to the result's files and symbols: the "why" next to the
+ * "where". Explicit links first, newest first within each group; `more`
+ * counts the live linked memories left out by the limit.
+ */
+async function linkedMemories(map: CodeMap, namespace: string, nodes: CodeNodeRef[], limit: number) {
+  if (!limit) return { memories: [], more: 0 };
   const paths = [...new Set(nodes.map((n) => n.path))];
   const symbols = [...new Set(nodes.filter((n) => n.kind === 'symbol').map((n) => n.name))];
   // Refs come explicit first, so a memory's first ref says whether any link to it is explicit.
@@ -62,18 +124,22 @@ async function linkedMemories(map: CodeMap, namespace: string, nodes: CodeNodeRe
   for (const ref of map.memoryRefsFor(namespace, paths, symbols)) {
     if (!inferred.has(ref.memoryId)) inferred.set(ref.memoryId, ref.inferred);
   }
-  if (!inferred.size) return [];
-  // Explicit first; enough spare ids to fill 10 after archived ones drop out.
+  if (!inferred.size) return { memories: [], more: 0 };
+  // Explicit first; spare ids so archived ones dropping out still leave enough.
   const ids = [...inferred.keys()].slice(0, 50);
   const rows = await getDb().query.memories.findMany({
     columns: { id: true, content: true, type: true, createdAt: true },
     where: (m, { and, inArray, isNull }) => and(inArray(m.id, ids), isNull(m.archivedAt)),
   });
   const byId = new Map(rows.map((m) => [m.id, m]));
-  return ids.flatMap((id) => {
-    const m = byId.get(id);
-    return m ? [{ id, type: m.type, content: m.content.slice(0, 300), createdAt: m.createdAt, inferred: inferred.get(id) }] : [];
-  }).slice(0, 10);
+  // Walk ids, not rows, so equal timestamps keep the ref order.
+  const live = ids
+    .flatMap((id) => {
+      const m = byId.get(id);
+      return m ? [{ id, type: m.type, content: preview(m.content), createdAt: m.createdAt, inferred: inferred.get(id) }] : [];
+    })
+    .sort((a, b) => Number(a.inferred) - Number(b.inferred) || b.createdAt.localeCompare(a.createdAt));
+  return { memories: live.slice(0, limit), more: Math.max(0, live.length - limit) };
 }
 
 export function registerCodeMap({ server, brain, ensureInitialized, clientSource }: ToolContext): void {
@@ -87,6 +153,7 @@ export function registerCodeMap({ server, brain, ensureInitialized, clientSource
         kind: z.enum(['project', 'module', 'file', 'symbol']).optional().describe('where only: restrict to this node kind'),
         depth: z.number().int().min(1).max(5).optional().describe('Hops for who_calls (default 1) and impact (default 2)'),
         limit: z.number().int().min(1).max(100).optional().describe('Maximum results for where and impact'),
+        memory_limit: z.number().int().min(0).max(10).optional().default(3).describe('Linked memories to return (default 3, 0 for none)'),
       }),
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     }, async (args) => {
@@ -106,7 +173,8 @@ export function registerCodeMap({ server, brain, ensureInitialized, clientSource
       if (!nodes.length && !map.outline({ namespace }).node) {
         return { content: [{ type: 'text', text: JSON.stringify({ message: NOT_INDEXED }) }] };
       }
-      const memories = await linkedMemories(map, namespace, nodes);
-      return { content: [{ type: 'text', text: JSON.stringify({ ...result, memories }) }] };
+      const { memories, more } = await linkedMemories(map, namespace, nodes, args.memory_limit);
+      const text = JSON.stringify({ ...result, memories, ...(more ? { moreMemories: more } : {}) });
+      return { content: [{ type: 'text', text }] };
     });
 }

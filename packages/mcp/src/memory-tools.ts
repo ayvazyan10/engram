@@ -129,7 +129,8 @@ function registerSearchMemory({ server, brain, ensureInitialized }: ToolContext)
       description: 'Search memories by semantic similarity for a specific fact, prior decision, or project detail.',
       inputSchema: z.strictObject({
         query: z.string().describe('The search query'),
-        topK: z.number().int().min(1).max(50).optional().default(10).describe('Number of results'),
+        topK: z.number().int().min(1).max(50).optional().describe('Number of results (default 10)'),
+        limit: z.number().int().min(1).max(50).optional().describe('Alias of topK; topK wins when both are given'),
         threshold: z
           .number()
           .min(0)
@@ -147,9 +148,9 @@ function registerSearchMemory({ server, brain, ensureInitialized }: ToolContext)
         crossNamespace: z.boolean().optional().default(false).describe('Search every project in filter mode; rejected in isolated mode'),
       }),
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    }, async ({ query, topK, threshold, types, since, until, tags, crossNamespace }) => {
+    }, async ({ query, topK, limit, threshold, types, since, until, tags, crossNamespace }) => {
       await ensureInitialized();
-      const memories = await brain.search(query, { topK, threshold, types, since, until, tags, crossNamespace });
+      const memories = await brain.search(query, { topK: topK ?? limit ?? 10, threshold, types, since, until, tags, crossNamespace });
       return {
         content: [{
           type: 'text', text: JSON.stringify({

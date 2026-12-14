@@ -38,16 +38,18 @@ async function call(name: string, args: Record<string, unknown> = {}): Promise<C
   return { isError: result.isError, text: (result.content ?? []).map((c) => c.text ?? '').join('\n') };
 }
 
-type Node = { kind: string; name: string; path: string };
+type Node = { kind: string; name: string; path?: string } & Record<string, unknown>;
 type MapResult = {
   message?: string;
   nodes?: Node[];
+  suggestions?: { name: string; kind: string; path: string }[];
   target?: Node[];
   callers?: { node: Node }[];
   affected?: { node: Node }[];
   node?: Node | null;
   children?: Node[];
-  memories?: { id: string; inferred?: boolean }[];
+  memories?: { id: string; content: string; inferred?: boolean }[];
+  moreMemories?: number;
 };
 
 async function codeMap(args: Record<string, unknown>): Promise<MapResult> {
@@ -109,12 +111,37 @@ describe('indexed repository', () => {
     const result = await codeMap({ op: 'where', query: 'helper', limit: 5 });
     expect(result.nodes?.some((n) => n.name === 'helper' && n.path === 'src/util.ts')).toBe(true);
     expect(result.memories).toEqual([]);
+    expect(result.suggestions).toBeUndefined();
+    expect(result.moreMemories).toBeUndefined();
+  });
+
+  it('prints nodes without id or lang, and with stale only when true', async () => {
+    const [helper] = (await codeMap({ op: 'where', query: 'helper', kind: 'symbol' })).nodes ?? [];
+    expect(helper).toEqual({
+      kind: 'symbol', name: 'helper', path: 'src/util.ts', symbolKind: helper?.['symbolKind'],
+      startLine: helper?.['startLine'], endLine: helper?.['endLine'],
+    });
+    const file = path.join(repo, 'src', 'util.ts');
+    const original = fs.readFileSync(file, 'utf8');
+    fs.writeFileSync(file, original + '// edited after indexing\n');
+    try {
+      const stale = await codeMap({ op: 'outline', path: 'src/util.ts' });
+      expect(stale.node?.['stale']).toBe(true);
+      expect(stale.children?.every((n) => n['stale'] === true)).toBe(true);
+    } finally {
+      fs.writeFileSync(file, original);
+    }
   });
 
   it('who_calls returns the target symbol', async () => {
     const result = await codeMap({ op: 'who_calls', query: 'helper', path: 'src/util.ts', depth: 2 });
-    expect(result.target?.[0]?.name).toBe('helper');
-    expect(Array.isArray(result.callers)).toBe(true);
+    expect(result.target?.[0]).toMatchObject({ name: 'helper' });
+    expect(result.target?.[0]).not.toHaveProperty('id');
+    expect(result.target?.[0]).not.toHaveProperty('lang');
+    const run = result.callers?.find((c) => c.node.name === 'run')?.node;
+    expect(run).toMatchObject({ kind: 'symbol', path: 'src/main.ts' });
+    expect(run).not.toHaveProperty('lang');
+    expect(run).not.toHaveProperty('stale');
   });
 
   it('impact works by symbol query and by path, and limit caps affected', async () => {
@@ -124,6 +151,9 @@ describe('indexed repository', () => {
     const byPath = await codeMap({ op: 'impact', path: 'src/util.ts', limit: 1 });
     expect(byPath.target?.some((n) => n.kind === 'file' && n.path === 'src/util.ts')).toBe(true);
     expect(byPath.affected?.length ?? 0).toBeLessThanOrEqual(1);
+    expect(byPath.target?.[0]).not.toHaveProperty('id');
+    expect(byPath.target?.[0]).not.toHaveProperty('lang');
+    for (const { node } of bySymbol.affected ?? []) expect(node).not.toHaveProperty('lang');
   });
 
   it('outline returns the project without a path and a file with one', async () => {
@@ -132,8 +162,22 @@ describe('indexed repository', () => {
     expect(project.children?.length).toBeGreaterThan(0);
 
     const file = await codeMap({ op: 'outline', path: 'src/util.ts' });
-    expect(file.node?.kind).toBe('file');
-    expect(file.children?.some((n) => n.name === 'helper')).toBe(true);
+    expect(file.node).toEqual({ kind: 'file', name: 'util.ts', path: 'src/util.ts' });
+    // Symbols of a file leave out the file's path.
+    const helper = file.children?.find((n) => n.name === 'helper');
+    expect(helper).toMatchObject({ kind: 'symbol' });
+    for (const key of ['id', 'path', 'lang', 'stale', 'symbols']) expect(helper).not.toHaveProperty(key);
+  });
+
+  it('outline of a directory gives each file its symbol count', async () => {
+    const dir = await codeMap({ op: 'outline', path: 'src' });
+    expect(dir.node).toEqual({ kind: 'module', name: 'src', path: 'src' });
+    expect(dir.children).toEqual([
+      { kind: 'file', name: 'main.ts', path: 'src/main.ts', symbols: 1 },
+      { kind: 'file', name: 'util.ts', path: 'src/util.ts', symbols: 1 },
+    ]);
+    const project = await codeMap({ op: 'outline' });
+    for (const child of project.children ?? []) expect(child).not.toHaveProperty('symbols');
   });
 
   it('reports the missing field instead of guessing', async () => {
@@ -145,7 +189,17 @@ describe('indexed repository', () => {
   it('returns empty results, not NOT_INDEXED, for a miss in an indexed namespace', async () => {
     const result = await codeMap({ op: 'where', query: 'doesNotExistAnywhere' });
     expect(result.nodes).toEqual([]);
+    expect(result.suggestions).toEqual([]);
     expect(result.message).toBeUndefined();
+  });
+
+  it('suggests near names when where misses', async () => {
+    const result = await codeMap({ op: 'where', query: 'runHelper' });
+    expect(result.nodes).toEqual([]);
+    expect(result.suggestions).toEqual([
+      { name: 'helper', kind: 'symbol', path: 'src/util.ts' },
+      { name: 'run', kind: 'symbol', path: 'src/main.ts' },
+    ]);
   });
 
   it('still answers when the usage log fails', async () => {
@@ -267,5 +321,52 @@ describe('memories linked by inference', () => {
       spy.mockRestore();
       quiet.mockRestore();
     }
+  });
+});
+
+describe('memory list size and previews', () => {
+  const store = async (content: string): Promise<string> => (JSON.parse((await call('store_memory', {
+    content, code_refs: [{ path: 'src/extra.ts' }],
+  })).text) as { id: string }).id;
+  const ids: string[] = [];
+
+  beforeAll(async () => {
+    fs.writeFileSync(path.join(repo, 'src', 'extra.ts'), 'export function extraThing() {\n  return 2;\n}\n');
+    await getCodeMap().index({ root: repo, namespace: NAMESPACE, files: ['src/extra.ts'] });
+    for (const content of [
+      '[feedback_small_diffs] Prefer small diffs in reviews\n(file memory, last edited 2026-09-29)\n\nKeep each change focused.',
+      '[draft] the bracket prefix of an ordinary memory stays in its preview',
+      `Long  preview\n\n${'lorem '.repeat(60)}`,
+      'The deploy script for extra.ts runs on the staging host every night',
+      'Database backups of the fixture rotate weekly and keep four copies',
+    ]) ids.push(await store(content));
+  });
+
+  it('returns three memories by default, newest first, and counts the rest', async () => {
+    const result = await codeMap({ op: 'outline', path: 'src/extra.ts' });
+    expect(result.memories?.map((m) => m.id)).toEqual([ids[4], ids[3], ids[2]]);
+    expect(result.moreMemories).toBe(2);
+  });
+
+  it('memory_limit 10 returns all five and 0 returns none', async () => {
+    const all = await codeMap({ op: 'outline', path: 'src/extra.ts', memory_limit: 10 });
+    expect(all.memories?.map((m) => m.id)).toEqual([...ids].reverse());
+    expect(all.moreMemories).toBeUndefined();
+
+    const none = await codeMap({ op: 'outline', path: 'src/extra.ts', memory_limit: 0 });
+    expect(none.memories).toEqual([]);
+    expect(none.moreMemories).toBeUndefined();
+
+    const tooMany = await call('code_map', { op: 'outline', path: 'src/extra.ts', memory_limit: 11 });
+    expect(tooMany.isError).toBe(true);
+  });
+
+  it('cuts previews at a word boundary and strips the header of a memory-file mirror', async () => {
+    const { memories = [] } = await codeMap({ op: 'outline', path: 'src/extra.ts', memory_limit: 10 });
+    const preview = (id: string | undefined) => memories.find((m) => m.id === id)?.content;
+    expect(preview(ids[0])).toBe('Prefer small diffs in reviews Keep each change focused.');
+    expect(preview(ids[1])).toBe('[draft] the bracket prefix of an ordinary memory stays in its preview');
+    expect(preview(ids[2])).toBe(`Long preview ${Array(24).fill('lorem').join(' ')}…`);
+    expect(preview(ids[2])?.length).toBeLessThanOrEqual(160);
   });
 });

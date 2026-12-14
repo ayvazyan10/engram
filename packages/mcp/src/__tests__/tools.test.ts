@@ -136,6 +136,21 @@ describe('store_memory & search_memory', () => {
     expect(found).toContain('FP16');
   });
 
+  it('search_memory takes limit as an alias of topK, topK winning, default 10', async () => {
+    const search = vi.spyOn(brain, 'search').mockResolvedValue([]);
+    try {
+      for (const [args, topK] of [
+        [{ limit: 3 }, 3], [{ limit: 3, topK: 7 }, 7], [{}, 10],
+      ] as const) {
+        await call('search_memory', { query: 'anything', ...args });
+        expect(search).toHaveBeenLastCalledWith('anything', expect.objectContaining({ topK }));
+      }
+      await expectToolError('search_memory', { query: 'anything', limit: 51 });
+    } finally {
+      search.mockRestore();
+    }
+  });
+
   it('rejects an out-of-range importance', async () => {
     await expectToolError('store_memory', { content: 'x', importance: 42 });
   });

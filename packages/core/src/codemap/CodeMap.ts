@@ -20,6 +20,16 @@ interface Row {
   lang: string | null;
 }
 
+/** Lower-case camelCase, snake_case and kebab-case parts of at least three characters. */
+function nameParts(name: string): string[] {
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((part) => part.length >= 3);
+}
+
 type Route = { id: number; via: 'imports' | 'calls'; confidence: number };
 type Affected = { node: CodeNodeRef; depth: number; confidence: number; via: 'imports' | 'calls' };
 
@@ -101,6 +111,61 @@ export class CodeMap {
         limit: Math.max(0, q.limit ?? 20),
       });
     return { nodes: rows.map(this.formatter(q.namespace)) };
+  }
+
+  /**
+   * Near names for a query that `where` missed: names the query starts with,
+   * or that share a camelCase, snake_case or kebab-case part of at least three
+   * characters with it. Most shared parts first, then the closest length.
+   */
+  suggest(q: { namespace: string; name: string; limit?: number }): {
+    name: string;
+    kind: CodeNodeKind;
+    path: string;
+  }[] {
+    const query = q.name.toLowerCase();
+    const queryParts = nameParts(q.name);
+    const rows = this.db
+      .prepare<[object], { name: string; kind: CodeNodeKind; path: string }>(
+        `
+          SELECT DISTINCT name, kind, path FROM nodes
+          WHERE namespace = @ns AND (
+            (length(name) >= 3 AND instr(@query, fold(name)) = 1) OR
+            EXISTS (SELECT 1 FROM json_each(@parts) WHERE instr(fold(name), value) > 0)
+          )
+        `
+      )
+      .all({ ns: q.namespace, query, parts: JSON.stringify(queryParts) });
+    return rows
+      .map((row) => ({
+        row,
+        shared: nameParts(row.name).filter((part) => queryParts.includes(part)).length,
+        prefix: query.startsWith(row.name.toLowerCase()),
+      }))
+      .filter((s) => s.shared > 0 || s.prefix)
+      .sort(
+        (a, b) =>
+          b.shared - a.shared ||
+          Math.abs(a.row.name.length - query.length) - Math.abs(b.row.name.length - query.length) ||
+          a.row.name.localeCompare(b.row.name) ||
+          a.row.path.localeCompare(b.row.path)
+      )
+      .slice(0, q.limit ?? 5)
+      .map((s) => s.row);
+  }
+
+  /** Number of symbols in each of the given files; files without symbols are absent. */
+  symbolCounts(namespace: string, paths: string[]): Map<string, number> {
+    const rows = this.db
+      .prepare<[string, string], { path: string; n: number }>(
+        `
+          SELECT path, count(*) AS n FROM nodes
+          WHERE namespace = ? AND kind = 'symbol' AND path IN (SELECT value FROM json_each(?))
+          GROUP BY path
+        `
+      )
+      .all(namespace, JSON.stringify(paths));
+    return new Map(rows.map((r) => [r.path, r.n]));
   }
 
   whoCalls(q: { namespace: string; symbol: string; path?: string; depth?: number }): {

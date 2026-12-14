@@ -13,6 +13,13 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 - **Code map.** `engram map index` builds a tree-sitter index of a git repository in `codemap.db` next to the memory database; `engram map hook install` keeps it fresh after each commit and `engram map stats` shows usage. With `ENGRAM_CODEMAP=1` the MCP server adds a `code_map` tool (where a name is defined, who calls a symbol, what a change affects, file and directory outlines) that also returns the memories linked to the code, and `store_memory` accepts `code_refs` to link a memory to files and symbols. Without the variable the tool list and the `store_memory` schema are unchanged.
 - **Code map links memories by their text.** `engram map index` and `store_memory` link memories to the files and symbols they name (repo paths, `path:symbol`, unique names written as code), marked `inferred` in `code_map` answers after explicit `code_refs`.
+- **`search_memory` accepts `limit`** as an alias of `topK` (same 1–50 bounds); `topK` wins when both are given.
+
+### Changed
+
+- **Compact `code_map` answers.** Nodes leave out `id` and `lang` (the file extension gives it) and print `stale` only when true; outlines of a file leave out each symbol's `path`, and outlines of a directory give each file a `symbols` count.
+- **`code_map` suggests near names on a `where` miss.** Up to five `suggestions` (name, kind, path) that share a camelCase, snake_case or kebab-case part with the query or that the query starts with.
+- **Smaller memory list in `code_map`.** Three linked memories by default (`memory_limit` 0–10), explicit first then newest, as previews of up to 160 characters cut at a word; `moreMemories` counts the rest, and memory-file mirrors preview from their description.
 
 ## [0.17.0] — 2026-12-10
 

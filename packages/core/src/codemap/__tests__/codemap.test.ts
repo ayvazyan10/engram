@@ -111,6 +111,33 @@ describe('CodeMap', () => {
     ]);
   });
 
+  it('suggests names by shared camel, snake or kebab part or as a prefix of the query', async () => {
+    write('d.ts', 'function common() {}');
+    write('e.ts', 'function common() {}');
+    await map.index({ root, namespace });
+    const suggest = (name: string) => map.suggest({ namespace, name });
+    expect(suggest('betaRunner')).toEqual([{ name: 'beta', kind: 'symbol', path: 'b.ts' }]);
+    expect(suggest('alphaz')).toEqual([{ name: 'alpha', kind: 'symbol', path: 'a.ts' }]);
+    expect(suggest('zzz-alpha-kit').map((s) => s.name)).toEqual(['aAlpha', 'alpha']);
+    // Six `common` symbols share the snake part; five come back, by path.
+    expect(suggest('common_helper').map((s) => s.path)).toEqual([
+      'a.ts', 'c.ts', 'd.ts', 'e.ts', 'legacy.js',
+    ]);
+    // One shared part beats a prefix; among equals the closer length wins.
+    expect(suggest('alphaBeta').map((s) => s.name)).toEqual(['aAlpha', 'alpha', 'beta', 'alphabet']);
+    expect(map.suggest({ namespace, name: 'alphaBeta', limit: 1 })).toHaveLength(1);
+    expect(suggest('xyQ')).toEqual([]);
+    expect(map.suggest({ namespace: 'other', name: 'betaRunner' })).toEqual([]);
+  });
+
+  it('counts symbols per file in one query', async () => {
+    await map.index({ root, namespace });
+    expect(map.symbolCounts(namespace, ['a.ts', 'pkg/__init__.py', 'pkg/mod.py', 'missing'])).toEqual(
+      new Map([['a.ts', 5], ['pkg/mod.py', 1]])
+    );
+    expect(map.symbolCounts(namespace, []).size).toBe(0);
+  });
+
   it('scores local, bound, unique and ambiguous calls and omits four-way matches', async () => {
     await map.index({ root, namespace });
     const calls = map.whoCalls({ namespace, symbol: 'alpha' }).callers;
