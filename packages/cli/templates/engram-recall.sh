@@ -8,11 +8,13 @@
 # Fail-open: any error (server down, slow, bad JSON) injects nothing and never
 # blocks the prompt. Relevance-gated so unrelated prompts stay clean.
 #
-# Tunables: ENGRAM_API, ENGRAM_API_KEY, ENGRAM_RECALL_MIN_SIM, ENGRAM_SOURCE.
+# Tunables: ENGRAM_API, ENGRAM_API_KEY, ENGRAM_RECALL_MIN_SIM, ENGRAM_RECALL_MAX_GAP, ENGRAM_SOURCE.
+# Recall metadata (no prompt text): ${ENGRAM_HOME:-$HOME/.engram}/logs/recall.log
 
 DEFAULT_API='__API_BASE__'
 ENGRAM_API="${ENGRAM_API:-$DEFAULT_API}"
-MIN_SIM="${ENGRAM_RECALL_MIN_SIM:-0.5}"
+MIN_SIM="${ENGRAM_RECALL_MIN_SIM:-0.55}"
+GAP="${ENGRAM_RECALL_MAX_GAP:-0.05}"
 SOURCE="${ENGRAM_SOURCE:-claude-code}"
 NAMESPACE_MODE=__NAMESPACE_MODE__
 PROJECT=__NAMESPACE__
@@ -65,12 +67,46 @@ WRAPPER='<(cross-session-message|agent-message|task-notification)([[:blank:]][^>
 AFTER_PREAMBLE="${PROMPT#*$'\n'}"
 [[ "${AFTER_PREAMBLE%%$'\n'*}" =~ ^[[:space:]]*$WRAPPER[[:space:]]*$ ]] && exit 0
 
+read -r WORDS TECH < <(jq -nr --arg q "$PROMPT" '
+  [([$q | scan("[\\p{L}\\p{N}]+")] | length), ($q | test("[/._`\\p{N}]"))] | @tsv') || exit 0
+
+# Log once even on a failed search. Keep all logging independent of hook output.
+log_recall() {
+  local dir="${ENGRAM_HOME:-$HOME/.engram}/logs" hash="" file line
+  file="$dir/recall.log"
+  mkdir -p "$dir" || return
+  if command -v sha256sum >/dev/null; then
+    hash=$(printf '%s' "$PROMPT" | sha256sum) || hash=""
+  elif command -v shasum >/dev/null; then
+    hash=$(printf '%s' "$PROMPT" | shasum -a 256) || hash=""
+  fi
+  line=$(jq -cn --arg project "$PROJECT" --argjson words "$WORDS" --arg hash "${hash:0:12}" \
+    --argjson result "${RESULT:-null}" '
+    {ts: (now | todateiso8601), $project, $words}
+    + (if $hash != "" then {promptSha:$hash} else {} end)
+    + ($result // {candidates:[], injected:[]} | del(.output))') || return
+  printf '%s\n' "$line" >> "$file" || return
+  if [ "$(wc -c < "$file")" -gt 5242880 ]; then
+    tail -n 5000 "$file" > "$file.$$.tmp" && mv "$file.$$.tmp" "$file"
+  fi
+}
+
+if [ "$WORDS" -le 5 ] && [ "$TECH" = false ]; then
+  RESULT='{"skipped":"short","injected":[]}'
+  log_recall
+  exit 0
+fi
+
 # Search returns the stored tags and raw cosine score. Recall drops the tags.
-BODY=$(jq -cn --arg q "$PROMPT" --arg ns "$PROJECT" --arg mode "$NAMESPACE_MODE" --argjson min "$MIN_SIM" '
-  if ($min | type) != "number" or $min < 0 or $min > 1 then error("invalid MIN_SIM") else . end
-  | {query:$q, threshold:$min, topK:20}
+BODY=$(jq -cn --arg q "$PROMPT" --arg ns "$PROJECT" --arg mode "$NAMESPACE_MODE" --argjson min "$MIN_SIM" --argjson gap "$GAP" '
+  if ($gap | type) != "number" or $gap < 0 or $gap > 1 then error("invalid GAP") else . end
+  | if ($min | type) != "number" or $min < 0 or $min > 1 then error("invalid MIN_SIM") else . end
+  # Ask below the gate so the log shows near misses; the gate applies below.
+  | {query:$q, threshold:([$min, 0.35] | min), topK:20}
   + if $ns != "" then {namespace:$ns} elif $mode == "none" then {}
     elif $mode == "isolated" then error("missing namespace") else {global:true} end') || exit 0
+RESULT=""
+trap 'log_recall' EXIT
 RES=$(curl -fsS --max-time 3 -X POST "${ENGRAM_API}/api/search" \
   -H "Content-Type: application/json" -H @- -d "$BODY" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}") || exit 0
 [ -z "$RES" ] && exit 0
@@ -86,11 +122,12 @@ if [ -n "$PROJECT" ] && [ "$NAMESPACE_MODE" != isolated ]; then
 fi
 
 # Apply the same per-memory gate and formatting inside and outside git.
-OUT=$(printf '%s' "$RES" | jq -c --argjson min "$MIN_SIM" --arg source "$SOURCE" '
+RESULT=$(printf '%s' "$RES" | jq -c --argjson min "$MIN_SIM" --argjson gap "$GAP" --arg source "$SOURCE" '
+  def ids: map({id8:.id[:8], sim:.score});
   def transcript: test("^\\s*(user\\s*:|assistant\\s*:|claude code session [^:\\n]+:|session summary\\s*:)"; "i");
   def sim2: (. * 100 | round) as $n | "\(($n / 100) | floor).\(("0" + ($n % 100 | tostring))[-2:])";
   .results | if type == "array" then . else error("invalid results") end
-  | map(select((.score | type) == "number" and .score >= $min)
+  | map(select((.score | type) == "number")
       # Raw transcripts are noise whatever their type (consolidation stores them as semantic).
       | select((.content | transcript | not) and ((.summary // "") | transcript | not))
       | select(.type == "semantic" or .type == "procedural" or
@@ -102,14 +139,22 @@ OUT=$(printf '%s' "$RES" | jq -c --argjson min "$MIN_SIM" --arg source "$SOURCE"
   | sort_by(.score) | reverse
   | reduce .[] as $m ([]; if any(.[]; .content == $m.content or (.id != null and .id == $m.id))
       then . else . + [$m] end)
-  | .[:3] | select(length > 0) | length as $count
-  | map("[\(.id[:8]) · \(.createdAt[:10]) · sim \(.score | sim2) · \((.source // "unknown") | gsub("[\r\n]+"; " "))] \(.text)"
-        | .[:(2498 / $count | floor)])
-  | {hookSpecificOutput: {
-      hookEventName: "UserPromptSubmit",
-      additionalContext: ("Engram already recalled \($count) memories for this prompt; call recall_context/search_memory only for a targeted lookup with a specific query.\n\n" + join("\n"))
-    }}
+  # Ranked candidates before the gate: shows whether a missing memory was near or absent.
+  | (.[:20] | to_entries | map({rank: (.key + 1), id8: .value.id[:8], sim: .value.score})) as $candidates
+  | map(select(.score >= $min))
+  | .[0].score as $top
+  | .[:3] | map(select(.score >= ($top - $gap)))
+  | { $candidates, injected: ids, output: (
+    if length == 0 then null else length as $count
+      | map("[\(.id[:8]) · \(.createdAt[:10]) · sim \(.score | sim2) · \((.source // "unknown") | gsub("[\r\n]+"; " "))] \(.text)"
+            | .[:(2498 / $count | floor)])
+      | {hookSpecificOutput: {
+          hookEventName: "UserPromptSubmit",
+          additionalContext: ("Engram already recalled \($count) memories for this prompt; call recall_context/search_memory only for a targeted lookup with a specific query.\n\n" + join("\n"))
+        }}
+    end
+  )}
 ') || exit 0
 
-[ -n "$OUT" ] && printf '%s' "$OUT"
+jq -cj '.output // empty' <<<"$RESULT"
 exit 0

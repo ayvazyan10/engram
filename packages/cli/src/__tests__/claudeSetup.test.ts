@@ -3,6 +3,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { createHash } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -329,7 +330,7 @@ describe('CLAUDE_HOOKS manifest', () => {
 describe('rendered hook scripts', () => {
   let dir: string;
   let calls: string;
-  const query = 'Please recall our previous work';
+  const query = 'Please recall our previous work together';
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'engram-shell-'));
     calls = path.join(dir, 'calls');
@@ -355,7 +356,7 @@ if [ -f "$response" ]; then cat "$response"; else printf '{}'; fi
 
   }
 
-  function execute(script: string, input: string, fail = false): { status: number | null; stdout: string } {
+  function execute(script: string, input: string, fail = false, gap = ''): { status: number | null; stdout: string } {
     const inputPath = path.join(dir, 'input');
     const outputPath = path.join(dir, 'output');
     fs.writeFileSync(inputPath, input);
@@ -364,7 +365,7 @@ if [ -f "$response" ]; then cat "$response"; else printf '{}'; fi
     try {
       const result = spawnSync('bash', [script], { stdio: [stdin, stdout, 'ignore'], timeout: 5000,
         env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, CALLS: calls, FAIL_CURL: fail ? '1' : '0',
-          ENGRAM_API: '', ENGRAM_SOURCE: '', ENGRAM_RECALL_MIN_SIM: '' } });
+          ENGRAM_HOME: dir, ENGRAM_API: '', ENGRAM_SOURCE: '', ENGRAM_RECALL_MIN_SIM: '', ENGRAM_RECALL_MAX_GAP: gap } });
       expect(result.error).toBeUndefined();
       return { status: result.status, stdout: fs.readFileSync(outputPath, 'utf8') };
     } finally {
@@ -411,16 +412,65 @@ if [ -f "$response" ]; then cat "$response"; else printf '{}'; fi
       expect(call).toContain('http://example/api/search');
     }
     expect(args.map((call) => JSON.parse(call[call.indexOf('-d') + 1]!))).toEqual([
-      { query, threshold: 0.5, topK: 20, namespace: fs.realpathSync(dir) },
-      { query, threshold: 0.5, topK: 20, global: true, types: ['semantic', 'procedural'] },
+      { query, threshold: 0.35, topK: 20, namespace: fs.realpathSync(dir) },
+      { query, threshold: 0.35, topK: 20, global: true, types: ['semantic', 'procedural'] },
     ]);
     expect(JSON.parse(result.stdout)).toEqual({ hookSpecificOutput: {
       hookEventName: 'UserPromptSubmit', additionalContext: [
-        'Engram already recalled 2 memories for this prompt; call recall_context/search_memory only for a targeted lookup with a specific query.',
+        'Engram already recalled 1 memories for this prompt; call recall_context/search_memory only for a targeted lookup with a specific query.',
         '', '[abcdef01 · 2026-11-21 · sim 0.62 · manual] Shared procedure.',
-        '[12345678 · 2026-11-21 · sim 0.50 · claude-code] Project decision.',
       ].join('\n'),
     } });
+  });
+
+  it('logs a short phatic prompt without searching', () => {
+    const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-recall.sh', 'http://example');
+    const prompt = 'Супер! Умничка!';
+    expect(execute(script, JSON.stringify({ cwd: dir, prompt }))).toEqual({ status: 0, stdout: '' });
+    expect(fs.existsSync(calls)).toBe(false);
+    const line = fs.readFileSync(path.join(dir, 'logs', 'recall.log'), 'utf8');
+    expect(JSON.parse(line)).toMatchObject({ words: 2, skipped: 'short', injected: [] });
+    expect(line).not.toContain(prompt);
+  });
+
+  it.each(['Check src/main.ts', 'Check user_id'])('searches a short technical prompt: %s', (prompt) => {
+    const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-recall.sh', 'http://example');
+    expect(execute(script, JSON.stringify({ cwd: dir, prompt })).status).toBe(0);
+    expect(fs.existsSync(calls)).toBe(true);
+  });
+
+  it.each([true, false])('drops the tail above the minimum even with logging blocked: blocked=%s', (blocked) => {
+    const logs = path.join(dir, 'logs');
+    if (blocked) fs.writeFileSync(logs, 'not a directory');
+    const candidates = [
+      { id8: 'best0001', sim: 0.65 }, { id8: 'near0002', sim: 0.6 }, { id8: 'tail0003', sim: 0.59 },
+    ];
+    fs.writeFileSync(calls + '.project', JSON.stringify({ results: candidates.map(({ id8, sim }) => ({
+      id: id8 + '-abcd', score: sim, type: 'semantic', content: id8, createdAt: '2026-11-21',
+    })) }));
+    fs.writeFileSync(calls + '.shared', JSON.stringify({ results: [] }));
+    const result = run('engram-recall.sh', dir);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('best0001');
+    expect(result.stdout).toContain('near0002');
+    expect(result.stdout).not.toContain('tail0003');
+    if (!blocked) {
+      const line = fs.readFileSync(path.join(logs, 'recall.log'), 'utf8');
+      expect(JSON.parse(line)).toEqual({
+        ts: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/),
+        project: fs.realpathSync(dir), words: 6,
+        promptSha: createHash('sha256').update(query).digest('hex').slice(0, 12),
+        candidates: candidates.map((c, i) => ({ rank: i + 1, ...c })), injected: candidates.slice(0, 2),
+      });
+      expect(line).not.toContain(query);
+    }
+  });
+
+  it.each(['invalid', '-0.01', '1.01'])('fails open on invalid ENGRAM_RECALL_MAX_GAP=%s', (gap) => {
+    const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-recall.sh', 'http://example');
+    const result = execute(script, JSON.stringify({ cwd: dir, prompt: query }), false, gap);
+    expect(result).toEqual({ status: 0, stdout: '' });
+    expect(fs.existsSync(calls)).toBe(false);
   });
 
   it.each(['cross-session-message', 'agent-message', 'task-notification'])('skips prompts wrapped in <%s>', (tag) => {
@@ -434,6 +484,8 @@ if [ -f "$response" ]; then cat "$response"; else printf '{}'; fi
     const result = run('engram-recall.sh', dir, true);
     expect(result.status).toBe(0);
     expect(result.stdout).toBe('');
+    expect(JSON.parse(fs.readFileSync(path.join(dir, 'logs', 'recall.log'), 'utf8')))
+      .toMatchObject({ candidates: [], injected: [] });
   });
 
   it('passes stdin and safely quoted paths to SessionStart', () => {
