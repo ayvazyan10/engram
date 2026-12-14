@@ -160,6 +160,8 @@ The index uses the same namespace as the MCP server in `project` mode (the git r
 
 With `ENGRAM_CODEMAP=1` the MCP server adds the `code_map` tool (`op`: `where`, `who_calls`, `impact`, `outline`). Each answer lists the memories linked to the files and symbols it returns. `store_memory` accepts `code_refs: [{ path, symbol? }]` (repo-relative, up to 20) to make that link, and `forget` removes the links of archived memories.
 
+Links are also inferred from memory text, without an LLM: a repo path of an indexed file (relative, absolute, or prefixed with the repository folder name; a bare file name never links), a symbol written after that path (`path:symbol`, `path#symbol`) that the file defines, and a name of at least six characters written as code (`` `name` `` or `name(`) that is defined exactly once outside tests. `engram map index` rescans the project's memories, those stored under the repository folder name and global ones (global ones by paths of two or more segments only) and replaces the previous inferred links, printing `Linked N memories (M refs)`; `store_memory` infers links for a new memory stored without `code_refs`. In `code_map` answers each memory carries `inferred: true|false`, explicit links first, and an explicit link always wins over an inferred one.
+
 ---
 
 ## Ollama Proxy (`adapters/ollama`)

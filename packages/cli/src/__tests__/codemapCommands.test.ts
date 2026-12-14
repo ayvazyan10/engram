@@ -6,6 +6,7 @@ import { execFileSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { DatabaseSync } from 'node:sqlite';
 import { CodeMap } from '@engram-ai-memory/core';
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -70,6 +71,34 @@ describe('engram map', () => {
     expect(console.log).toHaveBeenLastCalledWith(expect.stringContaining(
       'Indexed custom: 1 files seen, 1 parsed,',
     ));
+  });
+
+  it('re-links in-scope memories after indexing, only when the memory database exists', async () => {
+    fs.mkdirSync(path.join(repo, 'lib'));
+    fs.writeFileSync(path.join(repo, 'lib', 'shared.ts'), 'export const shared = 1;\n');
+    await map('index', repo);
+    expect(console.log).not.toHaveBeenCalledWith(expect.stringContaining('Linked'));
+
+    const memories = new DatabaseSync(path.join(tmp, 'engram.db'));
+    memories.exec('CREATE TABLE memories (id TEXT PRIMARY KEY, content TEXT NOT NULL, namespace TEXT, archived_at TEXT)');
+    const add = memories.prepare('INSERT INTO memories VALUES (?, ?, ?, ?)');
+    add.run('project', 'see ./math.ts and ./main.ts', repo, null);
+    add.run('legacy', 'see repo/main.ts', 'repo', null);
+    add.run('global', 'see lib/shared.ts and ./math.ts', null, null);
+    add.run('archived', 'see ./math.ts', repo, '2026-01-01');
+    add.run('foreign', 'see ./math.ts', 'elsewhere', null);
+    memories.close();
+
+    await map('index', repo);
+    expect(console.log).toHaveBeenLastCalledWith('Linked 3 memories (4 refs)');
+    const codeMap = CodeMap.open(db);
+    try {
+      const ids = codeMap.memoryRefsFor(repo, ['math.ts', 'main.ts', 'lib/shared.ts'], [])
+        .map((r) => `${r.memoryId}:${r.path}`).sort();
+      expect(ids).toEqual(['global:lib/shared.ts', 'legacy:main.ts', 'project:main.ts', 'project:math.ts']);
+    } finally {
+      codeMap.close();
+    }
   });
 
   it('rejects a directory outside git', async () => {

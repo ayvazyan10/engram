@@ -53,18 +53,27 @@ function runOp(map: CodeMap, namespace: string, a: Args): { result: object; node
   }
 }
 
-/** Memories linked to the result's files and symbols: the "why" next to the "where". */
+/** Memories linked to the result's files and symbols: the "why" next to the "where". Explicit links first. */
 async function linkedMemories(map: CodeMap, namespace: string, nodes: CodeNodeRef[]) {
   const paths = [...new Set(nodes.map((n) => n.path))];
   const symbols = [...new Set(nodes.filter((n) => n.kind === 'symbol').map((n) => n.name))];
-  const ids = [...new Set(map.memoryRefsFor(namespace, paths, symbols).map((r) => r.memoryId))];
-  if (!ids.length) return [];
+  // Refs come explicit first, so a memory's first ref says whether any link to it is explicit.
+  const inferred = new Map<string, boolean>();
+  for (const ref of map.memoryRefsFor(namespace, paths, symbols)) {
+    if (!inferred.has(ref.memoryId)) inferred.set(ref.memoryId, ref.inferred);
+  }
+  if (!inferred.size) return [];
+  // Explicit first; enough spare ids to fill 10 after archived ones drop out.
+  const ids = [...inferred.keys()].slice(0, 50);
   const rows = await getDb().query.memories.findMany({
     columns: { id: true, content: true, type: true, createdAt: true },
     where: (m, { and, inArray, isNull }) => and(inArray(m.id, ids), isNull(m.archivedAt)),
-    limit: 10,
   });
-  return rows.map((m) => ({ id: m.id, type: m.type, content: m.content.slice(0, 300), createdAt: m.createdAt }));
+  const byId = new Map(rows.map((m) => [m.id, m]));
+  return ids.flatMap((id) => {
+    const m = byId.get(id);
+    return m ? [{ id, type: m.type, content: m.content.slice(0, 300), createdAt: m.createdAt, inferred: inferred.get(id) }] : [];
+  }).slice(0, 10);
 }
 
 export function registerCodeMap({ server, brain, ensureInitialized, clientSource }: ToolContext): void {

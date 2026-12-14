@@ -3,8 +3,9 @@
  *
  * Driven through a real MCP Client over an in-memory transport. Protects the
  * four ops and their result shape, the "not indexed" answer, the missing-field
- * error, memories linked by store_memory's code_refs (and unlinked by forget),
- * that a failing link never fails the store, and that every call is logged.
+ * error, memories linked by store_memory's code_refs (and unlinked by forget)
+ * or inferred from the memory text when none are given, explicit links listed
+ * first, that a failing link never fails the store, and that every call is logged.
  *
  * codeMapEnabled() is read when the tools register and getCodeMap() opens
  * codemap.db next to ENGRAM_DB_PATH once, so the env is set before the server
@@ -46,7 +47,7 @@ type MapResult = {
   affected?: { node: Node }[];
   node?: Node | null;
   children?: Node[];
-  memories?: { id: string }[];
+  memories?: { id: string; inferred?: boolean }[];
 };
 
 async function codeMap(args: Record<string, unknown>): Promise<MapResult> {
@@ -212,6 +213,56 @@ describe('memories linked by code_refs', () => {
     try {
       const forgot = await call('forget', { ids: [stored.id] });
       expect(forgot.isError).toBeFalsy();
+    } finally {
+      spy.mockRestore();
+      quiet.mockRestore();
+    }
+  });
+});
+
+describe('memories linked by inference', () => {
+  const refsOf = (id: string) => getCodeMap().memoryRefsFor(NAMESPACE, ['src/main.ts', 'src/util.ts'], [])
+    .filter((r) => r.memoryId === id);
+
+  it('infers refs from the text of a memory stored without code_refs, listed after explicit ones', async () => {
+    const inferred = JSON.parse((await call('store_memory', {
+      content: 'The `src/main.ts:run` entry point delegates all arithmetic to src/util.ts for now',
+    })).text) as { id: string };
+    const explicit = JSON.parse((await call('store_memory', {
+      content: 'run is exported so the integration fixture can import it directly from main',
+      code_refs: [{ path: 'src/main.ts', symbol: 'run' }],
+    })).text) as { id: string };
+    expect(refsOf(inferred.id).map((r) => `${r.path}:${r.symbol ?? ''}:${r.inferred}`).sort()).toEqual([
+      'src/main.ts::true', 'src/main.ts:run:true', 'src/util.ts::true',
+    ]);
+
+    const result = await codeMap({ op: 'outline', path: 'src/main.ts' });
+    const ids = result.memories?.map((m) => m.id) ?? [];
+    expect(ids).toContain(inferred.id);
+    expect(ids.indexOf(explicit.id)).toBeGreaterThanOrEqual(0);
+    expect(ids.indexOf(explicit.id)).toBeLessThan(ids.indexOf(inferred.id));
+    expect(result.memories?.find((m) => m.id === inferred.id)?.inferred).toBe(true);
+    expect(result.memories?.find((m) => m.id === explicit.id)?.inferred).toBe(false);
+  });
+
+  it('skips inference when code_refs are given', async () => {
+    const stored = JSON.parse((await call('store_memory', {
+      content: 'Only src/util.ts matters here even though src/main.ts imports it at startup',
+      code_refs: [{ path: 'src/util.ts' }],
+    })).text) as { id: string };
+    expect(refsOf(stored.id)).toEqual([{ memoryId: stored.id, path: 'src/util.ts', inferred: false }]);
+  });
+
+  it('keeps the memory when inference fails', async () => {
+    const spy = vi.spyOn(getCodeMap(), 'inferMemoryRefs').mockImplementationOnce(() => { throw new Error('infer down'); });
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const stored = JSON.parse((await call('store_memory', {
+        content: 'src/main.ts is rebuilt from scratch on every fixture run',
+      })).text) as { id: string; codeRefsError?: string };
+      expect(stored.id).toBeTruthy();
+      expect(stored.codeRefsError).toBeUndefined();
+      expect(quiet).toHaveBeenCalledWith('[engram-mcp] code ref inference failed:', expect.any(Error));
     } finally {
       spy.mockRestore();
       quiet.mockRestore();

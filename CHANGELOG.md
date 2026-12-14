@@ -12,6 +12,7 @@ Versioning: [Semantic Versioning](https://semver.org/)
 ### Added
 
 - **Code map.** `engram map index` builds a tree-sitter index of a git repository in `codemap.db` next to the memory database; `engram map hook install` keeps it fresh after each commit and `engram map stats` shows usage. With `ENGRAM_CODEMAP=1` the MCP server adds a `code_map` tool (where a name is defined, who calls a symbol, what a change affects, file and directory outlines) that also returns the memories linked to the code, and `store_memory` accepts `code_refs` to link a memory to files and symbols. Without the variable the tool list and the `store_memory` schema are unchanged.
+- **Code map links memories by their text.** `engram map index` and `store_memory` link memories to the files and symbols they name (repo paths, `path:symbol`, unique names written as code), marked `inferred` in `code_map` answers after explicit `code_refs`.
 
 ## [0.17.0] — 2026-12-10
 

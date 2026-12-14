@@ -40,8 +40,9 @@ function registerStoreMemory({ server, brain, ensureInitialized, syncEngine, cli
       const result = await brain.store({ content, type, source: source ?? clientSource(), tags,
         importance, concept, sessionId, namespace: global ? null : namespace });
       syncEngine?.notifyWrite();
-      const codeRefsError = linkCodeRefs(result.memory.id, result.memory.namespace ?? brain.getNamespace(),
-        (rest as { code_refs?: { path: string; symbol?: string }[] }).code_refs);
+      const codeRefs = (rest as { code_refs?: { path: string; symbol?: string }[] }).code_refs;
+      const codeRefsError = linkCodeRefs(result.memory.id, result.memory.namespace ?? brain.getNamespace(), codeRefs);
+      if (!codeRefs?.length) inferCodeRefs(result.memory, brain.getNamespace());
       const candidates = result.contradictions.contradictions;
       const existing = candidates.length ? await getDb().query.memories.findMany({
         columns: { id: true, content: true, createdAt: true },
@@ -79,6 +80,17 @@ function linkCodeRefs(memoryId: string, namespace: string | null | undefined,
     return undefined;
   } catch (err: unknown) {
     return err instanceof Error ? err.message : String(err);
+  }
+}
+
+/** Link a memory to the code its text names; a failure only logs, never fails the store. */
+function inferCodeRefs(memory: { id: string; content: string; namespace: string | null },
+  projectNamespace: string | null | undefined): void {
+  if (!codeMapEnabled() || !projectNamespace) return;
+  try {
+    getCodeMap().inferMemoryRefs(projectNamespace, [memory]);
+  } catch (err: unknown) {
+    console.error('[engram-mcp] code ref inference failed:', err);
   }
 }
 

@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CodeMap, defaultCodeMapPath } from '../CodeMap.js';
@@ -205,11 +205,14 @@ describe('CodeMap', () => {
     const symbol = { path: 'b.ts', symbol: 'beta' };
     map.addMemoryRefs('one', namespace, [file, file, symbol]);
     map.addMemoryRefs('two', 'other', [file]);
-    expect(map.memoryRefsFor(namespace, ['a.ts'], [])).toEqual([{ memoryId: 'one', ...file }]);
-    expect(map.memoryRefsFor(namespace, [], ['beta'])).toEqual([{ memoryId: 'one', ...symbol }]);
+    const explicit = { inferred: false };
+    expect(map.memoryRefsFor(namespace, ['a.ts'], [])).toEqual([{ memoryId: 'one', ...file, ...explicit }]);
+    expect(map.memoryRefsFor(namespace, [], ['beta'])).toEqual([
+      { memoryId: 'one', ...symbol, ...explicit },
+    ]);
     map.removeMemoryRefs('one');
     expect(map.memoryRefsFor(namespace, ['a.ts'], ['beta'])).toEqual([]);
-    expect(map.memoryRefsFor('other', ['a.ts'], [])).toEqual([{ memoryId: 'two', ...file }]);
+    expect(map.memoryRefsFor('other', ['a.ts'], [])).toEqual([{ memoryId: 'two', ...file, ...explicit }]);
   });
 
   it('aggregates usage by operation across all namespaces or just one', () => {
@@ -233,5 +236,133 @@ describe('CodeMap', () => {
 
   it('places the default map beside the supplied database', () => {
     expect(defaultCodeMapPath(join(root, 'custom.db'))).toBe(join(root, 'codemap.db'));
+  });
+});
+
+describe('inferred memory refs', () => {
+  const refsOf = (id: string) => {
+    const db = new Database(join(root, 'codemap.db'), { readonly: true });
+    try {
+      return db
+        .prepare('SELECT path, symbol, inferred FROM memory_code_refs WHERE memory_id = ? ORDER BY path, symbol')
+        .all(id);
+    } finally {
+      db.close();
+    }
+  };
+  const fileRef = (path: string) => ({ path, symbol: '', inferred: 1 });
+  const symbolRef = (path: string, symbol: string) => ({ path, symbol, inferred: 1 });
+
+  beforeEach(async () => {
+    write('lib/dev-agent/presence.ts', `export function buildPresence() {}
+export function handler() {}
+export function presencecheck() {}
+export function ambiguousName() {}`);
+    write('x/lib/util.ts', 'export function ambiguousName() {}\nexport function uniqueHelper() {}');
+    write('y/lib/util.ts', 'export function ambiguousName() {}');
+    write('src/__tests__/mock.test.ts', 'function mockedThing() {}');
+    await map.index({ root, namespace });
+  });
+
+  it('links file paths written relative, absolute, under the root name or by a unique suffix', () => {
+    const base = basename(root);
+    const content = `Fix ./lib/dev-agent/presence.ts:12:3 and ${root}/a.ts, see ${base}/ui/view.tsx`
+      + ' and dev-agent/presence.ts. Not c.ts, lib/util.ts, /elsewhere/b.ts or a.tsx.';
+    expect(map.inferMemoryRefs(namespace, [{ id: 'paths', content }])).toBe(3);
+    expect(refsOf('paths')).toEqual([
+      fileRef('a.ts'), fileRef('lib/dev-agent/presence.ts'), fileRef('ui/view.tsx'),
+    ]);
+  });
+
+  it('links a symbol after its path only when that file defines it', () => {
+    const content = '`lib/dev-agent/presence.ts:buildPresence` and lib/dev-agent/presence.ts#missingName,'
+      + ' `./a.ts` alpha, ./b.ts handler, pkg/mod.py:f and ./c.ts#beta.';
+    map.inferMemoryRefs(namespace, [{ id: 'symbols', content }]);
+    expect(refsOf('symbols')).toEqual([
+      fileRef('a.ts'), symbolRef('a.ts', 'alpha'), fileRef('b.ts'), fileRef('c.ts'),
+      fileRef('lib/dev-agent/presence.ts'), symbolRef('lib/dev-agent/presence.ts', 'buildPresence'),
+      fileRef('pkg/mod.py'), symbolRef('pkg/mod.py', 'f'),
+    ]);
+  });
+
+  it('links a bare name written as code only when long, specific and defined once outside tests', () => {
+    const content = 'Call `buildPresence` and uniqueHelper(x); skip `alpha`, `handler`, `mockedThing`,'
+      + ' `presencecheck`, ambiguousName() and plain buildPresence.';
+    expect(map.inferMemoryRefs(namespace, [{ id: 'names', content }])).toBe(2);
+    expect(refsOf('names')).toEqual([
+      symbolRef('lib/dev-agent/presence.ts', 'buildPresence'), symbolRef('x/lib/util.ts', 'uniqueHelper'),
+    ]);
+  });
+
+  it('scopes by memory namespace: global paths of two segments only, others skipped', () => {
+    const content = 'lib/dev-agent/presence.ts:buildPresence `uniqueHelper` ./a.ts';
+    map.inferMemoryRefs(namespace, [
+      { id: 'global', content, namespace: null },
+      { id: 'foreign', content, namespace: 'unrelated' },
+      { id: 'legacy', content, namespace: basename(root) },
+    ]);
+    expect(refsOf('global')).toEqual([fileRef('lib/dev-agent/presence.ts')]);
+    expect(refsOf('foreign')).toEqual([]);
+    expect(refsOf('legacy')).toHaveLength(4);
+    expect(map.inferMemoryRefs('not-indexed', [{ id: 'x', content }])).toBe(0);
+  });
+
+  it('never downgrades or duplicates an explicit ref and lists explicit refs first', () => {
+    map.addMemoryRefs('kept', namespace, [{ path: 'a.ts' }]);
+    expect(map.inferMemoryRefs(namespace, [{ id: 'kept', content: 'see ./a.ts' }])).toBe(0);
+    expect(map.inferMemoryRefs(namespace, [{ id: 'upgraded', content: 'see ./b.ts and ./a.ts' }])).toBe(2);
+    map.addMemoryRefs('upgraded', namespace, [{ path: 'b.ts' }]);
+    expect(refsOf('kept')).toEqual([{ path: 'a.ts', symbol: '', inferred: 0 }]);
+    expect(refsOf('upgraded')).toEqual([fileRef('a.ts'), { path: 'b.ts', symbol: '', inferred: 0 }]);
+    expect(map.memoryRefsFor(namespace, ['a.ts', 'b.ts'], [])).toEqual([
+      { memoryId: 'kept', path: 'a.ts', inferred: false },
+      { memoryId: 'upgraded', path: 'b.ts', inferred: false },
+      { memoryId: 'upgraded', path: 'a.ts', inferred: true },
+    ]);
+  });
+
+  it('replace drops every inferred ref of the namespace and keeps explicit ones', () => {
+    map.addMemoryRefs('explicit', namespace, [{ path: 'a.ts' }]);
+    map.inferMemoryRefs(namespace, [{ id: 'old', content: './a.ts' }]);
+    expect(map.inferMemoryRefs(namespace, [{ id: 'new', content: './b.ts' }], { replace: true })).toBe(1);
+    expect(refsOf('old')).toEqual([]);
+    expect(refsOf('new')).toEqual([fileRef('b.ts')]);
+    expect(refsOf('explicit')).toEqual([{ path: 'a.ts', symbol: '', inferred: 0 }]);
+  });
+
+  it('relinks from a read-only memory database, skipping archived and foreign memories', () => {
+    const memoryPath = join(root, 'engram.db');
+    const db = new Database(memoryPath);
+    db.exec('CREATE TABLE memories (id TEXT PRIMARY KEY, content TEXT NOT NULL, namespace TEXT, archived_at TEXT)');
+    const add = db.prepare('INSERT INTO memories VALUES (?, ?, ?, ?)');
+    add.run('project', 'uses `buildPresence` in ./a.ts', namespace, null);
+    add.run('legacy', 'see x/lib/util.ts', basename(root), null);
+    add.run('global', 'see lib/dev-agent/presence.ts and `uniqueHelper`', null, null);
+    add.run('foreign', 'see ./a.ts', 'unrelated', null);
+    add.run('archived', 'see ./a.ts', namespace, '2026-01-01');
+    db.close();
+    map.inferMemoryRefs(namespace, [{ id: 'stale', content: './b.ts' }]);
+    expect(map.relinkMemories(memoryPath, namespace)).toEqual({ memories: 3, refs: 4 });
+    expect(refsOf('stale')).toEqual([]);
+    expect(refsOf('global')).toEqual([fileRef('lib/dev-agent/presence.ts')]);
+    expect(refsOf('archived')).toEqual([]);
+  });
+
+  it('adds the inferred column to a code map created before it existed', () => {
+    map.close();
+    const file = join(root, 'old.db');
+    const db = new Database(file);
+    db.exec(`CREATE TABLE memory_code_refs (
+      memory_id TEXT NOT NULL, namespace TEXT NOT NULL, path TEXT NOT NULL, symbol TEXT NOT NULL,
+      PRIMARY KEY(memory_id, namespace, path, symbol))`);
+    db.prepare("INSERT INTO memory_code_refs VALUES ('m', ?, 'a.ts', '')").run(namespace);
+    db.close();
+    map = CodeMap.open(file);
+    expect(map.memoryRefsFor(namespace, ['a.ts'], [])).toEqual([
+      { memoryId: 'm', path: 'a.ts', inferred: false },
+    ]);
+    map.close();
+    map = CodeMap.open(file);
+    expect(map.memoryRefsFor(namespace, ['a.ts'], [])).toHaveLength(1);
   });
 });

@@ -101,12 +101,18 @@ export function registerMapCommands(program: Command, dbPath: () => string): voi
     .option('--files <paths...>', 'Re-index only these files (deleted files are removed)')
     .action(async (dir: string | undefined, opts: { files?: string[] }) => {
       const { root, namespace } = resolveRepo(path.resolve(dir ?? '.'));
-      const codeMap = await openCodeMap(dbPath());
+      const engramDb = dbPath();
+      const codeMap = await openCodeMap(engramDb);
       try {
         const files = opts.files?.map((file) => path.resolve(file));
         const report = await codeMap.index({ root, namespace, files });
         console.log(`Indexed ${namespace}: ${report.filesSeen} files seen, ${report.filesParsed} parsed, `
           + `${report.filesRemoved} removed, ${report.nodes} nodes, ${report.edges} edges in ${Math.round(report.ms)} ms`);
+        // Re-link memories to code by the paths and names they mention; no memory database, nothing to link.
+        if (fs.existsSync(engramDb)) {
+          const linked = codeMap.relinkMemories(engramDb, namespace);
+          console.log(`Linked ${linked.memories} memories (${linked.refs} refs)`);
+        }
       } finally {
         codeMap.close();
       }

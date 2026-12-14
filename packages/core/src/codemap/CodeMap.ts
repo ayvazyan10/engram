@@ -1,6 +1,7 @@
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { schema } from './graph.js';
+import { inferRefs, type MemoryText } from './infer.js';
 import { indexFiles, readSource } from './indexer.js';
 import type { CodeMapOp, CodeNodeKind, CodeNodeRef, IndexReport } from './types.js';
 
@@ -28,6 +29,10 @@ export class CodeMap {
   static open(dbPath: string): CodeMap {
     const db = new Database(dbPath);
     db.exec(schema);
+    const columns = db.prepare<[], { name: string }>('PRAGMA table_info(memory_code_refs)').all();
+    if (!columns.some((c) => c.name === 'inferred')) {
+      db.exec('ALTER TABLE memory_code_refs ADD COLUMN inferred INTEGER NOT NULL DEFAULT 0');
+    }
     // SQLite's built-in lower() only handles ASCII.
     db.function('fold', { deterministic: true }, (value) => String(value).toLowerCase());
     return new CodeMap(db);
@@ -222,10 +227,52 @@ export class CodeMap {
     namespace: string,
     refs: { path: string; symbol?: string }[]
   ): void {
-    const add = this.db.prepare('INSERT OR IGNORE INTO memory_code_refs VALUES(?, ?, ?, ?)');
+    // An explicit ref replaces an inferred one for the same file or symbol.
+    const add = this.db.prepare(`
+      INSERT INTO memory_code_refs(memory_id, namespace, path, symbol, inferred) VALUES(?, ?, ?, ?, 0)
+      ON CONFLICT DO UPDATE SET inferred = 0
+    `);
     this.db.transaction(() => {
       for (const ref of refs) add.run(memoryId, namespace, ref.path, ref.symbol ?? '');
     })();
+  }
+
+  /**
+   * Link memories to the files and symbols their text names (see infer.ts)
+   * and return the number of refs added. `replace` first drops every inferred
+   * ref of the namespace, so pass all memories in scope for a full rescan.
+   */
+  inferMemoryRefs(namespace: string, memories: MemoryText[], opts?: { replace?: boolean }): number {
+    return inferRefs(this.db, namespace, memories, opts);
+  }
+
+  /**
+   * Full rescan from the memory database, opened read-only: memories of the
+   * namespace, of the root's basename and global ones, archived ones skipped.
+   */
+  relinkMemories(engramDbPath: string, namespace: string): { memories: number; refs: number } {
+    const root = this.outline({ namespace }).node?.name ?? '';
+    const memoryDb = new Database(engramDbPath, { readonly: true, fileMustExist: true });
+    let rows: MemoryText[];
+    try {
+      rows = memoryDb
+        .prepare<[string, string], MemoryText>(
+          `
+            SELECT id, content, namespace FROM memories
+            WHERE archived_at IS NULL AND (namespace IS NULL OR namespace IN (?, ?))
+          `
+        )
+        .all(namespace, root);
+    } finally {
+      memoryDb.close();
+    }
+    const refs = this.inferMemoryRefs(namespace, rows, { replace: true });
+    const memories = this.db
+      .prepare<[string], { n: number }>(
+        'SELECT count(DISTINCT memory_id) AS n FROM memory_code_refs WHERE namespace = ? AND inferred = 1'
+      )
+      .get(namespace)!.n;
+    return { memories, refs };
   }
 
   memoryRefsFor(
@@ -236,18 +283,25 @@ export class CodeMap {
     memoryId: string;
     path: string;
     symbol?: string;
+    inferred: boolean;
   }[] {
     return this.db
-      .prepare<[string, string, string], { memoryId: string; path: string; symbol: string }>(
+      .prepare<
+        [string, string, string],
+        { memoryId: string; path: string; symbol: string; inferred: number }
+      >(
         `
-          SELECT memory_id AS memoryId, path, symbol FROM memory_code_refs
+          SELECT memory_id AS memoryId, path, symbol, inferred FROM memory_code_refs
           WHERE namespace = ? AND (path IN (SELECT value FROM json_each(?))
             OR symbol IN (SELECT value FROM json_each(?)))
+          ORDER BY inferred, rowid
         `
       )
       .all(namespace, JSON.stringify(paths), JSON.stringify(symbols))
-      .map(({ memoryId, path, symbol }) =>
-        symbol ? { memoryId, path, symbol } : { memoryId, path }
+      .map(({ memoryId, path, symbol, inferred }) =>
+        symbol
+          ? { memoryId, path, symbol, inferred: inferred === 1 }
+          : { memoryId, path, inferred: inferred === 1 }
       );
   }
 
