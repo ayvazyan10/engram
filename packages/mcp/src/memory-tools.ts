@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { getDb } from '@engram-ai-memory/core';
 import type { ToolContext } from './tools.ts';
+import { codeMapEnabled, getCodeMap } from './codemap-tool.js';
 
 /** Core memory registrations, shared by both transports. */
 export function registerMemoryTools(context: ToolContext): void {
@@ -28,13 +29,19 @@ function registerStoreMemory({ server, brain, ensureInitialized, syncEngine, cli
           ? 'Leave unset to store in the current project.'
           : 'Set the project namespace for a project-specific memory. Omitting it stores the memory globally.'),
         global: z.boolean().optional().describe('true only for facts about the user that hold in every project.'),
+        ...(codeMapEnabled() ? {
+          code_refs: z.array(z.strictObject({ path: z.string().min(1), symbol: z.string().optional() })).max(20)
+            .optional().describe('Files/symbols this memory is about (repo-relative)'),
+        } : {}),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-    }, async ({ content, type, source, tags, importance, concept, sessionId, namespace, global }) => {
+    }, async ({ content, type, source, tags, importance, concept, sessionId, namespace, global, ...rest }) => {
       await ensureInitialized();
       const result = await brain.store({ content, type, source: source ?? clientSource(), tags,
         importance, concept, sessionId, namespace: global ? null : namespace });
       syncEngine?.notifyWrite();
+      const codeRefsError = linkCodeRefs(result.memory.id, result.memory.namespace ?? brain.getNamespace(),
+        (rest as { code_refs?: { path: string; symbol?: string }[] }).code_refs);
       const candidates = result.contradictions.contradictions;
       const existing = candidates.length ? await getDb().query.memories.findMany({
         columns: { id: true, content: true, createdAt: true },
@@ -44,6 +51,7 @@ function registerStoreMemory({ server, brain, ensureInitialized, syncEngine, cli
       const response = {
         id: result.memory.id, type: result.memory.type,
         importance: result.memory.importance, deduplicated: result.deduplicated ?? false,
+        ...(codeRefsError ? { codeRefsError } : {}),
         message: candidates.length ? `Possible conflicts: ${candidates.length} existing memory/memories.`
           : 'Memory stored successfully',
         ...(candidates.length ? {
@@ -59,6 +67,19 @@ function registerStoreMemory({ server, brain, ensureInitialized, syncEngine, cli
       };
       return { content: [{ type: 'text', text: JSON.stringify(response) }] };
     });
+}
+
+/** Link a stored memory to code; returns an error message instead of failing the store. */
+function linkCodeRefs(memoryId: string, namespace: string | null | undefined,
+  refs: { path: string; symbol?: string }[] | undefined): string | undefined {
+  if (!refs?.length) return undefined;
+  if (!namespace) return 'code_refs need a project namespace; none is set.';
+  try {
+    getCodeMap().addMemoryRefs(memoryId, namespace, refs);
+    return undefined;
+  } catch (err: unknown) {
+    return err instanceof Error ? err.message : String(err);
+  }
 }
 
 function registerUpdateMemory({ server, brain, ensureInitialized, syncEngine }: ToolContext): void {

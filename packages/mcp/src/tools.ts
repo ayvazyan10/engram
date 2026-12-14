@@ -3,6 +3,7 @@ import type { NeuralBrain, SyncEngine, DecayPolicyConfig } from '@engram-ai-memo
 import { z } from 'zod';
 import { partitionByExistence, forgetReport, hasMissingIds } from './forget.js';
 import { registerMemoryTools } from './memory-tools.js';
+import { codeMapEnabled, getCodeMap, registerCodeMap } from './codemap-tool.js';
 import type * as StoreModule from './store-session.ts';
 
 // Match session-start's lazy loading of emitted CommonJS siblings.
@@ -40,6 +41,7 @@ export function registerTools(
   registerRequestReflection(context);
   registerStoreReflection(context);
   registerGetReflections(context);
+  if (codeMapEnabled()) registerCodeMap(context);
   if (process.env['ENGRAM_ADMIN_TOOLS'] === '1') {
     registerMemoryStats(context);
     registerDecaySweep(context, maintenance);
@@ -88,6 +90,13 @@ function registerForget({ server, brain, ensureInitialized, syncEngine }: ToolCo
         await brain.forget(id);
       }
       if (partition.existing.length > 0) syncEngine?.notifyWrite();
+      if (codeMapEnabled()) {
+        try {
+          for (const id of partition.existing) getCodeMap().removeMemoryRefs(id);
+        } catch (err: unknown) {
+          console.error('[engram-mcp] code map refs cleanup failed:', err);
+        }
+      }
       const report = forgetReport(partition, reason);
       return {
         ...(hasMissingIds(partition) ? { isError: true } : {}),

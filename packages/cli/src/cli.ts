@@ -40,6 +40,7 @@ import {
   reportSyncFailure, reportGlobalInstallFailure, reportInstallFailure,
 } from './reporters.js';
 import type { EngramConfig } from './engramConfig.js';
+import { registerMapCommands } from './codemapCommands.js';
 
 // ─── Config & State ──────────────────────────────────────────────────────────
 
@@ -1321,6 +1322,10 @@ program
     console.log('\nSources:');
     for (const [s, c] of Object.entries(stats.bySource)) console.log(`  ${s}: ${c}`);
   });
+
+// ─── map ─────────────────────────────────────────────────────────────────────
+
+registerMapCommands(program, () => process.env['ENGRAM_DB_PATH'] || loadConfig().dbPath);
 
 // ─── forget ──────────────────────────────────────────────────────────────────
 

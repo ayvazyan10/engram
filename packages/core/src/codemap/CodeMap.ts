@@ -204,7 +204,7 @@ export class CodeMap {
       .prepare<[object], Row>(
         `
           SELECT * FROM nodes WHERE namespace = @ns AND (
-            (@kind = 'project' AND kind = 'module') OR
+            (@kind = 'project' AND kind = 'module' AND instr(path, '/') = 0) OR
             (@kind = 'file' AND kind = 'symbol' AND path = @path) OR
             (@kind = 'module' AND (parent = @id OR (
               kind = 'module' AND path <> @path AND instr(path, @prefix) = 1

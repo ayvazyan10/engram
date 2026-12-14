@@ -77,6 +77,7 @@ ENGRAM_EMBEDDING_MODEL=Xenova/bge-small-en-v1.5 \
 | `ENGRAM_SOURCE` | MCP client name, then `mcp-client` | Default source for tool writes. A tool can supply its own source. |
 | `ENGRAM_EMBEDDING_MODEL` | `Xenova/paraphrase-multilingual-MiniLM-L12-v2` | Embedding model (must match the API server if sharing a database) |
 | `ENGRAM_ADMIN_TOOLS` | *(unset)* | Set to exactly `1` to expose 11 admin tools in addition to the 15 default tools, including `re_embed`, `index_status` and `decay_policy`. |
+| `ENGRAM_CODEMAP` | *(unset)* | Set to exactly `1` to expose the `code_map` tool and the `code_refs` field of `store_memory` (see [Code map](#code-map)). |
 | `ENGRAM_GLOBAL_RULES` | *(unset)* | Set to `0` to skip the startup refresh of the configured client’s global memory rules. |
 | `ENGRAM_SYNC_URL`, `ENGRAM_SYNC_MODE`, `ENGRAM_SYNC_INTERVAL`, `ENGRAM_SYNC_ENCRYPTION_KEY` | *(see [Cloud Sync](#cloud-sync))* | Both MCP and REST validate the sync mode and interval on startup. |
 
@@ -140,6 +141,24 @@ engram configure set dbPath /data/engram.db
 engram configure set indexPath /data/engram.db.index
 engram stats
 ```
+
+---
+
+## Code map
+
+A structural index of a git repository (modules, files, symbols, imports and calls), built with tree-sitter and stored in `codemap.db` next to the memory database. It is separate from memories: never part of search, recall, the knowledge graph or sync.
+
+```bash
+engram map index [path]            # index the repo at path (default: cwd), incrementally
+engram map index --files a.ts b.ts # re-index only these files; deleted ones are removed
+engram map hook install [path]     # post-commit hook: re-index the committed files in the background
+engram map hook uninstall [path]   # remove that hook block, keeping the rest of the hook
+engram map stats [path]            # code_map usage for the repo
+```
+
+The index uses the same namespace as the MCP server in `project` mode (the git repository root, or `ENGRAM_NAMESPACE` when set) and the database directory from `ENGRAM_DB_PATH` or `dbPath`. The hook calls `engram` from `PATH`, never blocks the commit and discards its output.
+
+With `ENGRAM_CODEMAP=1` the MCP server adds the `code_map` tool (`op`: `where`, `who_calls`, `impact`, `outline`). Each answer lists the memories linked to the files and symbols it returns. `store_memory` accepts `code_refs: [{ path, symbol? }]` (repo-relative, up to 20) to make that link, and `forget` removes the links of archived memories.
 
 ---
 
