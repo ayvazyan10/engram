@@ -132,3 +132,7 @@ export type {
 // Sync — End-to-end encryption (Phase 3)
 export { EncryptionManager, EncryptionError, isEncrypted } from './sync/index.js';
 export type { EncryptableRow } from './sync/index.js';
+
+// Code map
+export { CodeMap, defaultCodeMapPath } from './codemap/CodeMap.js';
+export type { CodeNodeKind, CodeEdgeKind, CodeMapOp, CodeNodeRef, IndexReport } from './codemap/types.js';

@@ -1,0 +1,297 @@
+import path from 'node:path';
+import Database from 'better-sqlite3';
+import { schema } from './graph.js';
+import { indexFiles, readSource } from './indexer.js';
+import type { CodeMapOp, CodeNodeKind, CodeNodeRef, IndexReport } from './types.js';
+
+export function defaultCodeMapPath(engramDbPath: string): string {
+  return path.join(path.dirname(engramDbPath), 'codemap.db');
+}
+
+interface Row {
+  id: number;
+  kind: CodeNodeKind;
+  name: string;
+  path: string;
+  symbol_kind: string | null;
+  start_line: number | null;
+  end_line: number | null;
+  lang: string | null;
+}
+
+type Route = { id: number; via: 'imports' | 'calls'; confidence: number };
+type Affected = { node: CodeNodeRef; depth: number; confidence: number; via: 'imports' | 'calls' };
+
+export class CodeMap {
+  private constructor(private readonly db: Database.Database) {}
+
+  static open(dbPath: string): CodeMap {
+    const db = new Database(dbPath);
+    db.exec(schema);
+    // SQLite's built-in lower() only handles ASCII.
+    db.function('fold', { deterministic: true }, (value) => String(value).toLowerCase());
+    return new CodeMap(db);
+  }
+
+  close(): void {
+    this.db.close();
+  }
+
+  index(opts: { root: string; namespace: string; files?: string[] }): Promise<IndexReport> {
+    return indexFiles(this.db, opts);
+  }
+
+  // Cache the on-disk comparison for one query only, even for many symbols in a file.
+  private formatter(namespace: string) {
+    const root = this.db
+      .prepare<
+        [string],
+        { root: string }
+      >("SELECT root FROM nodes WHERE namespace = ? AND kind = 'project'")
+      .get(namespace)?.root;
+    const hashes = this.db.prepare<[string, string], { content_hash: string }>(
+      "SELECT content_hash FROM nodes WHERE namespace = ? AND kind = 'file' AND path = ?"
+    );
+    const stale = new Map<string, boolean>();
+    return (row: Row): CodeNodeRef => {
+      if (root && (row.kind === 'file' || row.kind === 'symbol') && !stale.has(row.path)) {
+        const hash = hashes.get(namespace, row.path)?.content_hash;
+        try {
+          stale.set(row.path, readSource(root, row.path)?.hash !== hash);
+        } catch {
+          stale.set(row.path, true);
+        }
+      }
+      return {
+        id: String(row.id),
+        kind: row.kind,
+        name: row.name,
+        path: row.path,
+        symbolKind: row.symbol_kind ?? undefined,
+        startLine: row.start_line ?? undefined,
+        endLine: row.end_line ?? undefined,
+        lang: row.lang ?? undefined,
+        stale: stale.get(row.path) ?? false,
+      };
+    };
+  }
+
+  where(q: { namespace: string; name: string; kind?: CodeNodeKind; limit?: number }): {
+    nodes: CodeNodeRef[];
+  } {
+    const rows = this.db
+      .prepare<[object], Row>(
+        `
+          SELECT *, instr(fold(name), @name) AS position FROM nodes
+          WHERE namespace = @ns AND (@kind IS NULL OR kind = @kind) AND position > 0
+          ORDER BY CASE WHEN fold(name) = @name THEN 0 WHEN position = 1 THEN 1 ELSE 2 END,
+            name COLLATE NOCASE, path, start_line
+          LIMIT @limit
+        `
+      )
+      .all({
+        ns: q.namespace,
+        name: q.name.toLowerCase(),
+        kind: q.kind ?? null,
+        limit: Math.max(0, q.limit ?? 20),
+      });
+    return { nodes: rows.map(this.formatter(q.namespace)) };
+  }
+
+  whoCalls(q: { namespace: string; symbol: string; path?: string; depth?: number }): {
+    target: CodeNodeRef[];
+    callers: { node: CodeNodeRef; confidence: number; depth: number }[];
+  } {
+    const rows = this.db
+      .prepare<[object], Row>(
+        `
+          SELECT * FROM nodes WHERE namespace = @ns AND kind = 'symbol'
+            AND name = @name AND (@path IS NULL OR path = @path) ORDER BY path, start_line
+        `
+      )
+      .all({ ns: q.namespace, name: q.symbol, path: q.path ?? null });
+    const format = this.formatter(q.namespace);
+    const callers = this.reverse(rows, q.depth ?? 1, false, format).map(
+      ({ node, confidence, depth }) => ({ node, confidence, depth })
+    );
+    return { target: rows.map(format), callers };
+  }
+
+  impact(q: { namespace: string; target: string; depth?: number }): {
+    target: CodeNodeRef[];
+    affected: Affected[];
+  } {
+    const rows = this.db
+      .prepare<[object], Row>(
+        `
+          SELECT * FROM nodes WHERE namespace = @ns AND
+            ((kind = 'file' AND path = @target) OR (kind = 'symbol' AND name = @target))
+          ORDER BY path, start_line
+        `
+      )
+      .all({ ns: q.namespace, target: q.target });
+    const format = this.formatter(q.namespace);
+    return { target: rows.map(format), affected: this.reverse(rows, q.depth ?? 2, true, format) };
+  }
+
+  private reverse(rows: Row[], depth: number, impact: boolean, format: (row: Row) => CodeNodeRef) {
+    // Expand a file to its symbols for calls, or a symbol to its file for
+    // imports, without counting containment as an extra hop.
+    const step = this.db.prepare<[string], Row & Route>(`
+      WITH frontier AS (
+        SELECT n.*, j.value ->> 'confidence' AS score
+        FROM json_each(?) j JOIN nodes n ON n.id = j.value ->> 'id'
+      ), targets AS (
+        SELECT id, score FROM frontier WHERE kind = 'symbol'
+        ${
+          impact
+            ? `UNION ALL
+          SELECT n.id, f.score FROM frontier f JOIN nodes n
+            ON n.namespace = f.namespace AND n.path = f.path
+          WHERE n.kind = 'file' OR (f.kind = 'file' AND n.kind = 'symbol')`
+            : ''
+        }
+      )
+      SELECT n.*, e.kind AS via, max(t.score * e.confidence) AS confidence
+      FROM targets t JOIN edges e ON e.dst = t.id JOIN nodes n ON n.id = e.src
+      WHERE e.kind ${impact ? "IN ('calls', 'imports')" : "= 'calls'"}
+      GROUP BY n.id ORDER BY confidence DESC, n.path, n.start_line, n.id
+      ${impact ? 'LIMIT 200' : ''}
+    `);
+    const seen = new Map(rows.map((row) => [row.id, 1]));
+    const results = new Map<number, Affected>();
+    let frontier = rows.map(({ id }) => ({ id, confidence: 1 }));
+    for (let hop = 1; hop <= Math.min(5, depth) && frontier.length; hop++) {
+      const next = step.all(JSON.stringify(frontier));
+      frontier = [];
+      for (const row of next) {
+        if ((seen.get(row.id) ?? 0) >= row.confidence) continue;
+        if (impact && results.size >= 200 && !results.has(row.id)) continue;
+        seen.set(row.id, row.confidence);
+        // A stronger route at a later hop can also improve downstream scores.
+        const minDepth = results.get(row.id)?.depth ?? hop;
+        results.set(row.id, {
+          node: format(row),
+          depth: minDepth,
+          via: row.via,
+          confidence: row.confidence,
+        });
+        frontier.push({ id: row.id, confidence: row.confidence });
+      }
+    }
+    return [...results.values()];
+  }
+
+  outline(q: { namespace: string; path?: string }): {
+    node: CodeNodeRef | null;
+    children: CodeNodeRef[];
+  } {
+    const target =
+      q.path === undefined ? undefined : path.posix.normalize(q.path).replace(/\/$/, '');
+    const location = target === '.' ? '' : target;
+    const row = this.db
+      .prepare<[string, string, string], Row>(
+        `
+          SELECT * FROM nodes WHERE namespace = ? AND path = ?
+            AND (kind = ? OR (kind = 'file' AND path <> ''))
+        `
+      )
+      .get(q.namespace, location ?? '', location === undefined ? 'project' : 'module');
+    if (!row) return { node: null, children: [] };
+    const format = this.formatter(q.namespace);
+    const prefix = row.path ? row.path + '/' : '';
+    const children = this.db
+      .prepare<[object], Row>(
+        `
+          SELECT * FROM nodes WHERE namespace = @ns AND (
+            (@kind = 'project' AND kind = 'module') OR
+            (@kind = 'file' AND kind = 'symbol' AND path = @path) OR
+            (@kind = 'module' AND (parent = @id OR (
+              kind = 'module' AND path <> @path AND instr(path, @prefix) = 1
+              AND instr(substr(path, length(@prefix) + 1), '/') = 0
+            )))
+          ) ORDER BY path, start_line, id
+        `
+      )
+      .all({ ns: q.namespace, kind: row.kind, path: row.path, id: row.id, prefix });
+    return { node: format(row), children: children.map(format) };
+  }
+
+  addMemoryRefs(
+    memoryId: string,
+    namespace: string,
+    refs: { path: string; symbol?: string }[]
+  ): void {
+    const add = this.db.prepare('INSERT OR IGNORE INTO memory_code_refs VALUES(?, ?, ?, ?)');
+    this.db.transaction(() => {
+      for (const ref of refs) add.run(memoryId, namespace, ref.path, ref.symbol ?? '');
+    })();
+  }
+
+  memoryRefsFor(
+    namespace: string,
+    paths: string[],
+    symbols: string[]
+  ): {
+    memoryId: string;
+    path: string;
+    symbol?: string;
+  }[] {
+    return this.db
+      .prepare<[string, string, string], { memoryId: string; path: string; symbol: string }>(
+        `
+          SELECT memory_id AS memoryId, path, symbol FROM memory_code_refs
+          WHERE namespace = ? AND (path IN (SELECT value FROM json_each(?))
+            OR symbol IN (SELECT value FROM json_each(?)))
+        `
+      )
+      .all(namespace, JSON.stringify(paths), JSON.stringify(symbols))
+      .map(({ memoryId, path, symbol }) =>
+        symbol ? { memoryId, path, symbol } : { memoryId, path }
+      );
+  }
+
+  removeMemoryRefs(memoryId: string): void {
+    this.db.prepare('DELETE FROM memory_code_refs WHERE memory_id = ?').run(memoryId);
+  }
+
+  logUsage(e: {
+    namespace: string;
+    op: CodeMapOp;
+    query: string;
+    hit: boolean;
+    resultCount: number;
+    latencyMs: number;
+    client?: string;
+  }): void {
+    this.db
+      .prepare(
+        `
+          INSERT INTO usage_log(namespace, op, query, hit, result_count, latency_ms, client)
+          VALUES(?, ?, ?, ?, ?, ?, ?)
+        `
+      )
+      .run(e.namespace, e.op, e.query, Number(e.hit), e.resultCount, e.latencyMs, e.client ?? null);
+  }
+
+  usageStats(
+    namespace?: string
+  ): { op: CodeMapOp; calls: number; hits: number; avgLatencyMs: number }[] {
+    return this.db
+      .prepare<
+        [string | null, string | null],
+        {
+          op: CodeMapOp;
+          calls: number;
+          hits: number;
+          avgLatencyMs: number;
+        }
+      >(
+        `
+          SELECT op, count(*) AS calls, sum(hit) AS hits, avg(latency_ms) AS avgLatencyMs
+          FROM usage_log WHERE ? IS NULL OR namespace = ? GROUP BY op ORDER BY op
+        `
+      )
+      .all(namespace ?? null, namespace ?? null);
+  }
+}
