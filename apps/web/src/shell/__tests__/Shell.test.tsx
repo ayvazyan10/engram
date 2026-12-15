@@ -12,6 +12,8 @@ import { useReviewStore } from '../../features/review/queues.js';
 import { api } from '../../lib/api.js';
 import { refreshServerStats, resetServerStats } from '../../lib/serverStats.js';
 import { useToasts } from '../Toasts.js';
+import { useCodeStore } from '../../features/code/codeStore.js';
+import { OVERVIEW, PROJECT } from '../../features/code/__tests__/fixtures.js';
 
 /** The map's canvas draws only, and jsdom cannot draw; the map's own tests
  *  cover what it is handed. */
@@ -51,6 +53,10 @@ vi.mock('../../lib/api.js', () => ({
     getSyncStatus: vi.fn().mockResolvedValue({ enabled: false }),
     getEmbeddingStatus: vi.fn().mockRejectedValue(new Error('not stubbed')),
     getIndexStatus: vi.fn().mockRejectedValue(new Error('not stubbed')),
+    // Code.
+    codeProjects: vi.fn(),
+    codeOverview: vi.fn(),
+    codeSearch: vi.fn(),
   },
   ApiError: class ApiError extends Error {
     status: number;
@@ -641,6 +647,23 @@ describe('Shell keyboard', () => {
     press('/');
     expect(useRouteStore.getState().route.name).toBe('map');
     expect(screen.getByLabelText(/search memories/i)).toHaveFocus();
+  });
+
+  it('opens Code on its route and g c, with its project in the bar, and / keeps to its own search', async () => {
+    useCodeStore.setState({ projects: null, projectsError: null, ns: null, overview: null, overviewError: null });
+    vi.mocked(api.codeProjects).mockResolvedValue({ projects: [PROJECT] });
+    vi.mocked(api.codeOverview).mockResolvedValue(OVERVIEW);
+    render(<Shell />);
+    await screen.findByRole('heading', { name: 'Recent memories' });
+    press('g');
+    press('c');
+    expect(useRouteStore.getState().route.name).toBe('code');
+    const field = await screen.findByRole('searchbox', { name: 'Search code' });
+    expect(document.title).toBe('Code — Engram');
+    expect(screen.getByText('memories linked', { exact: false })).toHaveTextContent('30 files 340 symbols 5 memories linked');
+    press('/');
+    expect(field).toHaveFocus();
+    expect(useRouteStore.getState().route.name).toBe('code');
   });
 
   it('goes to a destination with g and a letter, but not while typing', async () => {

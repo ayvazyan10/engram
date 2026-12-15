@@ -1,0 +1,550 @@
+/* ─── File ───────────────────────────────────────────────────────────────── */
+
+.cd-file {
+  grid-template-columns: minmax(0, 1fr) 360px;
+}
+
+.cd-file .cd-head {
+  row-gap: var(--s-1);
+}
+
+.cd-crumbs {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  font-size: 13.5px;
+  color: var(--ink-3);
+}
+
+.cd-crumbs a {
+  margin: 0;
+}
+
+.cd-crumbs > * + *::before {
+  content: "/";
+  margin: 0 6px 0 2px;
+  color: var(--ink-3);
+}
+
+.cd-file .cd-find {
+  width: 280px;
+}
+
+.cd-file-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  margin-top: var(--s-4);
+}
+
+.cd-outline {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 16px;
+  gap: 10px;
+  padding: 0 var(--s-3) var(--s-3) var(--s-6);
+}
+
+.cd-outline ol {
+  list-style: none;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 2px 0 6px;
+}
+
+.cd-sym {
+  position: relative;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  height: 27px;
+  padding-right: 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-stretch: 87%;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cd-sym:hover {
+  background: var(--wash);
+}
+
+.cd-sym[aria-current="true"] {
+  background: var(--wash-2);
+  font-weight: 640;
+}
+
+.cd-sym[aria-current="true"]::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 5px;
+  bottom: 5px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--ink);
+}
+
+.cd-sym[data-cited] .cd-nm {
+  background: var(--marker-soft);
+  box-shadow: inset 0 -1.5px 0 var(--marker);
+  border-radius: 2px;
+}
+
+.cd-nm {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cd-k {
+  width: 16px;
+  height: 16px;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  color: var(--ink-3);
+  font-size: 10px;
+  font-weight: 700;
+  font-stretch: 75%;
+}
+
+.cd-ln {
+  font-size: 12px;
+  font-weight: 400;
+  font-stretch: 75%;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+}
+
+.cd-minimap {
+  position: relative;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--wash);
+}
+
+.cd-minimap i {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  height: 1px;
+  background: var(--contour);
+}
+
+.cd-minimap b {
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  border-radius: 2px;
+}
+
+.cd-mm-sym {
+  background: var(--ink);
+}
+
+.cd-mm-cite {
+  height: 6px;
+  margin-top: -3px;
+  background: var(--marker);
+}
+
+.cd-file .cd-ground {
+  border-left: 1px solid var(--rule);
+}
+
+.cd-sym-sheet {
+  max-width: 640px;
+  padding: var(--s-5) var(--s-5) var(--s-6);
+}
+
+.cd-sym-h {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.cd-sym-h h2 {
+  font-size: 28px;
+  font-weight: 640;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+
+.cd-sec {
+  margin: var(--s-5) 0 var(--s-2);
+}
+
+.cd-callers {
+  list-style: none;
+}
+
+.cd-callers a {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) minmax(0, auto) 70px;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 5px;
+  color: var(--ink);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.cd-callers a:hover {
+  background: var(--wash-2);
+}
+
+.cd-ix {
+  font-size: 12px;
+  font-stretch: 75%;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+}
+
+.cd-callers .cd-nm {
+  font-weight: 560;
+  font-stretch: 87%;
+}
+
+.cd-where {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+.cd-conf {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  font-size: 13px;
+  font-weight: 640;
+  font-stretch: 75%;
+  font-variant-numeric: tabular-nums;
+}
+
+.cd-conf i {
+  display: block;
+  width: 36px;
+  height: 5px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--series) var(--c), var(--wash-2) var(--c));
+}
+
+.cd-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: var(--s-2) 10px 0;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+.cd-legend b {
+  margin-right: 3px;
+  font-weight: 640;
+  font-stretch: 75%;
+  color: var(--ink-2);
+}
+
+.cd-levels {
+  list-style: none;
+}
+
+.cd-levels > li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.cd-depth {
+  position: relative;
+  padding-top: 3px;
+  font-size: 12px;
+  font-weight: 640;
+  font-stretch: 75%;
+  color: var(--ink-3);
+  text-align: center;
+}
+
+.cd-levels > li:not(:last-child) .cd-depth::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 24px;
+  bottom: -6px;
+  border-left: 1px dashed var(--contour);
+}
+
+.cd-level-t {
+  margin-bottom: 6px;
+  font-size: 13.5px;
+  color: var(--ink-2);
+}
+
+.cd-level-t b {
+  font-weight: 640;
+  color: var(--ink);
+}
+
+.cd-chips {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cd-chips a {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-control);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 540;
+  font-stretch: 87%;
+  text-decoration: none;
+}
+
+.cd-chips a:hover {
+  border-color: var(--ink-3);
+}
+
+.cd-code {
+  list-style: none;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-float);
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.cd-code li {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  font-size: 13px;
+  line-height: 26px;
+  background: var(--marker-soft);
+}
+
+.cd-code li + li {
+  border-top: 1px solid var(--rule);
+}
+
+.cd-code li[data-gone] {
+  background: transparent;
+  color: var(--ink-3);
+  text-decoration: line-through;
+  text-decoration-color: var(--ink-3);
+}
+
+.cd-code .cd-ln {
+  padding-right: 14px;
+  text-align: right;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* Memories: Map's list rows. */
+
+.cd-rank {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.cd-rank div {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.cd-rank i {
+  display: block;
+  border-top: 2px solid var(--ink);
+}
+
+.cd-rank [data-rank="other"] i {
+  border-top: 2px solid var(--ink-2);
+  width: 70%;
+}
+
+.cd-rank [data-rank="explicit"] i {
+  border-top-width: 1px;
+}
+
+.cd-rank [data-rank="inferred"] i {
+  border-top: 2px dashed var(--ink-2);
+}
+
+.cd-rank dd {
+  font-weight: 640;
+  font-stretch: 75%;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.cd-mems {
+  list-style: none;
+  margin: 0 calc(-1 * var(--s-5));
+}
+
+.cd-memrow {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 10px;
+  padding: 12px var(--s-5);
+  border-top: 1px solid var(--rule);
+}
+
+.cd-memrow:first-child {
+  border-top: 0;
+}
+
+.cd-memrow svg {
+  margin-top: 4px;
+}
+
+.cd-memrow[data-cited] {
+  background: var(--raised);
+  box-shadow: inset 3px 0 0 var(--ink);
+}
+
+.cd-memtext {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.45;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.cd-memtext:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--contour);
+  text-underline-offset: 3px;
+}
+
+.cd-memmeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+.cd-memmeta b {
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.cd-whole {
+  padding: 0 6px;
+  border: 1px dashed var(--contour);
+  border-radius: 4px;
+  line-height: 18px;
+}
+
+.cd-memsym {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+button.cd-memsym {
+  text-decoration: underline;
+  text-decoration-color: var(--contour);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+button.cd-memsym:hover {
+  color: var(--ink);
+  text-decoration-color: var(--ink);
+}
+
+.cd-cite {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--marker-soft);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+button.cd-cite {
+  cursor: pointer;
+}
+
+button.cd-cite[aria-pressed="true"] {
+  background: var(--marker);
+  color: var(--marker-ink);
+}
+
+.cd-why .cd-ps .cd-empty {
+  margin-top: 2px;
+}
+
+.cd-pad {
+  padding: var(--s-2) 10px;
+}
+
+.cd-tabs {
+  margin: var(--s-4) 0 var(--s-3);
+}
+
+.cd-tabs button {
+  flex: 1;
+  padding: 5px 14px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.cd-tabs button[aria-selected="true"] {
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+

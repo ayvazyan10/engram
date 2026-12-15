@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Command } from 'cmdk';
 import { useRouteStore } from './routeStore.js';
 import { useTheme, type ColourMode } from './theme.js';
@@ -6,6 +6,13 @@ import { useScopeChoices } from './ScopeSwitch.js';
 import { showToast } from './Toasts.js';
 import { Icon, type IconName } from './icons.js';
 import { useMemoryStore } from '../store/memoryStore.js';
+import { api, type CodeHit } from '../lib/api.js';
+import { useCodeProject, useCodeStore } from '../features/code/codeStore.js';
+import { Marked, fileHref } from '../features/code/parts.js';
+
+/** Code results the palette lists, and the pause after typing before it asks. */
+const CODE_SHOWN = 6;
+const CODE_DELAY_MS = 200;
 
 interface Props {
   open: boolean;
@@ -22,6 +29,7 @@ export const GO_KEYS: Record<string, string> = {
   v: '/review',
   t: '/timeline',
   i: '/insights',
+  c: '/code',
   s: '/settings',
 };
 
@@ -32,6 +40,7 @@ const DESTINATIONS: { label: string; icon: IconName; to: string; key?: string; k
   { label: 'Timeline', icon: 'time', to: '/timeline', key: 't', keywords: ['date', 'history'] },
   { label: 'Insights: numbers', icon: 'insight', to: '/insights', key: 'i', keywords: ['analytics', 'charts'] },
   { label: 'Insights: reflections', icon: 'insight', to: '/insights/reflections', keywords: ['patterns'] },
+  { label: 'Code', icon: 'code', to: '/code', key: 'c', keywords: ['symbols', 'files', 'areas', 'repository'] },
   { label: 'Settings', icon: 'settings', to: '/settings', key: 's', keywords: ['version', 'appearance'] },
   { label: 'Connect an AI', icon: 'plug', to: '/welcome', keywords: ['onboarding', 'setup', 'mcp', 'claude', 'cursor'] },
 ];
@@ -71,13 +80,27 @@ export default function CommandPalette({ open, onClose, onSearch, onStore }: Pro
   const setFilter = useMemoryStore((s) => s.setProjectFilter);
   const returnFocus = useRef<HTMLElement | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState('');
+  const [selected, setSelected] = useState('');
+  const code = useCodeMatches(open, query);
+  const codeItems = code ? (code.hits.length ? code.hits : code.suggestions).slice(0, CODE_SHOWN) : [];
+  const firstCode = codeItems[0] ? codeValue(codeItems[0]) : null;
+
+  // Code answers arrive after the commands are filtered; when no command
+  // matched, the first of them is the one Enter opens.
+  useEffect(() => {
+    if (firstCode && !document.querySelector('.at-pal [cmdk-item][data-selected="true"]')) setSelected(firstCode);
+  }, [firstCode]);
 
   // Remember what had focus before taking it, so closing can give it back.
   useEffect(() => {
     if (!open) return;
     returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     inputRef.current?.focus();
-    return () => returnFocus.current?.focus();
+    return () => {
+      setQuery('');
+      returnFocus.current?.focus();
+    };
   }, [open]);
 
   if (!open) return null;
@@ -108,14 +131,41 @@ export default function CommandPalette({ open, onClose, onSearch, onStore }: Pro
           if (event.key === 'Tab') event.preventDefault();
         }}
       >
-        <Command label="Commands" loop filter={matchCommand}>
+        <Command label="Commands" loop filter={matchCommand} value={selected} onValueChange={setSelected}>
           <div className="at-pal-q">
             <Icon name="search" size={20} />
-            <Command.Input ref={inputRef} placeholder="Type a command or search" />
+            <Command.Input ref={inputRef} placeholder="Type a command or search" value={query} onValueChange={setQuery} />
             <kbd>esc</kbd>
           </div>
           <Command.List>
-            <Command.Empty>No command matches.</Command.Empty>
+            {!code && <Command.Empty>No command matches.</Command.Empty>}
+            {code && (
+              <Command.Group heading="Code" forceMount>
+                {code.hits.length === 0 && (
+                  <p className="at-pal-note">
+                    <b>{code.q}</b> is not a symbol, file or area here.
+                    {code.suggestions.length > 0 && ' These share its parts:'}
+                  </p>
+                )}
+                {codeItems.map((hit) => (
+                  <Command.Item
+                    key={`${hit.path}:${hit.line}:${hit.name}`}
+                    value={codeValue(hit)}
+                    forceMount
+                    onSelect={run(() => navigate(fileHref(hit.path, hit.name)))}
+                  >
+                    <Icon name="code" size={18} />
+                    <span className="at-pal-label at-pal-two">
+                      <Marked text={hit.name} query={code.q} />
+                      <em>
+                        {hit.kind}, {hit.path}:{hit.line}
+                      </em>
+                    </span>
+                    <small className="at-pal-current">{hit.area}</small>
+                  </Command.Item>
+                ))}
+              </Command.Group>
+            )}
             <Command.Group heading="Do">
               <Item icon="search" label="Search your memories" keys={['/']} onSelect={run(onSearch)} keywords={['find']} />
               <Item icon="plus" label="Store a memory" onSelect={run(onStore)} keywords={['new', 'add', 'write']} />
@@ -166,6 +216,48 @@ export default function CommandPalette({ open, onClose, onSearch, onStore }: Pro
       </div>
     </div>
   );
+}
+
+/** A code result's cmdk value: unique, and never a command's name. */
+function codeValue(hit: CodeHit): string {
+  return `code ${hit.path}:${hit.line} ${hit.name}`;
+}
+
+interface CodeMatches {
+  q: string;
+  hits: CodeHit[];
+  suggestions: CodeHit[];
+}
+
+/** Symbols and files named like the typed text, in the project Code shows; null when there is nothing to say. */
+function useCodeMatches(open: boolean, query: string): CodeMatches | null {
+  const project = useCodeProject();
+  const loadProjects = useCodeStore((s) => s.loadProjects);
+  const [matches, setMatches] = useState<CodeMatches | null>(null);
+  useEffect(() => {
+    if (open) void loadProjects();
+  }, [open, loadProjects]);
+  const ns = project?.ns ?? null;
+  useEffect(() => {
+    const q = query.trim();
+    setMatches(null);
+    if (!open || !ns || q.length < 2) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      api
+        .codeSearch(ns, q)
+        .then((res) => {
+          if (live && (res.hits.length || res.suggestions.length)) setMatches({ q, ...res });
+        })
+        // The palette's own commands still answer; a failed code search just adds nothing.
+        .catch(() => undefined);
+    }, CODE_DELAY_MS);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [open, ns, query]);
+  return matches;
 }
 
 interface ItemProps {

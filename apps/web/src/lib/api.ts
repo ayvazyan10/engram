@@ -217,6 +217,114 @@ export type ReviewItem = ReviewPair | ReviewSingle;
 
 export type ReviewSummary = Record<ReviewQueue, number> & { fingerprint: string };
 
+/** Atlas Code (GET /api/code/*). `ns` is the code map's namespace: the
+ *  repository root path. Areas and layers are derived by the server. */
+export type CodeLayer = 'page' | 'api' | 'logic' | 'ui' | 'other';
+
+export interface CodeProject {
+  ns: string;
+  name: string;
+  files: number;
+  symbols: number;
+  memories: number;
+  indexedAt: string | null;
+}
+
+export interface CodeArea {
+  id: string;
+  name: string;
+  renamed: boolean;
+  /** Area ids folded into this one. */
+  merged: string[];
+  files: number;
+  symbols: number;
+  memories: number;
+  cells: Partial<Record<CodeLayer, { files: number; memories: number }>>;
+}
+
+export interface CodeOverview {
+  project: { ns: string; name: string; files: number; modules: number; symbols: number; imports: number; calls: number; memories: number; refs: number };
+  layers: CodeLayer[];
+  /** Sorted by files, most first. */
+  areas: CodeArea[];
+  links: { from: string; to: string; imports: number; calls: number }[];
+  /** Pairs that import each other. */
+  cycles: [string, string][];
+  suggestions: { a: string; b: string; imports: number; calls: number; reason: string }[];
+}
+
+export type CodeAreaAction =
+  | { action: 'merge' | 'keep_apart'; a: string; b: string }
+  | { action: 'rename'; a: string; name: string }
+  | { action: 'reset'; a: string };
+
+export interface CodeFileEntry {
+  path: string;
+  name: string;
+  layer: CodeLayer;
+  symbols: number;
+  memories: number;
+  importers: number;
+}
+
+export interface CodeAreaDetail {
+  area: CodeArea;
+  /** Sorted by path. */
+  folders: { path: string; files: CodeFileEntry[] }[];
+}
+
+export interface CodeOutlineNode {
+  name: string;
+  symbolKind: string;
+  startLine: number;
+  endLine: number;
+  children?: CodeOutlineNode[];
+}
+
+/** A memory linked to code, ranked: names the symbol, then whole file
+ *  explicit, then whole file inferred; newest first within each. */
+export interface CodeMemoryRef {
+  id: string;
+  type: string;
+  /** A preview of at most 160 characters. */
+  content: string;
+  createdAt: string;
+  inferred: boolean;
+  /** Linked to the whole file only. */
+  file?: true;
+  /** The symbols of the answer's files it is linked to; absent when linked to the file only. */
+  symbols?: string[];
+  /** Cited lines. `now` absent: unchanged; a number: moved there; null: gone. */
+  lines?: { path: string; line: number; now?: number | null }[];
+}
+
+export interface CodeFileDetail {
+  file: { path: string; lang: string; area: string; layer: CodeLayer; symbols: number; importers: number; stale: boolean };
+  outline: CodeOutlineNode[];
+  memories: CodeMemoryRef[];
+}
+
+export interface CodeSymbolDetail {
+  symbol: { name: string; path: string; symbolKind: string; startLine: number; endLine: number };
+  /** Depth 1, ranked by confidence. */
+  callers: { name: string; path: string; symbolKind: string; startLine: number; confidence: number; depth: number }[];
+  /** Two levels deep. */
+  impact: { name: string; path: string; kind: string; depth: number; confidence: number; via: string }[];
+  memories: CodeMemoryRef[];
+}
+
+export interface CodeHit {
+  name: string;
+  kind: string;
+  path: string;
+  line: number;
+  area: string;
+}
+
+function codeQuery(params: Record<string, string>): string {
+  return `?${new URLSearchParams(params)}`;
+}
+
 /** `namespace`: a path is one project, `null` the global memories, and
  *  leaving it out is every memory — the same as listMemories. */
 function scopeQuery(namespace: string | null | undefined, extra: Record<string, string> = {}): string {
@@ -474,4 +582,23 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(rules ? { rules } : {}),
     }),
+
+  // Code
+  codeProjects: () => request<{ projects: CodeProject[] }>('/code/projects'),
+
+  codeOverview: (ns: string) => request<CodeOverview>(`/code/overview${codeQuery({ ns })}`),
+
+  /** Merge, rename, keep apart or reset an inferred area; answers the new overview. */
+  changeCodeAreas: (ns: string, change: CodeAreaAction) =>
+    request<CodeOverview>('/code/areas', { method: 'POST', body: JSON.stringify({ ns, ...change }) }),
+
+  codeArea: (ns: string, id: string) => request<CodeAreaDetail>(`/code/area${codeQuery({ ns, id })}`),
+
+  codeFile: (ns: string, path: string) => request<CodeFileDetail>(`/code/file${codeQuery({ ns, path })}`),
+
+  codeSymbol: (ns: string, path: string, name: string) =>
+    request<CodeSymbolDetail>(`/code/symbol${codeQuery({ ns, path, name })}`),
+
+  codeSearch: (ns: string, q: string) =>
+    request<{ hits: CodeHit[]; suggestions: CodeHit[] }>(`/code/search${codeQuery({ ns, q })}`),
 };

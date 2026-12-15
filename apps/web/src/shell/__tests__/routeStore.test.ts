@@ -15,6 +15,11 @@ describe('parseHash', () => {
     expect(parseHash('#/recall?q=sync%20key')).toEqual({ name: 'recall', sub: null, params: { q: 'sync key' } });
     expect(parseHash('#/welcome').name).toBe('welcome');
     expect(parseHash('#/settings').name).toBe('settings');
+    expect(parseHash('#/code?file=lib%2Fdev-agent%2Fhttp.ts&sym=serve')).toEqual({
+      name: 'code',
+      sub: null,
+      params: { file: 'lib/dev-agent/http.ts', sym: 'serve' },
+    });
     // The plates are gone; an old link to them lands on the map.
     expect(parseHash('#/plates').name).toBe('map');
   });
@@ -32,7 +37,7 @@ describe('parseHash', () => {
 
 describe('toHash', () => {
   it('is the inverse of parseHash', () => {
-    for (const hash of ['#/', '#/timeline', '#/insights/reflections', '#/recall?q=sync+key', '#/review?m=abc']) {
+    for (const hash of ['#/', '#/timeline', '#/insights/reflections', '#/recall?q=sync+key', '#/review?m=abc', '#/code?area=dev-chat']) {
       expect(toHash(parseHash(hash))).toBe(hash);
     }
   });

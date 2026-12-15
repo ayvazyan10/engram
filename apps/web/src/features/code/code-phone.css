@@ -1,0 +1,234 @@
+/* ─── Narrower desktops ──────────────────────────────────────────────────── */
+
+@media (max-width: 1180px) {
+  .cd-ov,
+  .cd-file {
+    grid-template-columns: minmax(0, 1fr) 320px;
+  }
+
+  .cd-area {
+    grid-template-columns: 280px minmax(0, 1fr);
+  }
+
+  .cd-area > .cd-insp {
+    display: none;
+  }
+
+  .cd-find {
+    width: 260px;
+  }
+}
+
+/* ─── Phone ──────────────────────────────────────────────────────────────── */
+
+@media (max-width: 720px) {
+  .cd-barmeta {
+    display: none;
+  }
+
+  .cd,
+  .cd-ov,
+  .cd-area,
+  .cd-file {
+    display: block;
+    overflow-y: auto;
+  }
+
+  .cd-main,
+  .cd-file-main {
+    overflow: visible;
+  }
+
+  .cd-head {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--s-3);
+    padding: var(--s-1) var(--s-4) 0;
+  }
+
+  .cd-title {
+    font-size: 34px;
+  }
+
+  .cd-find,
+  .cd-file .cd-find {
+    width: 100%;
+    box-shadow: none;
+  }
+
+  .cd-find kbd,
+  .cd-foot,
+  .cd-mx,
+  .cd-side-foot,
+  .cd-minimap,
+  .cd-btns kbd {
+    display: none;
+  }
+
+  .cd-lede {
+    margin-top: 0;
+  }
+
+  .cd-phone-only {
+    display: block;
+    margin: var(--s-4) var(--s-3) 0;
+  }
+
+  .cd-ov > .cd-insp {
+    display: none;
+  }
+
+  /* No room to search in place: the answer replaces the table. */
+  .cd-ov[data-searching] > .cd-insp {
+    display: block;
+    margin-top: var(--s-2);
+    border-left: 0;
+    border-top: 1px solid var(--rule);
+  }
+
+  .cd-ov[data-searching] .cd-ov-body {
+    display: none;
+  }
+
+  /* The bar already says Code. */
+  .cd-ov .cd-title {
+    display: none;
+  }
+
+  .cd-ov-body {
+    padding: var(--s-3) var(--s-2) var(--s-6);
+  }
+
+  .cd-tbl-wrap {
+    width: 100%;
+  }
+
+  .cd-tbl {
+    width: 100%;
+    border-spacing: 3px;
+  }
+
+  .cd-tbl thead .cd-c-h,
+  .cd-c {
+    width: 40px;
+  }
+
+  .cd-tbl td,
+  .cd-tbl tbody th {
+    height: 44px;
+  }
+
+  .cd-n {
+    min-width: 0;
+  }
+
+  .cd-n button {
+    flex-wrap: wrap;
+    align-content: center;
+    gap: 0 6px;
+    height: 44px;
+    font-size: 15px;
+    font-weight: 560;
+    line-height: 1.2;
+  }
+
+  .cd-n small {
+    display: block;
+    flex-basis: 100%;
+    font-size: 12px;
+    font-weight: 400;
+    font-stretch: 87%;
+    color: var(--ink-3);
+  }
+
+  .cd-pair {
+    display: none;
+  }
+
+  .cd-files {
+    display: none;
+  }
+
+  .cd-mem {
+    min-width: 40px;
+  }
+
+  .cd-side {
+    border-right: 0;
+    padding: var(--s-1) var(--s-4) var(--s-2);
+  }
+
+  .cd-area > .cd-ground,
+  .cd-file .cd-ground {
+    padding: var(--s-2) 0 var(--s-6);
+    background: none;
+    border: 0;
+  }
+
+  .cd-files-sheet,
+  .cd-sym-sheet {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: transparent;
+    padding: var(--s-2) var(--s-4) var(--s-4);
+  }
+
+  .cd-ft thead,
+  .cd-ft .cd-num {
+    display: none;
+  }
+
+  .cd-ft td,
+  .cd-ft tbody th {
+    height: 48px;
+  }
+
+  .cd-ft .cd-bar i {
+    display: none;
+  }
+
+  .cd-file-body {
+    display: flex;
+    flex-direction: column-reverse;
+    margin-top: var(--s-2);
+  }
+
+  .cd-outline {
+    display: block;
+    padding: 0 var(--s-3) var(--s-6);
+  }
+
+  .cd-outline ol {
+    overflow: visible;
+  }
+
+  .cd-sym {
+    height: 44px;
+  }
+
+  .cd-file > .cd-insp {
+    display: none;
+  }
+
+  .cd-callers a {
+    min-height: 44px;
+    grid-template-columns: 18px minmax(0, 1fr) 70px;
+  }
+
+  .cd-callers .cd-where {
+    display: none;
+  }
+
+  .cd-tabs + [role="tabpanel"] .cd-ps {
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .cd-tabs + [role="tabpanel"] .cd-mems {
+    margin: 0;
+  }
+
+  .cd-state {
+    margin-top: var(--s-10);
+  }
+}

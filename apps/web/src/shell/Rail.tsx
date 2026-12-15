@@ -15,6 +15,7 @@ export const MAP: NavItem = { name: 'map', label: 'Map', icon: 'map', href: '#/'
 export const RECALL: NavItem = { name: 'recall', label: 'Recall', icon: 'route', href: '#/recall', hint: 'What my AI knows' };
 export const TIMELINE: NavItem = { name: 'timeline', label: 'Timeline', icon: 'time', href: '#/timeline' };
 export const INSIGHTS: NavItem = { name: 'insights', label: 'Insights', icon: 'insight', href: '#/insights', hint: 'Numbers and reflections' };
+export const CODE: NavItem = { name: 'code', label: 'Code', icon: 'code', href: '#/code', hint: 'Code areas, files and symbols, with the memories that explain them' };
 export const REVIEW: NavItem = { name: 'review', label: 'Review', icon: 'review', href: '#/review', hint: 'Contradictions, duplicates and fading memories' };
 export const SETTINGS: NavItem = { name: 'settings', label: 'Settings', icon: 'settings', href: '#/settings' };
 
@@ -39,11 +40,11 @@ export function NavLink({ item, current, count }: { item: NavItem; current: bool
   );
 }
 
-/** The desktop rail: brand, the six destinations, and the live status. */
+/** The desktop rail: brand, the seven destinations, and the live status. */
 export default function Rail({ reviewCount }: { reviewCount: number }) {
   const route = useRouteStore((s) => s.route.name);
   const isConnected = useNeuralStore((s) => s.isConnected);
-  const items = [MAP, RECALL, TIMELINE, INSIGHTS, REVIEW, SETTINGS];
+  const items = [MAP, RECALL, TIMELINE, INSIGHTS, CODE, REVIEW, SETTINGS];
 
   return (
     <nav className="at-rail" aria-label="Engram">

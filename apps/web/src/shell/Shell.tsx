@@ -17,6 +17,7 @@ import Welcome from '../features/onboarding/Welcome.js';
 import TimelineView from '../features/timeline/TimelineView.js';
 import SettingsView from '../features/settings/SettingsView.js';
 import ReviewView from '../features/review/ReviewView.js';
+import CodeBar from '../features/code/CodeBar.js';
 import { useReviewCount } from '../features/review/queues.js';
 import { useNeuralStore } from '../store/neuralStore.js';
 import { useMemoryStore, type MemoryRecord } from '../store/memoryStore.js';
@@ -28,10 +29,14 @@ import './shell.css';
 
 // recharts is the bulk of Insights' weight: fetched only when it opens.
 const InsightsView = lazy(() => import('../features/insights/InsightsView.js'));
+// Code is a destination of its own, not part of the first load.
+const CodeView = lazy(() => import('../features/code/CodeView.js'));
 
 /** The server's page cap for GET /memory (`limit` maximum 200). */
 const PAGE_SIZE = 200;
 const SEARCH_INPUT = 'input[aria-label="Search memories"]';
+/** Code's own field: the overview's search, or a file's jump to symbol. */
+const CODE_SEARCH_INPUT = '.cd input[type="search"]';
 const MOD_KEY = /Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘' : 'Ctrl';
 
 const TITLES: Record<Route['name'], string> = {
@@ -40,6 +45,7 @@ const TITLES: Record<Route['name'], string> = {
   review: 'Review',
   timeline: 'Timeline',
   insights: 'Insights',
+  code: 'Code',
   settings: 'Settings',
   welcome: 'Connect an AI',
 };
@@ -169,10 +175,12 @@ export default function Shell() {
     navigate('/welcome');
   }, [loading, loadError, projectFilter, navigate]);
 
-  /** `/` and the palette's Search: the field is on the map. */
-  const focusSearch = useCallback(() => {
-    if (useRouteStore.getState().route.name !== 'map') flushSync(() => navigate('/'));
-    const input = document.querySelector<HTMLInputElement>(SEARCH_INPUT);
+  /** `/` and the palette's Search: the field is on the map. On Code, `/`
+   *  keeps to Code's own field (`toCode`). */
+  const focusSearch = useCallback((toCode = false) => {
+    const onCode = toCode && useRouteStore.getState().route.name === 'code' && document.querySelector(CODE_SEARCH_INPUT);
+    if (!onCode && useRouteStore.getState().route.name !== 'map') flushSync(() => navigate('/'));
+    const input = document.querySelector<HTMLInputElement>(onCode ? CODE_SEARCH_INPUT : SEARCH_INPUT);
     input?.focus();
     input?.select();
   }, [navigate]);
@@ -201,7 +209,7 @@ export default function Shell() {
         useNeuralStore.getState().selectNeuron(null);
       } else if (event.key === '/') {
         event.preventDefault();
-        focusSearch();
+        focusSearch(true);
       } else if (Date.now() - pendingGo.current < 1200 && GO_KEYS[event.key]) {
         pendingGo.current = 0;
         navigate(GO_KEYS[event.key]!);
@@ -236,6 +244,8 @@ export default function Shell() {
                 <a href="#/insights/reflections" aria-current={route.sub === 'reflections' ? 'page' : undefined}>Reflections</a>
               </nav>
             </>
+          ) : route.name === 'code' ? (
+            <CodeBar />
           ) : (
             route.name !== 'settings' && route.name !== 'welcome' && <ScopeSwitch />
           )}
@@ -273,6 +283,10 @@ export default function Shell() {
             </div>
           ) : route.name === 'review' ? (
             <ReviewView />
+          ) : route.name === 'code' ? (
+            <Suspense fallback={<p className="at-wait">Loading…</p>}>
+              <CodeView />
+            </Suspense>
           ) : (
             <div className="at-scroll">
               <Suspense fallback={<p className="at-wait">Loading…</p>}>
@@ -284,7 +298,7 @@ export default function Shell() {
       </div>
 
       <BottomNav reviewCount={reviewCount} onCommands={() => setPaletteOpen(true)} />
-      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onSearch={focusSearch} onStore={openStore} />
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onSearch={() => focusSearch()} onStore={openStore} />
       <MemorySheet />
       <Toasts />
 

@@ -16,7 +16,7 @@ describe('Rail', () => {
     useNeuralStore.setState({ isConnected: true });
   });
 
-  it('links the six destinations by their words, in order', () => {
+  it('links the seven destinations by their words, in order', () => {
     render(<Rail reviewCount={0} />);
     const nav = screen.getByRole('navigation', { name: 'Engram' });
     const links = within(nav).getAllByRole('link').slice(1);
@@ -25,6 +25,7 @@ describe('Rail', () => {
       ['Recall', '#/recall'],
       ['Timeline', '#/timeline'],
       ['Insights', '#/insights'],
+      ['Code', '#/code'],
       ['Review', '#/review'],
       ['Settings', '#/settings'],
     ]);
@@ -40,6 +41,9 @@ describe('Rail', () => {
 
     at('#/welcome');
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
+
+    at('#/code?file=lib%2Fa.ts');
+    expect(screen.getByRole('link', { name: 'Code' })).toHaveAttribute('aria-current', 'page');
   });
 
   it('counts what waits in Review, short on the badge and in full for a screen reader', () => {
@@ -75,15 +79,15 @@ describe('compactCount', () => {
 describe('BottomNav', () => {
   beforeEach(() => at('#/'));
 
-  it('has four destinations and More, with the current one marked', () => {
+  it('has Map, Recall, Code, Review and More, with the current one marked', () => {
     render(<BottomNav reviewCount={3} onCommands={() => {}} />);
     const nav = screen.getByRole('navigation', { name: 'Engram' });
-    expect(within(nav).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['#/', '#/recall', '#/timeline', '#/review']);
+    expect(within(nav).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['#/', '#/recall', '#/code', '#/review']);
     expect(screen.getByRole('link', { name: 'Map' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: /^Review\W+3 waiting$/ })).toBeInTheDocument();
   });
 
-  it('holds Insights, Settings and the commands under More, and marks More while one is open', () => {
+  it('holds Timeline, Insights, Settings and the commands under More, and marks More while one is open', () => {
     const onCommands = vi.fn();
     render(<BottomNav reviewCount={0} onCommands={onCommands} />);
     const more = screen.getByRole('button', { name: 'More' });
@@ -91,6 +95,7 @@ describe('BottomNav', () => {
 
     fireEvent.click(more);
     expect(more).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('link', { name: 'Timeline' })).toHaveAttribute('href', '#/timeline');
     expect(screen.getByRole('link', { name: 'Insights' })).toHaveAttribute('href', '#/insights');
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '#/settings');
 
@@ -99,6 +104,8 @@ describe('BottomNav', () => {
     expect(screen.queryByRole('link', { name: 'Insights' })).not.toBeInTheDocument();
 
     at('#/settings');
+    expect(more).toHaveAttribute('aria-current', 'page');
+    at('#/timeline');
     expect(more).toHaveAttribute('aria-current', 'page');
   });
 

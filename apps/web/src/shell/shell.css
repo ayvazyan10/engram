@@ -722,6 +722,48 @@ button.at-scope:hover,
   color: var(--ink-3);
 }
 
+/* Code results: the parts a name shares with the query, in Review's highlighter. */
+.at-pal mark {
+  background: color-mix(in srgb, #FFE45C 60%, transparent);
+  color: inherit;
+  border-radius: 2px;
+  box-shadow: inset 0 -1.5px 0 #FFE45C;
+  padding: 0 1px;
+}
+
+:root[data-theme="dark"] .at-pal mark {
+  background: rgba(232, 207, 58, 0.26);
+  box-shadow: inset 0 -1.5px 0 #E9CF4A;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .at-pal mark {
+    background: rgba(232, 207, 58, 0.26);
+    box-shadow: inset 0 -1.5px 0 #E9CF4A;
+  }
+}
+
+.at-pal-note {
+  padding: 4px 12px 6px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+.at-pal-note b {
+  color: var(--ink);
+  font-weight: 640;
+}
+
+.at-pal-two em {
+  display: block;
+  font-style: normal;
+  font-size: 12.5px;
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 @keyframes at-fade {
   from {
     opacity: 0;

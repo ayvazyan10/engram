@@ -11,6 +11,7 @@ const PATHS = {
   route: (<><circle cx="5.5" cy="18" r="2" /><circle cx="18.5" cy="6" r="2" /><path d="M7.5 18h5a3 3 0 000-6h-2a3 3 0 010-6h6" /></>),
   time: (<><circle cx="12" cy="12" r="8" /><path d="M12 7.5V12l3 2" /></>),
   insight: (<><path d="M4.5 19.5h15" /><path d="M7 16v-5M11 16V7M15 16v-7M19 16v-3" /></>),
+  code: (<><path d="M8 7l-5 5 5 5M16 7l5 5-5 5" /><path d="M13.5 5l-3 14" /></>),
   review: (<><path d="M5.5 20.5V4" /><path d="M5.5 4.5h11l-2.2 4 2.2 4h-11" /></>),
   settings: (<><path d="M4 7.5h9M17 7.5h3M4 16.5h3M11 16.5h9" /><circle cx="15" cy="7.5" r="2" /><circle cx="9" cy="16.5" r="2" /></>),
   layers: (<><path d="M12 4l8.5 4.5L12 13 3.5 8.5z" /><path d="M3.5 12.5L12 17l8.5-4.5" /></>),

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import CommandPalette, { matchCommand } from '../CommandPalette.js';
 import { parseHash, useRouteStore } from '../routeStore.js';
@@ -8,9 +8,10 @@ import { useToasts } from '../Toasts.js';
 import { useMemoryStore } from '../../store/memoryStore.js';
 import { refreshServerStats, resetServerStats } from '../../lib/serverStats.js';
 import { api } from '../../lib/api.js';
+import { useCodeStore } from '../../features/code/codeStore.js';
 
 vi.mock('../../lib/api.js', () => ({
-  api: { stats: vi.fn() },
+  api: { stats: vi.fn(), codeProjects: vi.fn(), codeSearch: vi.fn() },
   ApiError: class ApiError extends Error {},
 }));
 
@@ -43,6 +44,40 @@ describe('CommandPalette', () => {
     useTheme.setState({ mode: 'auto' });
     useToasts.setState({ toast: null, visible: false });
     vi.mocked(api.stats).mockResolvedValue({ total: 0, byType: {}, bySource: {} } as never);
+    useCodeStore.setState({ projects: null, projectsError: null });
+    vi.mocked(api.codeProjects).mockResolvedValue({ projects: [] });
+    vi.mocked(api.codeSearch).mockReset();
+  });
+
+  it('adds a Code group for the project Code shows: near names on a miss, opened on Enter', async () => {
+    vi.mocked(api.codeProjects).mockResolvedValue({
+      projects: [{ ns: '/r/app', name: 'app', files: 3, symbols: 9, memories: 0, indexedAt: null }],
+    });
+    vi.mocked(api.codeSearch).mockResolvedValue({
+      hits: [],
+      suggestions: [{ name: 'createServerManager', kind: 'function', path: 'lib/servers/manager.ts', line: 140, area: 'servers' }],
+    });
+    render(<Host />);
+    const input = open();
+    await screen.findByRole('option', { name: /^Code/ });
+    fireEvent.change(input, { target: { value: 'createDevAgentServer' } });
+    expect(await screen.findByText(/is not a symbol, file or area here/)).toBeInTheDocument();
+    expect(api.codeSearch).toHaveBeenCalledWith('/r/app', 'createDevAgentServer');
+    expect(screen.queryByText('No command matches.')).not.toBeInTheDocument();
+    const option = screen.getByRole('option', { name: /createServerManager/ });
+    expect(option.querySelectorAll('mark')).toHaveLength(2);
+    await waitFor(() => expect(option).toHaveAttribute('aria-selected', 'true'));
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(useRouteStore.getState().route.params).toEqual({ file: 'lib/servers/manager.ts', sym: 'createServerManager' });
+  });
+
+  it('adds nothing for code while no project has a code map', async () => {
+    render(<Host />);
+    const input = open();
+    fireEvent.change(input, { target: { value: 'zzzzqqq' } });
+    await waitFor(() => expect(api.codeProjects).toHaveBeenCalled());
+    expect(api.codeSearch).not.toHaveBeenCalled();
+    expect(screen.getByText('No command matches.')).toBeInTheDocument();
   });
 
   it('opens as a labelled modal with the field focused', () => {

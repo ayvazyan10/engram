@@ -1,11 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useRouteStore } from './routeStore.js';
 import { Icon } from './icons.js';
-import { INSIGHTS, MAP, NavLink, RECALL, REVIEW, SETTINGS, TIMELINE, isCurrent } from './Rail.js';
+import { CODE, INSIGHTS, MAP, NavLink, RECALL, REVIEW, SETTINGS, TIMELINE, isCurrent } from './Rail.js';
 
 /**
- * The phone's navigation: four destinations and More, which holds Insights,
- * Settings and the command list. CSS shows it below 720px, where the rail goes.
+ * The phone's navigation: four destinations and More, which holds Timeline,
+ * Insights, Settings and the command list. CSS shows it below 720px, where the rail goes.
  */
 export default function BottomNav({ reviewCount, onCommands }: { reviewCount: number; onCommands: () => void }) {
   const route = useRouteStore((s) => s.route.name);
@@ -13,7 +13,7 @@ export default function BottomNav({ reviewCount, onCommands }: { reviewCount: nu
   const wrapRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuId = useId();
-  const moreCurrent = isCurrent('insights', route) || isCurrent('settings', route);
+  const moreCurrent = isCurrent('timeline', route) || isCurrent('insights', route) || isCurrent('settings', route);
 
   // A tap anywhere else closes; so does Escape, handing focus back.
   useEffect(() => {
@@ -39,7 +39,7 @@ export default function BottomNav({ reviewCount, onCommands }: { reviewCount: nu
     <nav className="at-tabbar" aria-label="Engram">
       <NavLink item={MAP} current={isCurrent('map', route)} />
       <NavLink item={RECALL} current={isCurrent('recall', route)} />
-      <NavLink item={TIMELINE} current={isCurrent('timeline', route)} />
+      <NavLink item={CODE} current={isCurrent('code', route)} />
       <NavLink item={REVIEW} current={isCurrent('review', route)} count={reviewCount} />
       <div ref={wrapRef} className="at-more">
         <button
@@ -56,7 +56,7 @@ export default function BottomNav({ reviewCount, onCommands }: { reviewCount: nu
         </button>
         {open && (
           <ul id={menuId} className="at-pop at-more-menu" aria-label="More">
-            {[INSIGHTS, SETTINGS].map((item) => (
+            {[TIMELINE, INSIGHTS, SETTINGS].map((item) => (
               <li key={item.name}>
                 <a
                   href={item.href}
