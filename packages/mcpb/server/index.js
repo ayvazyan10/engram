@@ -178,6 +178,7 @@ function startServer(installDir) {
   const env = { ...process.env };
   // Desktop templates boolean settings as "true"/"false"; the server requires "1".
   if (env.ENGRAM_ADMIN_TOOLS === 'true') env.ENGRAM_ADMIN_TOOLS = '1';
+  if (env.ENGRAM_CODEMAP === 'true') env.ENGRAM_CODEMAP = '1';
   const child = spawn(invocation.file, invocation.args, {
     env,
     stdio: 'inherit',

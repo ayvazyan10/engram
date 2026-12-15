@@ -196,6 +196,12 @@ describe('pinned package version', () => {
     expect(manifest.server.mcp_config.env.ENGRAM_PACKAGE_VERSION).toBe(mcpVersion);
   });
 
+  it('lets the extension turn the code map on', () => {
+    const manifest = readJson('../../../mcpb/manifest.json');
+    expect(manifest.server.mcp_config.env.ENGRAM_CODEMAP).toBe('${user_config.code_map}');
+    expect(manifest.user_config.code_map).toMatchObject({ type: 'boolean', default: false });
+  });
+
   it('matches the launcher fallback used when the manifest sets nothing', () => {
     expect(launcher.DEFAULT_VERSION).toBe(mcpVersion);
   });
