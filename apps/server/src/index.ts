@@ -31,6 +31,7 @@ import { memoryRoutes } from './routes/memory.js';
 import { searchRoutes } from './routes/search.js';
 import { graphRoutes } from './routes/graph.js';
 import { mapRoutes } from './routes/map.js';
+import { codeRoutes } from './routes/code.js';
 import { sceneRoutes } from './routes/scene.js';
 import { reviewRoutes } from './routes/review.js';
 import { contradictionRoutes } from './routes/contradictions.js';
@@ -419,6 +420,7 @@ export async function buildApp(): Promise<ReturnType<typeof Fastify>> {
   await app.register(graphRoutes, { prefix: '/api' });
   await app.register(sceneRoutes, { prefix: '/api' });
   await app.register(mapRoutes, { prefix: '/api' });
+  await app.register(codeRoutes, { prefix: '/api' });
   await app.register(contradictionRoutes, { prefix: '/api' });
   await app.register(reviewRoutes, { prefix: '/api' });
   await app.register(embeddingRoutes, { prefix: '/api' });

@@ -34,7 +34,8 @@ type Route = { id: number; via: 'imports' | 'calls'; confidence: number };
 type Affected = { node: CodeNodeRef; depth: number; confidence: number; via: 'imports' | 'calls' };
 
 export class CodeMap {
-  private constructor(private readonly db: Database.Database) {}
+  // Atlas runs aggregate queries on the same connection as the graph lookups.
+  private constructor(readonly db: Database.Database) {}
 
   static open(dbPath: string): CodeMap {
     const db = new Database(dbPath);
@@ -197,7 +198,7 @@ export class CodeMap {
     return { target: rows.map(format), callers };
   }
 
-  impact(q: { namespace: string; target: string; depth?: number }): {
+  impact(q: { namespace: string; target: string; path?: string; depth?: number }): {
     target: CodeNodeRef[];
     affected: Affected[];
   } {
@@ -205,11 +206,12 @@ export class CodeMap {
       .prepare<[object], Row>(
         `
           SELECT * FROM nodes WHERE namespace = @ns AND
-            ((kind = 'file' AND path = @target) OR (kind = 'symbol' AND name = @target))
+            ((@path IS NULL AND kind = 'file' AND path = @target)
+              OR (kind = 'symbol' AND name = @target AND (@path IS NULL OR path = @path)))
           ORDER BY path, start_line
         `
       )
-      .all({ ns: q.namespace, target: q.target });
+      .all({ ns: q.namespace, target: q.target, path: q.path ?? null });
     const format = this.formatter(q.namespace);
     return { target: rows.map(format), affected: this.reverse(rows, q.depth ?? 2, true, format) };
   }

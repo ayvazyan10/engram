@@ -109,7 +109,7 @@ const PREVIEW_CHARS = 160;
 const MIRROR_HEADER = /^\[[^\]\n]+\] ([^\n]*)\n\(file memory, last edited [^)\n]*\)/;
 
 /** Up to 160 characters on one line, cut at a word boundary; a mirror starts at its description. */
-function preview(content: string): string {
+export function preview(content: string): string {
   const text = content.replace(MIRROR_HEADER, '$1').replace(/\s+/g, ' ').trim();
   if (text.length <= PREVIEW_CHARS) return text;
   const space = text.slice(0, PREVIEW_CHARS).lastIndexOf(' ');
@@ -117,7 +117,7 @@ function preview(content: string): string {
 }
 
 /** Prefer an exact symbol match unless the caller asked for a whole outline. */
-async function linkedMemories(
+export async function linkedMemories(
   map: CodeMap, namespace: string, nodes: CodeNodeRef[], limit: number, outline: boolean
 ) {
   if (!limit) return { memories: [], more: 0 };
