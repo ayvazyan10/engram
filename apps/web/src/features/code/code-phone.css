@@ -51,8 +51,14 @@
 
   .cd-find,
   .cd-file .cd-find {
+    grid-column: auto;
+    grid-row: auto;
     width: 100%;
     box-shadow: none;
+  }
+
+  .cd-row-desc {
+    max-width: 26ch;
   }
 
   .cd-find kbd,

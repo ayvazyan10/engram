@@ -101,6 +101,11 @@ export default function AreaView({ ns, id }: { ns: string; id: string }) {
             <b>{fmt(area.files)}</b> files
           </p>
         </div>
+        {area.description && (
+          <p className="cd-desc" title={area.description}>
+            {area.description}
+          </p>
+        )}
         {area.merged.length > 0 && (
           <p className="cd-merged">
             <span className="cd-chip">Merged {[area.id, ...area.merged].join(' + ')}</span>
@@ -127,7 +132,7 @@ export default function AreaView({ ns, id }: { ns: string; id: string }) {
         <ul className="cd-folders">
           {folders.map((f) => (
             <li key={f.path}>
-              <button type="button" aria-current={f.path === folder?.path ? 'true' : undefined} onClick={() => { setFolderPath(f.path); setFilePath(null); }}>
+              <button type="button" title={f.description} aria-current={f.path === folder?.path ? 'true' : undefined} onClick={() => { setFolderPath(f.path); setFilePath(null); }}>
                 <i data-layer={folderLayer(f.files)} aria-hidden="true" />
                 <span>{f.path}</span>
                 <b>{fmt(f.files.length)}</b>
@@ -150,6 +155,11 @@ export default function AreaView({ ns, id }: { ns: string; id: string }) {
                 <b>{fmt(folder.files.length)}</b> files
               </p>
             </div>
+            {folder.description && (
+              <p className="cd-desc" title={folder.description}>
+                {folder.description}
+              </p>
+            )}
             <p className="cd-quiet">Sorted by symbols. Rings count linked memories.</p>
             <FileTable files={files} currentPath={file?.path ?? null} onPick={setFilePath} />
           </section>
@@ -188,6 +198,11 @@ function FileTable({ files, currentPath, onPick }: { files: CodeFileEntry[]; cur
                 </svg>
                 <span>{f.name}</span>
               </a>
+              {f.description && (
+                <small className="cd-row-desc" title={f.description}>
+                  {f.description}
+                </small>
+              )}
             </th>
             <td className="cd-bar">
               <i style={{ width: `${Math.max(2, (f.symbols / most) * 90)}px` }} aria-hidden="true" />
@@ -231,6 +246,11 @@ function FileSummary({ ns, file }: { ns: string; file: CodeFileEntry }) {
       <div className="cd-insp-h">
         <h2>{baseName(file.path)}</h2>
         <p>{file.path.slice(0, -file.name.length - 1) || 'the project root'}</p>
+        {file.description && (
+          <p className="cd-desc" title={file.description}>
+            {file.description}
+          </p>
+        )}
         <dl className="cd-stats">
           <div><dt>symbols</dt><dd>{fmt(file.symbols)}</dd></div>
           <div><dt>importers</dt><dd>{fmt(file.importers)}</dd></div>

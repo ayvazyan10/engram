@@ -31,6 +31,43 @@
   overflow-wrap: anywhere;
 }
 
+/* What it does: a doc line, quiet, two lines at most; the title holds the rest. */
+.cd-desc {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  max-width: 60ch;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
+.cd-side .cd-desc {
+  margin-top: var(--s-2);
+}
+
+.cd-files-sheet > .cd-desc {
+  margin-top: 6px;
+}
+
+.cd-files-sheet > .cd-desc + .cd-quiet {
+  margin-top: 2px;
+}
+
+.cd-row-desc {
+  display: block;
+  max-width: 32ch;
+  margin: -4px 0 6px 26px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--ink-3);
+}
+
 .cd-insp-h > p.cd-quiet {
   margin: 0 0 2px;
 }

@@ -29,7 +29,14 @@
 }
 
 .cd-file .cd-find {
+  grid-column: 2;
+  grid-row: 2;
   width: 280px;
+}
+
+/* Under the file name, beside nothing: the search keeps its place on the right. */
+.cd-file-desc {
+  grid-column: 1;
 }
 
 .cd-file-body {

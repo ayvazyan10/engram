@@ -240,6 +240,8 @@ export interface CodeArea {
   symbols: number;
   memories: number;
   cells: Partial<Record<CodeLayer, { files: number; memories: number }>>;
+  /** What it does, from a doc line about its folder (plain text, at most 200 characters). */
+  description?: string;
 }
 
 export interface CodeOverview {
@@ -265,12 +267,13 @@ export interface CodeFileEntry {
   symbols: number;
   memories: number;
   importers: number;
+  description?: string;
 }
 
 export interface CodeAreaDetail {
   area: CodeArea;
   /** Sorted by path. */
-  folders: { path: string; files: CodeFileEntry[] }[];
+  folders: { path: string; description?: string; files: CodeFileEntry[] }[];
 }
 
 export interface CodeOutlineNode {
@@ -299,7 +302,7 @@ export interface CodeMemoryRef {
 }
 
 export interface CodeFileDetail {
-  file: { path: string; lang: string; area: string; layer: CodeLayer; symbols: number; importers: number; stale: boolean };
+  file: { path: string; lang: string; area: string; layer: CodeLayer; symbols: number; importers: number; stale: boolean; description?: string };
   outline: CodeOutlineNode[];
   memories: CodeMemoryRef[];
 }

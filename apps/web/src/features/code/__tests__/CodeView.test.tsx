@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { api, ApiError } from '../../../lib/api.js';
+import { api, ApiError, type CodeAreaDetail } from '../../../lib/api.js';
 import { parseHash, useRouteStore } from '../../../shell/routeStore.js';
 import { useToasts } from '../../../shell/Toasts.js';
 import { useMemoryStore } from '../../../store/memoryStore.js';
@@ -342,6 +342,64 @@ describe('Code file', () => {
     go(`#/code?file=${encodeURIComponent(PATH)}&sym=HttpError`);
     render(<CodeView />);
     expect(await screen.findByText('Could not load HttpError: boom')).toBeInTheDocument();
+  });
+});
+
+describe('Code descriptions', () => {
+  const AREA_DOES = 'Dev chat sessions, tools, permissions and page guides.';
+  const FOLDER_DOES = 'Sessions, tools and permissions for Dev chat.';
+  const FILE_DOES = 'Owns the index, event logs, live sessions and turn scheduling.';
+
+  it('says what an area does under its name in the inspector, and nothing for an area without one', async () => {
+    vi.mocked(api.codeOverview).mockResolvedValue({
+      ...OVERVIEW,
+      areas: OVERVIEW.areas.map((a) => (a.id === 'dev-chat' ? { ...a, description: AREA_DOES } : a)),
+    });
+    render(<CodeView />);
+    const table = await screen.findByRole('table');
+    const does = within(inspector()).getByText(AREA_DOES);
+    expect(does).toHaveAttribute('title', AREA_DOES);
+    fireEvent.click(within(table).getByRole('button', { name: /^facebook/ }));
+    expect(within(inspector()).queryByText(AREA_DOES)).not.toBeInTheDocument();
+    expect(inspector().querySelector('.cd-desc')).toBeNull();
+  });
+
+  it('says what the area, its folder and its files do in the area view', async () => {
+    const [folder, engines] = AREA.folders as [CodeAreaDetail['folders'][number], CodeAreaDetail['folders'][number]];
+    vi.mocked(api.codeArea).mockResolvedValue({
+      area: { ...AREA.area, description: AREA_DOES },
+      folders: [{ ...folder, description: FOLDER_DOES, files: folder.files.map((f) => (f.name === 'conversations.ts' ? { ...f, description: FILE_DOES } : f)) }, engines],
+    });
+    go('#/code?area=dev-agent');
+    render(<CodeView />);
+    await screen.findByRole('heading', { level: 1, name: 'dev-agent' });
+    expect(screen.getByText(AREA_DOES)).toHaveAttribute('title', AREA_DOES);
+    const sheet = screen.getByRole('region', { name: 'lib/dev-agent' });
+    expect(within(sheet).getByText(FOLDER_DOES)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /lib\/dev-agent\s*2/ })).toHaveAttribute('title', FOLDER_DOES);
+    const row = within(sheet).getByText(FILE_DOES);
+    expect(row).toHaveAttribute('title', FILE_DOES);
+    expect(row.closest('tr')).toHaveTextContent('conversations.ts');
+    const summary = screen.getByRole('complementary', { name: 'Selected file' });
+    expect(within(summary).getByText(FILE_DOES)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /lib\/dev-agent\/engines/ }));
+    expect(screen.getByRole('region', { name: 'lib/dev-agent/engines' }).querySelector('.cd-desc, .cd-row-desc')).toBeNull();
+  });
+
+  it('says what the file does under its name, and nothing when no doc line describes it', async () => {
+    vi.mocked(api.codeFile).mockResolvedValueOnce({ ...FILE, file: { ...FILE.file, description: FILE_DOES } });
+    go(`#/code?file=${encodeURIComponent(PATH)}&sym=HttpError`);
+    const { container, unmount } = render(<CodeView />);
+    await screen.findByRole('heading', { level: 1, name: 'conversations.ts' });
+    const does = screen.getByText(FILE_DOES);
+    expect(does).toHaveClass('cd-file-desc');
+    expect(does).toHaveAttribute('title', FILE_DOES);
+    unmount();
+
+    render(<CodeView />);
+    await screen.findByRole('heading', { level: 1, name: 'conversations.ts' });
+    expect(container.ownerDocument.querySelector('.cd-file-desc')).toBeNull();
   });
 });
 

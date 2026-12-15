@@ -247,6 +247,11 @@ export default function FileView({ ns, path, sym }: { ns: string; path: string; 
               <b>{fmt(info.symbols)}</b> symbols <b>{fmt(info.importers)}</b> importers
             </p>
           </div>
+          {info.description && (
+            <p className="cd-desc cd-file-desc" title={info.description}>
+              {info.description}
+            </p>
+          )}
           {info.stale && <p className="cd-error">The file changed since it was indexed, so line numbers may be off. Index the project again to refresh it.</p>}
           <label className="cd-find">
             <Icon name="search" size={18} />

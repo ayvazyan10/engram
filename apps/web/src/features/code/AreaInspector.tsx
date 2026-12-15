@@ -77,6 +77,11 @@ export default function AreaInspector({ ns, overview, area, onChanged }: Props) 
             </span>
           </h2>
         )}
+        {area.description && (
+          <p className="cd-desc" title={area.description}>
+            {area.description}
+          </p>
+        )}
         <dl className="cd-stats">
           <div><dt>files</dt><dd>{fmt(area.files)}</dd></div>
           <div><dt>symbols</dt><dd>{fmt(area.symbols)}</dd></div>
