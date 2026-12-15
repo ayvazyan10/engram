@@ -53,6 +53,141 @@ afterEach(() => {
 });
 
 describe('CodeMap', () => {
+  it('resolves local and unique Bash calls from functions and top level', async () => {
+    write('ops/run.sh', [
+      'function launch {',
+      '  prepare',
+      '  from_lib',
+      '  alpha',
+      '}',
+      'prepare() { echo ready; }',
+      'launch',
+    ].join('\n'));
+    write('ops/lib.bash', 'from_lib() { :; }\nprepare() { :; }');
+    await map.index({ root, namespace });
+    expect(map.outline({ namespace, path: 'ops/run.sh' }).children).toMatchObject([
+      { name: 'launch', symbolKind: 'function', lang: 'bash', startLine: 1, endLine: 5 },
+      { name: 'prepare', symbolKind: 'function', lang: 'bash', startLine: 6, endLine: 6 },
+    ]);
+    expect(map.whoCalls({ namespace, symbol: 'launch' }).callers).toMatchObject([
+      { node: { kind: 'file', name: 'run.sh' }, confidence: 0.9 },
+    ]);
+    expect(map.whoCalls({ namespace, symbol: 'prepare', path: 'ops/run.sh' }).callers)
+      .toMatchObject([{ node: { name: 'launch' }, confidence: 0.9 }]);
+    expect(map.whoCalls({ namespace, symbol: 'prepare', path: 'ops/lib.bash' }).callers).toEqual([]);
+    expect(map.whoCalls({ namespace, symbol: 'alpha' }).callers.some(c => c.node.lang === 'bash')).toBe(false);
+    const query = { namespace, symbol: 'from_lib' };
+    expect(map.whoCalls(query).callers).toMatchObject([
+      { node: { name: 'launch' }, confidence: 0.5 },
+    ]);
+    write('other.sh', 'from_lib() { :; }');
+    await map.index({ root, namespace, files: ['other.sh'] });
+    expect(map.whoCalls(query).callers).toEqual([]);
+  });
+
+  it('imports literal Bash sources and script-relative prefixes only', async () => {
+    const targets = ['common.sh', 'ops/a.sh', 'ops/b.bash', 'ops/c.sh', 'ops/d.sh', 'ops/e.sh'];
+    for (const path of targets) write(path, '');
+    write('ops/run.bash', [
+      'source ../common.sh',
+      ". './a.sh'",
+      'source "b.bash" arg',
+      'source "$(dirname "$0")/c.sh"',
+      '. "$(dirname "${BASH_SOURCE[0]}")/d.sh"',
+      'source "${BASH_SOURCE%/*}/e.sh"',
+      'source /common.sh',
+      'source "$DIR/a.sh"',
+      'source "$(pwd)/a.sh"',
+      'source "${BASH_SOURCE%/*}/$file"',
+      'source *.sh',
+      'source',
+    ].join('\n'));
+    await map.index({ root, namespace });
+    const rows = map.db.prepare(`
+      SELECT t.path FROM sources s JOIN nodes f ON f.id = s.file_id
+      LEFT JOIN nodes t ON t.id = s.target WHERE f.path = 'ops/run.bash' ORDER BY t.path
+    `).all();
+    expect(rows).toEqual(targets.map(path => ({ path })));
+    expect(map.impact({ namespace, target: 'ops/c.sh' }).affected).toMatchObject([
+      { via: 'imports', node: { path: 'ops/run.bash', lang: 'bash' } },
+    ]);
+  });
+
+  it('nests ATX headings and closes their ranges at peers, ancestors and EOF', async () => {
+    write('guide.md', [
+      '# **Setup** for `some_name` ###',
+      '### [Install](a.ts)',
+      '###### _Details_',
+      '````sh',
+      '# hidden',
+      '```',
+      '## still hidden',
+      '````',
+      '  ### Next',
+      '#not a heading',
+      '####### too deep',
+      '# End',
+      'text',
+      '',
+    ].join('\r\n'));
+    await map.index({ root, namespace });
+    const outline = map.outline({ namespace, path: 'guide.md' });
+    expect(outline.node?.lang).toBe('markdown');
+    expect(outline.children).toMatchObject([
+      { name: 'Setup for some_name', symbolKind: 'heading', startLine: 1, endLine: 11 },
+      { name: 'Install', startLine: 2, endLine: 8 },
+      { name: 'Details', startLine: 3, endLine: 8 },
+      { name: 'Next', startLine: 9, endLine: 11 },
+      { name: 'End', startLine: 12, endLine: 13 },
+    ]);
+    expect(map.db.prepare(`
+      SELECT p.name FROM nodes h JOIN nodes p ON p.id = h.parent
+      WHERE h.path = 'guide.md' AND h.kind = 'symbol' ORDER BY h.start_line
+    `).all()).toEqual(['guide.md', 'Setup for some_name', 'Install', 'Setup for some_name', 'guide.md']
+      .map(name => ({ name })));
+  });
+
+  it('links relative Markdown destinations outside fences to exact indexed files', async () => {
+    write('docs/run.sh', '');
+    write('docs/guide.md', [
+      '[script](run.sh?mode=fast#start) and [code](../a.ts#L1 "title")',
+      '[id]: ../pkg/mod.py?raw=1',
+      '[other]: <./more notes.md#top> "More"',
+      '[abs](/docs/run.sh) [host](//docs/run.sh) [local](#top)',
+      '[external](https://example.org) [mail](mailto:a@example.org)',
+      '[missing](../c.js) [short](../b)',
+      '```',
+      '[code](../legacy.js)',
+      '[id]: ../b.ts',
+      '```',
+      '~~~',
+      '[hidden](../main.py)',
+      '~~~',
+    ].join('\n'));
+    write('docs/more notes.md', 'more');
+    await map.index({ root, namespace });
+    expect(map.db.prepare(`
+      SELECT t.path FROM edges e JOIN nodes f ON f.id = e.src JOIN nodes t ON t.id = e.dst
+      WHERE f.path = 'docs/guide.md' AND f.kind = 'file' AND e.kind = 'imports' ORDER BY t.path
+    `).all()).toEqual(['a.ts', 'docs/more notes.md', 'docs/run.sh', 'pkg/mod.py'].map(path => ({ path })));
+    expect(map.db.prepare(`
+      SELECT count(*) AS n FROM sources s JOIN nodes f ON f.id = s.file_id WHERE f.path = 'docs/guide.md'
+    `).get()).toEqual({ n: 6 });
+  });
+
+  it('excludes headings from named and bound calls and JS extension guessing', async () => {
+    write('guide.md', '# Overview\n# alpha');
+    write('run.sh', 'Overview');
+    write('caller.ts', "import { Overview } from './guide.md'; Overview();");
+    write('other.ts', "import './guide'; import './run'; Overview();");
+    await map.index({ root, namespace });
+    expect(map.whoCalls({ namespace, symbol: 'Overview' }).callers).toEqual([]);
+    expect(map.whoCalls({ namespace, symbol: 'alpha', path: 'guide.md' }).callers).toEqual([]);
+    expect(map.impact({ namespace, target: 'guide.md' }).affected)
+      .toMatchObject([{ node: { path: 'caller.ts' }, via: 'imports' }]);
+    expect(map.impact({ namespace, target: 'run.sh' }).affected).toEqual([]);
+  });
+
   it('resolves local paths before root paths and keeps the deepest doc and first entry', async () => {
     write('view.tsx', '');
     write('AGENTS.md', '- `ui/view.tsx` — root copy\n- `ui/` — screens');
@@ -124,6 +259,7 @@ describe('CodeMap', () => {
     await map.index({ root, namespace, files: ['ui/view.tsx'] });
     expect(map.descriptions(namespace)).toEqual(new Map([['a.ts', 'updated']]));
     write('README.md', '`b.ts`: new');
+    expect(await map.index({ root, namespace })).toMatchObject({ filesParsed: 1 });
     expect(await map.index({ root, namespace })).toMatchObject({ filesParsed: 0 });
     expect(map.descriptions(namespace)).toEqual(new Map([['b.ts', 'new']]));
     unlinkSync(join(root, 'README.md'));
@@ -397,6 +533,26 @@ export function ambiguousName() {}`);
     write('y/lib/util.ts', 'export function ambiguousName() {}');
     write('src/__tests__/mock.test.ts', 'function mockedThing() {}');
     await map.index({ root, namespace });
+  });
+
+  it('links doc and script paths and cited headings without treating headings as unique names', async () => {
+    write('AGENTS.md', '# Overview\n## Steps\nSee below\n# uniqueHelper');
+    write('ops/x.sh', 'deploy_app() { :; }');
+    write('init.bash', '');
+    await map.index({ root, namespace });
+    const content = 'AGENTS.md:3 ops/x.sh init.bash a.ts';
+    map.inferMemoryRefs(namespace, [
+      { id: 'paths', content },
+      { id: 'global', content, namespace: null },
+      { id: 'names', content: '`Overview` `deploy_app` uniqueHelper()' },
+    ]);
+    expect(refsOf('paths')).toEqual([
+      fileRef('AGENTS.md'), symbolRef('AGENTS.md', 'Steps'), fileRef('init.bash'), fileRef('ops/x.sh'),
+    ]);
+    expect(refsOf('global')).toEqual([fileRef('ops/x.sh')]);
+    expect(refsOf('names')).toEqual([
+      symbolRef('ops/x.sh', 'deploy_app'), symbolRef('x/lib/util.ts', 'uniqueHelper'),
+    ]);
   });
 
   it('skips auto session summaries and clears their old inferred refs on rescan', () => {

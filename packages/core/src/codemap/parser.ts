@@ -11,6 +11,9 @@ export const languages = {
   '.mjs': 'javascript',
   '.cjs': 'javascript',
   '.py': 'python',
+  '.sh': 'bash',
+  '.bash': 'bash',
+  '.md': 'markdown',
 } as const;
 
 export type Lang = (typeof languages)[keyof typeof languages];
@@ -22,6 +25,7 @@ async function loadParser() {
   const parser = new Parser();
   const grammars = new Map<Lang, Language>();
   for (const lang of new Set(Object.values(languages))) {
+    if (lang === 'markdown') continue;
     const file = require.resolve(`@vscode/tree-sitter-wasm/wasm/tree-sitter-${lang}.wasm`);
     const grammar = await Language.load(readFileSync(file));
     parser.setLanguage(grammar); // Check every grammar's ABI before opening an index transaction.
@@ -29,6 +33,7 @@ async function loadParser() {
   }
 
   return (lang: Lang, source: string) => {
+    if (lang === 'markdown') return parseMarkdown(source);
     parser.setLanguage(grammars.get(lang)!);
     const tree = parser.parse(source);
     if (!tree) throw new Error(`Unable to parse ${lang} source`);
@@ -57,6 +62,73 @@ type Definition = {
   parent?: number;
   isDefault: boolean;
 };
+
+function parseMarkdown(source: string) {
+  const symbols: Definition[] = [];
+  const sources: Import[] = [];
+  const stack: { level: number; index: number }[] = [];
+  const lines = source.split(/\r?\n/);
+  if (lines.at(-1) === '') lines.pop();
+  let fence = '';
+
+  for (const [i, line] of lines.entries()) {
+    const marker = /^ {0,3}(```+|~~~+)(.*)$/.exec(line);
+    if (fence) {
+      if (marker?.[1]?.startsWith(fence) && !marker[2]!.trim()) fence = '';
+      continue;
+    }
+    if (marker) {
+      fence = marker[1]!;
+      continue;
+    }
+
+    const heading = /^ {0,3}(#{1,6})(?=\s|$)(.*)$/.exec(line);
+    if (heading) {
+      const level = heading[1]!.length;
+      while (stack.length && stack.at(-1)!.level >= level) {
+        symbols[stack.pop()!.index]!.endLine = i;
+      }
+      const name = heading[2]!
+        .replace(/\s+#+\s*$/, '')
+        .replace(/!?\[([^\]]*)\](?:\([^)]*\)|\[[^\]]*\])/g, '$1')
+        .replace(/`/g, '')
+        .replace(/(?<!\w)(\*{1,3}|_{1,3}|~~)(\S.*?)(?<!\s)\1(?!\w)/g, '$2')
+        .trim();
+      const parent = stack.at(-1)?.index;
+      stack.push({ level, index: symbols.length });
+      symbols.push({
+        name, kind: 'heading', parent, startLine: i + 1, endLine: lines.length, isDefault: false,
+      });
+    }
+
+    const reference = /^ {0,3}\[[^\]]+\]:\s*(?:<([^>]+)>|(\S+))/.exec(line);
+    const links = line.matchAll(/(?<!!)\[[^\]]*\]\(\s*(?:<([^>]+)>|([^\s)]+))(?:\s+"[^"]*")?\s*\)/g);
+    for (const match of reference ? [reference] : links) {
+      const specifier = (match[1] ?? match[2]!).split(/[?#]/, 1)[0];
+      if (specifier && !/^(?:\/|[a-z][\w+.-]*:)/i.test(specifier)) {
+        sources.push({ specifier, bindings: [] });
+      }
+    }
+  }
+  return { symbols, calls: [], sources };
+}
+
+function bashSource(arg: string | undefined) {
+  if (!arg) return;
+  if (arg.startsWith("'") && arg.endsWith("'")) {
+    arg = arg.slice(1, -1);
+  } else {
+    if (arg.startsWith('"') && arg.endsWith('"')) arg = arg.slice(1, -1);
+    for (const dir of ['$(dirname "$0")', '$(dirname "${BASH_SOURCE[0]}")', '${BASH_SOURCE%/*}']) {
+      if (arg.startsWith(dir + '/')) {
+        arg = arg.slice(dir.length + 1);
+        break;
+      }
+    }
+    if (/[$`~*?{}[\]\\'"]/.test(arg)) return;
+  }
+  return arg.startsWith('/') ? undefined : arg;
+}
 
 const declarations: Record<string, string> = {
   function_declaration: 'function',
@@ -93,6 +165,7 @@ const pythonNodes = [
   'import_from_statement',
   'call',
 ];
+const bashNodes = ['function_definition', 'command'];
 
 function imports(node: Node, lang: Lang): Import[] {
   if (lang === 'python') {
@@ -162,9 +235,20 @@ function extract(root: Node, lang: Lang) {
 
   // Captures are in source order. Spans give us both the containing symbol and
   // the nearest named callable without walking every ancestor for every call.
-  for (const node of root.descendantsOfType(lang === 'python' ? pythonNodes : jsNodes)) {
+  const nodes = lang === 'bash' ? bashNodes : lang === 'python' ? pythonNodes : jsNodes;
+  for (const node of root.descendantsOfType(nodes)) {
     while (stack.length && stack.at(-1)!.end <= node.startIndex) stack.pop();
     const outer = stack.at(-1);
+    if (node.type === 'command') {
+      const name = node.childForFieldName('name')?.text;
+      if (name === 'source' || name === '.') {
+        const specifier = bashSource(node.childForFieldName('argument')?.text);
+        if (specifier) sources.push({ specifier, bindings: [] });
+      } else if (name) {
+        calls.push({ caller: outer?.caller, name, receiver: '' });
+      }
+      continue;
+    }
     if (node.type.endsWith('_statement')) {
       sources.push(...imports(node, lang));
       continue;
@@ -179,7 +263,7 @@ function extract(root: Node, lang: Lang) {
       node.childForFieldName('name') ??
       node.childForFieldName('left') ??
       node.childForFieldName('property');
-    if (!name || !name.type.endsWith('identifier')) continue;
+    if (!name || (lang !== 'bash' && !name.type.endsWith('identifier'))) continue;
     const inClass = outer && symbols[outer.index]!.kind === 'class';
     if (kind === 'variable') {
       const value = node.childForFieldName('value') ?? node.childForFieldName('right');

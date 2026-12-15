@@ -8,6 +8,7 @@ import { getParser, languages, type Lang } from './parser.js';
 import type { IndexReport } from './types.js';
 
 const extensions = new Map<string, Lang>(Object.entries(languages));
+const jsExtensions = Object.keys(languages).filter((ext) => /\.[cm]?[jt]sx?$/.test(ext));
 const ignored = new Set(['node_modules', 'dist', 'build']);
 const docName = /(?:^|\/)(?:AGENTS|README|CLAUDE)\.md$/i;
 
@@ -129,6 +130,7 @@ const remap: Record<string, string[]> = {
 
 function importPaths(file: string, specifier: string, lang: Lang) {
   const dir = posix.dirname(file);
+  if (lang === 'bash' || lang === 'markdown') return [posix.join(dir, specifier)];
   if (lang === 'python') {
     const dots = specifier.match(/^\.*/)?.[0].length ?? 0;
     const base = posix.join(
@@ -144,9 +146,8 @@ function importPaths(file: string, specifier: string, lang: Lang) {
   const mapped = (remap[ext] ?? []).map((suffix) => base.slice(0, -ext.length) + suffix);
   const paths = [base, ...mapped];
   if (!extensions.has(ext)) {
-    for (const suffix of extensions.keys()) if (suffix !== '.py') paths.push(base + suffix);
-    for (const suffix of extensions.keys())
-      if (suffix !== '.py') paths.push(posix.join(base, 'index' + suffix));
+    for (const suffix of jsExtensions) paths.push(base + suffix);
+    for (const suffix of jsExtensions) paths.push(posix.join(base, 'index' + suffix));
   }
   return paths;
 }

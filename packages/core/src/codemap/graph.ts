@@ -104,23 +104,26 @@ export function resolveEdges(db: Database, namespace: string) {
 
   // Prefer same-file definitions (.9), then resolved bindings (.8). Otherwise
   // use a unique project name (.5), 2–3 candidates (.3 each), or omit the call.
+  // Shell commands only match local or uniquely named Bash functions.
   db.prepare(
     `
       WITH sites AS MATERIALIZED (
-        SELECT c.rowid AS site, c.*, f.path FROM calls c JOIN nodes f ON f.id = c.file_id
+        SELECT c.rowid AS site, c.*, f.path, f.lang FROM calls c JOIN nodes f ON f.id = c.file_id
         WHERE f.namespace = @ns
       ), bindings AS MATERIALIZED (
         SELECT s.file_id, f.path, b.value ->> 'local' AS local, b.value ->> 'imported' AS imported
         FROM sources s JOIN nodes f ON s.target = f.id, json_each(s.bindings) b
         WHERE f.namespace = @ns
       ), candidates AS (
-        SELECT c.site, c.caller, n.id, CASE WHEN n.path = c.path THEN 0.9 ELSE 0.5 END AS score
+        SELECT c.site, c.caller, c.lang, n.id, CASE WHEN n.path = c.path THEN 0.9 ELSE 0.5 END AS score
         FROM sites c JOIN nodes n ON n.namespace = @ns AND n.kind = 'symbol' AND n.name = c.name
+          AND n.symbol_kind <> 'heading' AND (c.lang = 'bash') = (n.lang = 'bash')
         UNION ALL
-        SELECT c.site, c.caller, n.id, 0.8
+        SELECT c.site, c.caller, c.lang, n.id, 0.8
         FROM sites c JOIN bindings b ON b.file_id = c.file_id
           AND b.local = CASE WHEN c.receiver = '' THEN c.name ELSE c.receiver END
         JOIN nodes n ON n.namespace = @ns AND n.path = b.path AND n.kind = 'symbol'
+          AND n.symbol_kind <> 'heading'
           AND CASE WHEN c.receiver <> '' OR b.imported = '*' THEN n.name = c.name
                    WHEN b.imported = 'default' THEN n.is_default
                    ELSE n.name = b.imported END
@@ -130,7 +133,8 @@ export function resolveEdges(db: Database, namespace: string) {
       )
       INSERT INTO edges(src, dst, kind, confidence)
       SELECT caller, id, 'calls', max(CASE WHEN best = 0.5 AND total > 1 THEN 0.3 ELSE best END)
-      FROM ranked WHERE score = best AND (best > 0.5 OR total <= 3)
+      FROM ranked WHERE score = best
+        AND (best > 0.5 OR total = 1 OR (lang <> 'bash' AND total <= 3))
       GROUP BY caller, id
     `
   ).run({ ns: namespace });

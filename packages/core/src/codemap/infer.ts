@@ -86,13 +86,13 @@ function loadIndex(db: Database, namespace: string, root: string) {
       suffixes.set(suffix, suffixes.has(suffix) ? null : file);
     }
   }
-  type SymbolRow = { name: string; path: string; start_line: number; end_line: number };
+  type SymbolRow = { name: string; path: string; symbol_kind: string; start_line: number; end_line: number };
   const symbolsByFile = new Map<string, SymbolRow[]>();
   const unique = new Map<string, string | null>();
   // Smallest enclosing span first. The parser inserts parents before children on a tie.
   const symbols = db
     .prepare<[string], SymbolRow>(`
-      SELECT name, path, start_line, end_line FROM nodes WHERE namespace = ? AND kind = 'symbol'
+      SELECT name, path, symbol_kind, start_line, end_line FROM nodes WHERE namespace = ? AND kind = 'symbol'
       ORDER BY end_line - start_line, id DESC
     `)
     .all(namespace);
@@ -101,6 +101,7 @@ function loadIndex(db: Database, namespace: string, root: string) {
     const ranges = symbolsByFile.get(file) ?? [];
     ranges.push(symbol);
     symbolsByFile.set(file, ranges);
+    if (symbol.symbol_kind === 'heading') continue;
     // Tests define mocks named after real APIs: a name defined there is never unique.
     unique.set(name, unique.has(name) || testFile.test(file) ? null : file);
   }
@@ -112,9 +113,9 @@ function loadIndex(db: Database, namespace: string, root: string) {
 
 type Index = ReturnType<typeof loadIndex>;
 
-/** Map a written path to an indexed file, or undefined. Bare basenames never link. */
+/** Bare doc and script names must match a file at the project root. */
 function resolveFile(index: Index, token: string, global: boolean): string | undefined {
-  if (!token.includes('/')) return undefined;
+  if (!token.includes('/') && !/\.(md|sh|bash)$/.test(token)) return undefined;
   let file = token.startsWith('./') ? token.slice(2) : token;
   const { root, base } = index;
   if (file.startsWith(root + '/')) file = file.slice(root.length + 1);
