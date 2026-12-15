@@ -4,8 +4,8 @@
  * Driven through a real MCP Client over an in-memory transport. Protects the
  * four ops and their result shape, the "not indexed" answer, the missing-field
  * error, memories linked by store_memory's code_refs (and unlinked by forget)
- * or inferred from the memory text when none are given, explicit links listed
- * first, that a failing link never fails the store, and that every call is logged.
+ * or inferred from the memory text when none are given, memory ranking and
+ * citations, that a failing link never fails the store, and that every call is logged.
  *
  * codeMapEnabled() is read when the tools register and getCodeMap() opens
  * codemap.db next to ENGRAM_DB_PATH once, so the env is set before the server
@@ -48,7 +48,10 @@ type MapResult = {
   affected?: { node: Node }[];
   node?: Node | null;
   children?: Node[];
-  memories?: { id: string; content: string; inferred?: boolean }[];
+  memories?: {
+    id: string; content: string; inferred: boolean; file?: true;
+    lines?: { path: string; line: number; now?: number | null }[];
+  }[];
   moreMemories?: number;
 };
 
@@ -237,7 +240,7 @@ describe('memories linked by code_refs', () => {
 
     const forgot = await call('forget', { ids: [stored.id] });
     expect(forgot.isError).toBeFalsy();
-    expect(getCodeMap().memoryRefsFor(NAMESPACE, ['src/util.ts'], ['helper'])
+    expect(getCodeMap().memoryRefsFor(NAMESPACE, ['src/util.ts'])
       .map((r) => r.memoryId)).not.toContain(stored.id);
 
     const after = await codeMap({ op: 'where', query: 'helper' });
@@ -321,6 +324,88 @@ describe('memories linked by inference', () => {
     } finally {
       spy.mockRestore();
       quiet.mockRestore();
+    }
+  });
+});
+
+describe('symbol relevance and line citations', () => {
+  const file = 'ranking/choices.ts';
+  const other = 'ranking/other.ts';
+  const source = 'export function chooseMode() {\n  return 7;\n}\nexport function fallback() {}\n';
+  const store = async (content: string, code_refs?: { path: string; symbol?: string }[]) => {
+    const result = await call('store_memory', { content, code_refs });
+    expect(result.isError, result.text).toBeFalsy();
+    return (JSON.parse(result.text) as { id: string }).id;
+  };
+  let exact: string, mixed: string, whole: string, sibling: string, unrelated: string, inferredFile: string;
+
+  beforeAll(async () => {
+    fs.mkdirSync(path.join(repo, 'ranking'));
+    fs.writeFileSync(path.join(repo, file), source);
+    fs.writeFileSync(path.join(repo, other),
+      "import { chooseMode as select } from './choices';\nfunction caller() { select(); }\nfunction chooseMode() {}");
+    const map = getCodeMap();
+    await map.index({ root: repo, namespace: NAMESPACE, files: [file, other] });
+    // Dead refs must neither crowd out a later symbol match nor count toward moreMemories.
+    for (let i = 0; i < 50; i++) map.addMemoryRefs(`missing-${i}`, NAMESPACE, [{ path: file }]);
+    exact = await store('The mode selector must stay deterministic for offline use.', [
+      { path: file, symbol: 'chooseMode' },
+    ]);
+    mixed = await store('The default in ranking/choices.ts:2 and ranking/choices.ts:4 share a policy.');
+    map.addMemoryRefs(mixed, NAMESPACE, [{ path: file }]);
+    whole = await store('Keep all mode definitions together for the settings screen.', [{ path: file }]);
+    sibling = await store('The recovery path handles expired preferences.', [{ path: file, symbol: 'fallback' }]);
+    unrelated = await store('A separate selector is used for imports.', [{ path: other, symbol: 'chooseMode' }]);
+    inferredFile = await store('The documentation generator reads ranking/choices.ts during release builds.');
+  });
+
+  it('ranks the best symbol ref above file refs before limiting and excludes namesakes', async () => {
+    const args = { op: 'where', query: 'chooseMode', limit: 1 };
+    const result = await codeMap(args);
+    expect(result.memories?.map((m) => m.id)).toEqual([exact, mixed, sibling]);
+    expect(result.moreMemories).toBe(2);
+    const { memories = [] } = await codeMap({ ...args, memory_limit: 10 });
+    expect(memories.map((m) => m.id)).toEqual([exact, mixed, sibling, whole, inferredFile]);
+    expect(memories[0]).not.toHaveProperty('lines');
+    expect(memories[0]).not.toHaveProperty('file');
+    expect(memories[1]).toMatchObject({ inferred: true });
+    expect(memories[1]).not.toHaveProperty('file');
+    expect(memories.slice(2).every((m) => m.file)).toBe(true);
+  });
+
+  it('treats a namesake in a caller file as a file match', async () => {
+    const result = await codeMap({ op: 'who_calls', query: 'chooseMode', path: file, memory_limit: 10 });
+    expect(result.callers?.map((c) => c.node.path)).toContain(other);
+    expect(result.memories?.map((m) => m.id)).toEqual([exact, mixed, unrelated, sibling, whole, inferredFile]);
+    expect(result.memories?.find((m) => m.id === unrelated)).toMatchObject({ file: true });
+  });
+
+  it('keeps explicit links first and omits file flags for file and directory outlines', async () => {
+    for (const target of [file, 'ranking']) {
+      const { memories = [] } = await codeMap({ op: 'outline', path: target, memory_limit: 10 });
+      const ids = [sibling, whole, mixed, exact, inferredFile];
+      if (target === 'ranking') ids.unshift(unrelated);
+      expect(memories.map((m) => m.id)).toEqual(ids);
+      expect(memories.every((m) => !('file' in m))).toBe(true);
+      expect(memories.filter((m) => m.inferred).map((m) => m.id)).toEqual([inferredFile]);
+    }
+  });
+
+  it('returns unchanged, moved and missing lines together with the best match', async () => {
+    const args = { op: 'who_calls', query: 'chooseMode', path: file };
+    const find = async () => (await codeMap(args)).memories?.find((m) => m.id === mixed);
+    expect((await find())?.lines).toEqual([{ path: file, line: 2 }, { path: file, line: 4 }]);
+    fs.writeFileSync(path.join(repo, file), '// inserted\n' + source.replace('fallback', 'renamed'));
+    try {
+      expect((await find())?.lines).toEqual([
+        { path: file, line: 2, now: 3 }, { path: file, line: 4, now: null },
+      ]);
+      const result = await codeMap({ op: 'where', query: 'choices.ts', kind: 'file', memory_limit: 10 });
+      expect(result.memories?.find((m) => m.id === mixed)).toMatchObject({
+        file: true, inferred: false, lines: [{ line: 2, now: 3 }, { line: 4, now: null }],
+      });
+    } finally {
+      fs.writeFileSync(path.join(repo, file), source);
     }
   });
 });

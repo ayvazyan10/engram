@@ -1,5 +1,6 @@
 import path from 'node:path';
 import type { Database } from 'better-sqlite3';
+import { readSource } from './indexer.js';
 import { languages } from './parser.js';
 
 /**
@@ -14,6 +15,7 @@ export interface MemoryText {
 }
 
 // Prepared once: inference runs from the post-commit hook over every memory.
+const sessionSummary = /^Claude Code session \S+: /;
 const exts = Object.keys(languages)
   .map((ext) => ext.slice(1))
   .sort((a, b) => b.length - a.length)
@@ -21,7 +23,7 @@ const exts = Object.keys(languages)
 const segment = String.raw`(?:[\w@~+$.-]|\[[\w.-]+\]|\([\w.-]+\))+`;
 const filePath = new RegExp(
   String.raw`(?<![\w@~+$./-])(\/?(?:${segment}\/)*${segment}\.(?:${exts}))(?!\.?[\w$])` +
-    String.raw`(?::\d+(?::\d+)?|[:#]([A-Za-z_$][\w$]*))?`,
+    String.raw`(?::(\d+)(?::\d+)?|[:#]([A-Za-z_$][\w$]*))?`,
   'g'
 );
 const nameAfterPath = /[\s`'"*,;:()>→-]{1,6}([A-Za-z_$][\w$]*)/y;
@@ -35,6 +37,38 @@ const generic = new Set([
   'response', 'result', 'options', 'params', 'context', 'callback', 'toString', 'toJSON',
   'execute', 'process', 'string', 'number', 'object', 'promise', 'resolve', 'reject',
 ]);
+
+/**
+ * Cache trimmed source lines only for this scan or query. An absent snapshot
+ * means a new citation, while null means the original line was too short.
+ */
+export function lineResolver(root: string | undefined) {
+  const cache = new Map<string, string[]>();
+  return (file: string, line: number, snapshot?: string | null) => {
+    if (snapshot === null) return { text: null, now: line };
+    let lines = cache.get(file);
+    if (!lines) {
+      try {
+        const source = root ? readSource(root, file) : undefined;
+        lines = source?.bytes.toString('utf8').split('\n').map((s) => s.trim()) ?? [];
+      } catch {
+        lines = [];
+      }
+      cache.set(file, lines);
+    }
+    const current = lines[line - 1] ?? '';
+    const text = snapshot ?? (current.length >= 4 ? current : null);
+    if (!text || text === current) return { text, now: line };
+
+    let now: number | null = null;
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i] === text && (now === null || Math.abs(i + 1 - line) < Math.abs(now - line))) {
+        now = i + 1;
+      }
+    }
+    return { text, now };
+  };
+}
 
 /** Indexed files and symbols of one namespace, loaded once per call. */
 function loadIndex(db: Database, namespace: string, root: string) {
@@ -52,20 +86,28 @@ function loadIndex(db: Database, namespace: string, root: string) {
       suffixes.set(suffix, suffixes.has(suffix) ? null : file);
     }
   }
-  const symbolsByFile = new Map<string, Set<string>>();
+  type SymbolRow = { name: string; path: string; start_line: number; end_line: number };
+  const symbolsByFile = new Map<string, SymbolRow[]>();
   const unique = new Map<string, string | null>();
+  // Smallest enclosing span first. The parser inserts parents before children on a tie.
   const symbols = db
-    .prepare<[string], { name: string; path: string }>(
-      "SELECT name, path FROM nodes WHERE namespace = ? AND kind = 'symbol'"
-    )
+    .prepare<[string], SymbolRow>(`
+      SELECT name, path, start_line, end_line FROM nodes WHERE namespace = ? AND kind = 'symbol'
+      ORDER BY end_line - start_line, id DESC
+    `)
     .all(namespace);
-  for (const { name, path: file } of symbols) {
-    const names = symbolsByFile.get(file) ?? new Set<string>();
-    symbolsByFile.set(file, names.add(name));
+  for (const symbol of symbols) {
+    const { name, path: file } = symbol;
+    const ranges = symbolsByFile.get(file) ?? [];
+    ranges.push(symbol);
+    symbolsByFile.set(file, ranges);
     // Tests define mocks named after real APIs: a name defined there is never unique.
     unique.set(name, unique.has(name) || testFile.test(file) ? null : file);
   }
-  return { root, base: path.basename(root), files, suffixes, symbolsByFile, unique };
+  return {
+    root, base: path.basename(root), files, suffixes, symbolsByFile, unique,
+    resolveLine: lineResolver(root),
+  };
 }
 
 type Index = ReturnType<typeof loadIndex>;
@@ -86,20 +128,36 @@ function resolveFile(index: Index, token: string, global: boolean): string | und
   return twoSegments ? (index.suffixes.get(file) ?? undefined) : undefined;
 }
 
-/** `path` with '' for a file ref or a symbol name, keyed as path\0symbol. */
-function findRefs(index: Index, content: string, global: boolean): Set<string> {
-  const refs = new Set<string>();
+/** One citation per path\0symbol, keeping the first even if the name also appears alone. */
+function findRefs(index: Index, memory: MemoryText, snapshots: Map<string, string | null>) {
+  const { id, content } = memory;
+  const global = memory.namespace === null;
+  type Citation = { line: number; text: string | null };
+  const refs = new Map<string, Citation | undefined>();
+  const add = (file: string, symbol = '', citation?: Citation) => {
+    const key = `${file}\0${symbol}`;
+    if (!refs.get(key)) refs.set(key, citation);
+  };
   const addSymbol = (file: string, name: string | undefined) => {
-    if (name && !generic.has(name) && index.symbolsByFile.get(file)?.has(name)) {
-      refs.add(`${file}\0${name}`);
+    if (name && !generic.has(name) && index.symbolsByFile.get(file)?.some((s) => s.name === name)) {
+      add(file, name);
     }
   };
   for (const match of content.matchAll(filePath)) {
     const file = resolveFile(index, match[1]!, global);
     if (!file) continue;
-    refs.add(`${file}\0`);
+    add(file);
     if (global) continue;
-    addSymbol(file, match[2]);
+    if (match[2]) {
+      const line = Number(match[2]);
+      const snapshot = snapshots.get(`${id}\0${file}\0${line}`);
+      const { text, now } = index.resolveLine(file, line, snapshot);
+      const symbol = now === null
+        ? undefined
+        : index.symbolsByFile.get(file)?.find((s) => s.start_line <= now && now <= s.end_line);
+      add(file, symbol?.name, { line, text });
+    }
+    addSymbol(file, match[3]);
     nameAfterPath.lastIndex = match.index + match[0].length;
     addSymbol(file, nameAfterPath.exec(content)?.[1]);
   }
@@ -109,7 +167,7 @@ function findRefs(index: Index, content: string, global: boolean): Set<string> {
     const file = index.unique.get(name);
     if (!file || name.length < 6 || generic.has(name)) continue;
     if (match[1] && plainWord.test(name)) continue;
-    refs.add(`${file}\0${name}`);
+    add(file, name);
   }
   return refs;
 }
@@ -131,19 +189,34 @@ export function inferRefs(
   if (!root) return 0;
   const index = loadIndex(db, namespace, root);
   const add = db.prepare(
-    'INSERT OR IGNORE INTO memory_code_refs(memory_id, namespace, path, symbol, inferred) VALUES(?, ?, ?, ?, 1)'
+    `INSERT OR IGNORE INTO memory_code_refs(memory_id, namespace, path, symbol, inferred, line, line_text)
+     VALUES(?, ?, ?, ?, 1, ?, ?)`
   );
   return db.transaction(() => {
+    const snapshots = new Map<string, string | null>();
     if (opts.replace) {
+      const rows = db.prepare<
+        [string],
+        { memory_id: string; path: string; line: number; line_text: string | null }
+      >(`
+        SELECT memory_id, path, line, line_text FROM memory_code_refs
+        WHERE namespace = ? AND inferred = 1 AND line IS NOT NULL
+      `);
+      for (const row of rows.iterate(namespace)) {
+        snapshots.set(`${row.memory_id}\0${row.path}\0${row.line}`, row.line_text);
+      }
       db.prepare('DELETE FROM memory_code_refs WHERE namespace = ? AND inferred = 1').run(namespace);
     }
     let added = 0;
     for (const memory of memories) {
+      if (sessionSummary.test(memory.content)) continue;
       const scope = memory.namespace;
       if (scope !== undefined && scope !== null && scope !== namespace && scope !== index.base) continue;
-      for (const ref of findRefs(index, memory.content, scope === null)) {
+      for (const [ref, citation] of findRefs(index, memory, snapshots)) {
         const [file, symbol] = ref.split('\0');
-        added += add.run(memory.id, namespace, file, symbol).changes;
+        added += add.run(
+          memory.id, namespace, file, symbol, citation?.line ?? null, citation?.text ?? null
+        ).changes;
       }
     }
     return added;

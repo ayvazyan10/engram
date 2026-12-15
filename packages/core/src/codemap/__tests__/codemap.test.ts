@@ -4,8 +4,9 @@ import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import Database from 'better-sqlite3';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CodeMap, defaultCodeMapPath } from '../CodeMap.js';
+import * as indexer from '../indexer.js';
 
 const namespace = 'demo';
 let root: string;
@@ -234,12 +235,22 @@ describe('CodeMap', () => {
     map.addMemoryRefs('two', 'other', [file]);
     const explicit = { inferred: false };
     expect(map.memoryRefsFor(namespace, ['a.ts'], [])).toEqual([{ memoryId: 'one', ...file, ...explicit }]);
-    expect(map.memoryRefsFor(namespace, [], ['beta'])).toEqual([
+    const symbols = [{ path: 'b.ts', name: 'beta' }];
+    expect(map.memoryRefsFor(namespace, [], symbols)).toEqual([
       { memoryId: 'one', ...symbol, ...explicit },
     ]);
     map.removeMemoryRefs('one');
-    expect(map.memoryRefsFor(namespace, ['a.ts'], ['beta'])).toEqual([]);
+    expect(map.memoryRefsFor(namespace, ['a.ts'], symbols)).toEqual([]);
     expect(map.memoryRefsFor('other', ['a.ts'], [])).toEqual([{ memoryId: 'two', ...file, ...explicit }]);
+  });
+
+  it('matches symbol refs by path and name together', () => {
+    map.addMemoryRefs('right', namespace, [{ path: 'a.ts', symbol: 'shared' }]);
+    map.addMemoryRefs('wrong', namespace, [{ path: 'c.ts', symbol: 'shared' }]);
+    const symbols = [{ path: 'a.ts', name: 'shared' }, { path: 'c.ts', name: 'gamma' }];
+    expect(map.memoryRefsFor(namespace, ['b.ts'], symbols)).toEqual([
+      { memoryId: 'right', path: 'a.ts', symbol: 'shared', inferred: false },
+    ]);
   });
 
   it('aggregates usage by operation across all namespaces or just one', () => {
@@ -289,6 +300,108 @@ export function ambiguousName() {}`);
     write('y/lib/util.ts', 'export function ambiguousName() {}');
     write('src/__tests__/mock.test.ts', 'function mockedThing() {}');
     await map.index({ root, namespace });
+  });
+
+  it('skips auto session summaries and clears their old inferred refs on rescan', () => {
+    const content = 'Claude Code session abc-123: ./a.ts:2 and uniqueHelper()';
+    map.inferMemoryRefs(namespace, [{ id: 'old', content: './a.ts:2' }]);
+    expect(map.inferMemoryRefs(namespace, [{ id: 'new', content }])).toBe(0);
+    map.inferMemoryRefs(namespace, [
+      { id: 'old', content }, { id: 'quoted', content: 'Quoted ' + content },
+    ], { replace: true });
+    expect(refsOf('old')).toEqual([]);
+    expect(refsOf('quoted')).toHaveLength(3);
+  });
+
+  it('links the first cited line per innermost symbol and ignores columns and global lines', async () => {
+    const path = 'src/nested.ts';
+    write(path, 'class Box {\n  handler() {\n    return "café";  \r\n  }\n  other() {}\n}');
+    await map.index({ root, namespace, files: [path] });
+    const content = 'src/nested.ts:3:12 src/nested.ts:2 src/nested.ts:5 ./a.ts:2';
+    map.inferMemoryRefs(namespace, [
+      { id: 'local', content }, { id: 'global', content, namespace: null },
+    ]);
+    expect(map.memoryRefsFor(namespace, [path, 'a.ts'])).toEqual([
+      { memoryId: 'local', path, inferred: true },
+      { memoryId: 'local', path, inferred: true, symbol: 'handler', line: 3 },
+      { memoryId: 'local', path, inferred: true, symbol: 'other', line: 5 },
+      { memoryId: 'local', path: 'a.ts', inferred: true },
+      { memoryId: 'local', path: 'a.ts', inferred: true, symbol: 'm', line: 2 },
+      { memoryId: 'global', path, inferred: true },
+    ]);
+    const db = new Database(join(root, 'codemap.db'), { readonly: true });
+    try {
+      expect(db.prepare("SELECT line_text FROM memory_code_refs WHERE symbol = 'handler'").get())
+        .toEqual({ line_text: 'return "café";' });
+    } finally {
+      db.close();
+    }
+  });
+
+  it('keeps short lines without snapshots and file citations outside symbols', async () => {
+    const path = 'pkg/mod.py';
+    write(path, '# header\ndef f():\n    x=1\n');
+    await map.index({ root, namespace, files: [path] });
+    const memory = { id: 'short', content: 'pkg/mod.py:3 and pkg/mod.py:1' };
+    map.inferMemoryRefs(namespace, [memory]);
+    write(path, '# changed\ndef f():\n    pass\n');
+    await map.index({ root, namespace, files: [path] });
+    map.inferMemoryRefs(namespace, [memory], { replace: true });
+    write(path, '# changed\ndef f():\n    return 1\n    pass\n');
+    expect(map.memoryRefsFor(namespace, [path])).toEqual([
+      { memoryId: 'short', path, inferred: true, line: 1, now: null },
+      { memoryId: 'short', path, inferred: true, symbol: 'f', line: 3 },
+    ]);
+  });
+
+  it('relocates to the nearest matching line and keeps lost snapshots across rescans', async () => {
+    const path = 'src/move.ts';
+    const memory = { id: 'move', content: 'src/move.ts:5' };
+    const rescan = async (source: string) => {
+      write(path, source);
+      await map.index({ root, namespace, files: [path] });
+      map.inferMemoryRefs(namespace, [memory], { replace: true });
+    };
+    const ref = { memoryId: memory.id, path, inferred: true };
+    const refs = () => map.memoryRefsFor(namespace, [path]);
+    await rescan('\n\n\nfunction first() {\n    return 42;\n}');
+    expect(refs()).toEqual([ref, { ...ref, symbol: 'first', line: 5 }]);
+    const moved = 'function far() {\n return 42;\n}\nfunction near() {\n // new\n return 42;\n}';
+    write(path, moved);
+    expect(refs()).toEqual([ref, { ...ref, symbol: 'first', line: 5, now: 6 }]);
+    await rescan(moved);
+    expect(refs()).toEqual([ref, { ...ref, symbol: 'near', line: 5, now: 6 }]);
+    await rescan('\n\n\nfunction wrong() {\n return 17;\n}');
+    expect(refs()).toEqual([{ ...ref, line: 5, now: null }]);
+    await rescan('function back() {\n return 42;\n}');
+    expect(refs()).toEqual([ref, { ...ref, symbol: 'back', line: 5, now: 2 }]);
+    unlinkSync(join(root, path));
+    expect(refs()).toEqual([ref, { ...ref, symbol: 'back', line: 5, now: null }]);
+  });
+
+  it('reads each cited file once per query even when reading fails', () => {
+    map.inferMemoryRefs(namespace, [{ id: 'pair', content: './a.ts:1 ./a.ts:3' }]);
+    const read = vi.spyOn(indexer, 'readSource').mockImplementationOnce(() => { throw new Error('denied'); });
+    try {
+      const refs = () => map.memoryRefsFor(namespace, ['a.ts']).filter((r) => r.line);
+      expect(refs().map((r) => r.now)).toEqual([null, null]);
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(refs().map((r) => r.now)).toEqual([undefined, undefined]);
+      expect(read).toHaveBeenCalledTimes(2);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it('clears citations when an explicit ref replaces an inferred ref', () => {
+    const memory = { id: 'upgrade', content: './a.ts:1' };
+    map.inferMemoryRefs(namespace, [memory]);
+    map.addMemoryRefs(memory.id, namespace, [{ path: 'a.ts', symbol: 'alpha' }]);
+    map.inferMemoryRefs(namespace, [memory], { replace: true });
+    expect(map.memoryRefsFor(namespace, ['a.ts'])).toEqual([
+      { memoryId: memory.id, path: 'a.ts', symbol: 'alpha', inferred: false },
+      { memoryId: memory.id, path: 'a.ts', inferred: true },
+    ]);
   });
 
   it('links file paths written relative, absolute, under the root name or by a unique suffix', () => {
@@ -375,7 +488,7 @@ export function ambiguousName() {}`);
     expect(refsOf('archived')).toEqual([]);
   });
 
-  it('adds the inferred column to a code map created before it existed', () => {
+  it('adds inferred and citation columns to a legacy code map only once', () => {
     map.close();
     const file = join(root, 'old.db');
     const db = new Database(file);
@@ -389,7 +502,15 @@ export function ambiguousName() {}`);
       { memoryId: 'm', path: 'a.ts', inferred: false },
     ]);
     map.close();
+    const migrated = new Database(file);
+    migrated.prepare(`INSERT INTO memory_code_refs
+      (memory_id, namespace, path, symbol, inferred, line, line_text)
+      VALUES ('cited', ?, 'a.ts', 'alpha', 1, 1, 'function alpha() {}')`).run(namespace);
+    migrated.close();
     map = CodeMap.open(file);
-    expect(map.memoryRefsFor(namespace, ['a.ts'], [])).toHaveLength(1);
+    expect(map.memoryRefsFor(namespace, ['a.ts'])).toEqual([
+      { memoryId: 'm', path: 'a.ts', inferred: false },
+      { memoryId: 'cited', path: 'a.ts', symbol: 'alpha', inferred: true, line: 1, now: null },
+    ]);
   });
 });

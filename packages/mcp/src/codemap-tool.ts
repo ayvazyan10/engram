@@ -116,23 +116,31 @@ function preview(content: string): string {
   return text.slice(0, space > 0 ? space : PREVIEW_CHARS - 1).trimEnd() + '…';
 }
 
-/**
- * Memories linked to the result's files and symbols: the "why" next to the
- * "where". Explicit links first, newest first within each group; `more`
- * counts the live linked memories left out by the limit.
- */
-async function linkedMemories(map: CodeMap, namespace: string, nodes: CodeNodeRef[], limit: number) {
+/** Prefer an exact symbol match unless the caller asked for a whole outline. */
+async function linkedMemories(
+  map: CodeMap, namespace: string, nodes: CodeNodeRef[], limit: number, outline: boolean
+) {
   if (!limit) return { memories: [], more: 0 };
   const paths = [...new Set(nodes.map((n) => n.path))];
-  const symbols = [...new Set(nodes.filter((n) => n.kind === 'symbol').map((n) => n.name))];
-  // Refs come explicit first, so a memory's first ref says whether any link to it is explicit.
-  const inferred = new Map<string, boolean>();
-  for (const ref of map.memoryRefsFor(namespace, paths, symbols)) {
-    if (!inferred.has(ref.memoryId)) inferred.set(ref.memoryId, ref.inferred);
+  const symbols = new Set(nodes.filter((n) => n.kind === 'symbol').map((n) => `${n.path}\0${n.name}`));
+  const matches = new Map<string, {
+    file: boolean;
+    inferred: boolean;
+    lines?: { path: string; line: number; now?: number | null }[];
+  }>();
+  for (const { memoryId, path, symbol, inferred, line, now } of map.memoryRefsFor(namespace, paths)) {
+    const file = !outline && (!symbol || !symbols.has(`${path}\0${symbol}`));
+    const match = matches.get(memoryId) ?? { file, inferred };
+    // Refs arrive explicit first, so only a better symbol match can supersede the first ref.
+    if (match.file && !file) {
+      match.file = false;
+      match.inferred = inferred;
+    }
+    if (line !== undefined) (match.lines ??= []).push({ path, line, now });
+    matches.set(memoryId, match);
   }
-  if (!inferred.size) return { memories: [], more: 0 };
-  // Explicit first; spare ids so archived ones dropping out still leave enough.
-  const ids = [...inferred.keys()].slice(0, 50);
+  if (!matches.size) return { memories: [], more: 0 };
+  const ids = [...matches.keys()];
   const rows = await getDb().query.memories.findMany({
     columns: { id: true, content: true, type: true, createdAt: true },
     where: (m, { and, inArray, isNull }) => and(inArray(m.id, ids), isNull(m.archivedAt)),
@@ -142,10 +150,14 @@ async function linkedMemories(map: CodeMap, namespace: string, nodes: CodeNodeRe
   const live = ids
     .flatMap((id) => {
       const m = byId.get(id);
-      return m ? [{ id, type: m.type, content: preview(m.content), createdAt: m.createdAt, inferred: inferred.get(id) }] : [];
+      return m ? [{ ...m, ...matches.get(id)! }] : [];
     })
-    .sort((a, b) => Number(a.inferred) - Number(b.inferred) || b.createdAt.localeCompare(a.createdAt));
-  return { memories: live.slice(0, limit), more: Math.max(0, live.length - limit) };
+    .sort((a, b) => Number(a.file) - Number(b.file) || Number(a.inferred) - Number(b.inferred)
+      || b.createdAt.localeCompare(a.createdAt));
+  const memories = live.slice(0, limit).map((m) => ({
+    ...m, content: preview(m.content), file: m.file || undefined,
+  }));
+  return { memories, more: live.length - memories.length };
 }
 
 export function registerCodeMap({ server, brain, ensureInitialized, clientSource }: ToolContext): void {
@@ -179,7 +191,7 @@ export function registerCodeMap({ server, brain, ensureInitialized, clientSource
       if (!nodes.length && !map.outline({ namespace }).node) {
         return { content: [{ type: 'text', text: JSON.stringify({ message: NOT_INDEXED }) }] };
       }
-      const { memories, more } = await linkedMemories(map, namespace, nodes, args.memory_limit);
+      const { memories, more } = await linkedMemories(map, namespace, nodes, args.memory_limit, args.op === 'outline');
       const text = JSON.stringify({ ...result, memories, ...(more ? { moreMemories: more } : {}) });
       return { content: [{ type: 'text', text }] };
     });

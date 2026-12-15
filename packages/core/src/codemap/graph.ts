@@ -58,6 +58,7 @@ export const schema = `
   CREATE TABLE IF NOT EXISTS memory_code_refs (
     memory_id TEXT NOT NULL, namespace TEXT NOT NULL, path TEXT NOT NULL, symbol TEXT NOT NULL,
     inferred INTEGER NOT NULL DEFAULT 0,
+    line INTEGER, line_text TEXT,
     PRIMARY KEY(memory_id, namespace, path, symbol)
   );
   CREATE INDEX IF NOT EXISTS refs_namespace ON memory_code_refs(namespace, path);

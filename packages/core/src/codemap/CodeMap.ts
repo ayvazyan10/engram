@@ -1,7 +1,7 @@
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { schema } from './graph.js';
-import { inferRefs, type MemoryText } from './infer.js';
+import { inferRefs, lineResolver, type MemoryText } from './infer.js';
 import { indexFiles, readSource } from './indexer.js';
 import type { CodeMapOp, CodeNodeKind, CodeNodeRef, IndexReport } from './types.js';
 
@@ -43,6 +43,12 @@ export class CodeMap {
     if (!columns.some((c) => c.name === 'inferred')) {
       db.exec('ALTER TABLE memory_code_refs ADD COLUMN inferred INTEGER NOT NULL DEFAULT 0');
     }
+    if (!columns.some((c) => c.name === 'line')) {
+      db.exec('ALTER TABLE memory_code_refs ADD COLUMN line INTEGER');
+    }
+    if (!columns.some((c) => c.name === 'line_text')) {
+      db.exec('ALTER TABLE memory_code_refs ADD COLUMN line_text TEXT');
+    }
     // SQLite's built-in lower() only handles ASCII.
     db.function('fold', { deterministic: true }, (value) => String(value).toLowerCase());
     return new CodeMap(db);
@@ -56,14 +62,18 @@ export class CodeMap {
     return indexFiles(this.db, opts);
   }
 
-  // Cache the on-disk comparison for one query only, even for many symbols in a file.
-  private formatter(namespace: string) {
-    const root = this.db
+  private projectRoot(namespace: string) {
+    return this.db
       .prepare<
         [string],
         { root: string }
       >("SELECT root FROM nodes WHERE namespace = ? AND kind = 'project'")
       .get(namespace)?.root;
+  }
+
+  // Cache the on-disk comparison for one query only, even for many symbols in a file.
+  private formatter(namespace: string) {
+    const root = this.projectRoot(namespace);
     const hashes = this.db.prepare<[string, string], { content_hash: string }>(
       "SELECT content_hash FROM nodes WHERE namespace = ? AND kind = 'file' AND path = ?"
     );
@@ -295,7 +305,7 @@ export class CodeMap {
     // An explicit ref replaces an inferred one for the same file or symbol.
     const add = this.db.prepare(`
       INSERT INTO memory_code_refs(memory_id, namespace, path, symbol, inferred) VALUES(?, ?, ?, ?, 0)
-      ON CONFLICT DO UPDATE SET inferred = 0
+      ON CONFLICT DO UPDATE SET inferred = 0, line = NULL, line_text = NULL
     `);
     this.db.transaction(() => {
       for (const ref of refs) add.run(memoryId, namespace, ref.path, ref.symbol ?? '');
@@ -340,34 +350,46 @@ export class CodeMap {
     return { memories, refs };
   }
 
+  /** All refs in the given files, plus any individually requested symbols. */
   memoryRefsFor(
     namespace: string,
     paths: string[],
-    symbols: string[]
+    symbols: { path: string; name: string }[] = []
   ): {
     memoryId: string;
     path: string;
     symbol?: string;
     inferred: boolean;
+    line?: number;
+    now?: number | null;
   }[] {
+    const resolveLine = lineResolver(this.projectRoot(namespace));
     return this.db
       .prepare<
         [string, string, string],
-        { memoryId: string; path: string; symbol: string; inferred: number }
+        {
+          memoryId: string;
+          path: string;
+          symbol: string;
+          inferred: number;
+          line: number | null;
+          line_text: string | null;
+        }
       >(
         `
-          SELECT memory_id AS memoryId, path, symbol, inferred FROM memory_code_refs
+          SELECT memory_id AS memoryId, path, symbol, inferred, line, line_text FROM memory_code_refs
           WHERE namespace = ? AND (path IN (SELECT value FROM json_each(?))
-            OR symbol IN (SELECT value FROM json_each(?)))
+            OR (path, symbol) IN (SELECT value ->> 'path', value ->> 'name' FROM json_each(?)))
           ORDER BY inferred, rowid
         `
       )
       .all(namespace, JSON.stringify(paths), JSON.stringify(symbols))
-      .map(({ memoryId, path, symbol, inferred }) =>
-        symbol
-          ? { memoryId, path, symbol, inferred: inferred === 1 }
-          : { memoryId, path, inferred: inferred === 1 }
-      );
+      .map(({ memoryId, path, symbol, inferred, line, line_text }) => {
+        const ref = { memoryId, path, ...(symbol ? { symbol } : {}), inferred: inferred === 1 };
+        if (line === null) return ref;
+        const { now } = resolveLine(path, line, line_text);
+        return { ...ref, line, ...(now !== line ? { now } : {}) };
+      });
   }
 
   removeMemoryRefs(memoryId: string): void {
