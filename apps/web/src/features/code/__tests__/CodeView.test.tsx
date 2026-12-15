@@ -86,7 +86,7 @@ describe('Code overview', () => {
     render(<CodeView />);
     const table = await screen.findByRole('table');
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Area', 'logic', 'ui', 'files', 'mem']);
-    expect(within(table).getByRole('button', { name: /dev-chat, probably one feature with dev-agent/ })).toHaveAttribute('aria-current', 'true');
+    expect(within(table).getByRole('button', { name: /^dev-chat\s*, probably one feature with dev-agent/ })).toHaveAttribute('aria-current', 'true');
     expect(within(inspector()).getByText('Probably one feature with dev-agent')).toBeInTheDocument();
     expect(within(inspector()).getByText('dev-chat calls into dev-agent 40 times.')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Imports between areas' })).toHaveTextContent('1 cycle');

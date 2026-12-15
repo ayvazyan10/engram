@@ -64,7 +64,8 @@ describe('CommandPalette', () => {
     expect(await screen.findByText(/is not a symbol, file or area here/)).toBeInTheDocument();
     expect(api.codeSearch).toHaveBeenCalledWith('/r/app', 'createDevAgentServer');
     expect(screen.queryByText('No command matches.')).not.toBeInTheDocument();
-    const option = screen.getByRole('option', { name: /createServerManager/ });
+    // The marks split the name into its parts in the accessible name ("create Server Manager").
+    const option = screen.getByRole('option', { name: /create\s*Server\s*Manager/ });
     expect(option.querySelectorAll('mark')).toHaveLength(2);
     await waitFor(() => expect(option).toHaveAttribute('aria-selected', 'true'));
     fireEvent.keyDown(input, { key: 'Enter' });
