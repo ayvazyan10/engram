@@ -181,10 +181,10 @@ describe('Atlas Code routes', () => {
     db.addMemoryRefs('live', ns, [{ path: engine }, { path: engine, symbol: 'computeTotal' },
       { path: page }, { path: 'lib/Orders/more.ts' }]);
     for (const id of ['global', 'archived', 'private', 'deleted']) db.addMemoryRefs(id, ns, [{ path: engine }]);
-    expect((await read('projects')).projects).toEqual([{ ns, name: 'repo', files: 3, symbols: 1, memories: 2, indexedAt: null }]);
+    expect((await read('projects')).projects).toEqual([{ ns, name: 'repo', files: 3, symbols: 2, memories: 2, indexedAt: null }]);
     const overview = await read('overview?ns=work');
     expect(overview.project).toMatchObject({ memories: 2, refs: 5 });
-    expect(overview.areas).toEqual([{ id: 'orders', name: 'orders', merged: [], renamed: false, files: 3, symbols: 1,
+    expect(overview.areas).toEqual([{ id: 'orders', name: 'orders', merged: [], renamed: false, files: 3, symbols: 2,
       memories: 2, cells: { logic: { files: 2, memories: 2 }, page: { files: 1, memories: 1 } } }]);
     for (const path of [`file?ns=work&path=${engine}`, `symbol?ns=work&path=${engine}&name=computeTotal`]) {
       expect((await read(path)).memories.map((m: { id: string }) => m.id)).toEqual(['live', 'global']);
@@ -222,7 +222,7 @@ describe('Atlas Code routes', () => {
     memory('linked');
     db.addMemoryRefs('linked', ns, [{ path: engine }]);
     const result = await read('overview?ns=work');
-    expect(result.project).toMatchObject({ files: 3, symbols: 2, imports: 3, calls: 1 });
+    expect(result.project).toMatchObject({ files: 3, symbols: 3, imports: 3, calls: 1 });
     expect(result.links).toHaveLength(2);
     expect(result.links).toEqual(expect.arrayContaining([
       { from: 'cart', to: 'orders', imports: 1, calls: 1 },
@@ -231,7 +231,7 @@ describe('Atlas Code routes', () => {
     expect(result.cycles).toEqual([['cart', 'orders']]);
     expect(result.suggestions).toEqual([]);
     expect(await read('area?ns=work&id=orders')).toEqual({ area: result.areas[0], folders: [
-      { path: 'app/(orders-pages)', files: [{ path: page, name: 'page.ts', layer: 'page', symbols: 0, memories: 0, importers: 0 }] },
+      { path: 'app/(orders-pages)', files: [{ path: page, name: 'page.ts', layer: 'page', symbols: 1, memories: 0, importers: 0 }] },
       { path: 'lib/Orders', files: [{ path: engine, name: 'engine.ts', layer: 'logic', symbols: 1, memories: 1, importers: 2 }] },
     ] });
   });
