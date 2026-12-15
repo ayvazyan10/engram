@@ -4,7 +4,7 @@ import { CodeMap, defaultCodeMapPath, resolveDbPath, type CodeNodeRef } from '@e
 import { linkedMemories } from '@engram-ai-memory/mcp/dist/codemap-tool.js';
 import { brain } from '../index.js';
 import { strictObjectBody, strictQueryString } from '../lib/strictBody.js';
-import { areaData, foldersFor, overrides, overview, projectRefs, visibleIds, type Override } from '../lib/code/areas.js';
+import { areaData, foldersFor, overrides, overview, projectRefs, sentence, visibleIds, type Override } from '../lib/code/areas.js';
 
 type Scope = { ns: string };
 type FileQuery = Scope & { path: string };
@@ -91,7 +91,7 @@ export const codeRoutes: FastifyPluginAsync = async (app) => {
 
   function readOverview(ns: string) {
     // Keep the file and edge reads on one snapshot during an incremental index.
-    return db.transaction(() => overview(db, ns))();
+    return db.transaction(() => overview(map, ns))();
   }
 
   app.get<{ Querystring: Scope }>('/code/overview', query('ns'), async (req) => readOverview(req.query.ns));
@@ -115,7 +115,7 @@ export const codeRoutes: FastifyPluginAsync = async (app) => {
     if (pair && (!b || b === a)) return reply.code(400).send({ error: 'Two distinct areas are required' });
     if (action === 'rename' && !name?.trim()) return reply.code(400).send({ error: 'A name is required' });
     const updated = db.transaction(() => {
-      const { areas } = areaData(db, ns);
+      const { areas } = areaData(map, ns);
       if (action === 'reset') {
         const removed = db.prepare('DELETE FROM code_area_overrides WHERE ns = ? AND (a = ? OR b = ?)').run(ns, a, a);
         if (!removed.changes && !areas.has(a)) return false;
@@ -132,10 +132,10 @@ export const codeRoutes: FastifyPluginAsync = async (app) => {
 
   app.get<{ Querystring: Scope & { id: string } }>('/code/area', query('ns', 'id'), async (req, reply) => {
     const { ns, id } = req.query;
-    const { areas, files } = areaData(db, ns);
+    const { areas, files, descriptions } = areaData(map, ns);
     const area = areas.get(id);
     if (!area) return reply.code(404).send(notFound);
-    return { area, folders: foldersFor(files.get(id)!) };
+    return { area, folders: foldersFor(files.get(id)!, descriptions) };
   });
 
   app.get<{ Querystring: FileQuery }>('/code/file', query('ns', 'path'), async (req, reply) => {
@@ -145,7 +145,7 @@ export const codeRoutes: FastifyPluginAsync = async (app) => {
     const { id: area, layer } = overrides(db, ns).locate(path);
     const importers = db.prepare("SELECT count(*) FROM edges WHERE dst = ? AND kind = 'imports'").pluck().get(node.id);
     return {
-      file: { path, lang: node.lang, area, layer, symbols: children.length, importers, stale: node.stale },
+      file: { path, description: node.description && sentence(node.description), lang: node.lang, area, layer, symbols: children.length, importers, stale: node.stale },
       outline: fileOutline(db, ns, path),
       memories: await memoriesFor(map, ns, [node, ...children]),
     };

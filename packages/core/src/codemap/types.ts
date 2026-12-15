@@ -7,6 +7,7 @@ export interface CodeNodeRef {
   kind: CodeNodeKind;
   name: string;
   path: string;
+  description?: string;
   symbolKind?: string;
   startLine?: number;
   endLine?: number;

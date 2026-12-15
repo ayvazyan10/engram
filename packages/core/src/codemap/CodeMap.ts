@@ -72,11 +72,25 @@ export class CodeMap {
       .get(namespace)?.root;
   }
 
+  /** Documented files and folders, optionally restricted to the given paths. */
+  descriptions(namespace: string, paths?: string[]): Map<string, string> {
+    const rows = this.db
+      .prepare<[object], { path: string; description: string }>(
+        `SELECT path, description FROM code_descriptions WHERE namespace = @namespace
+         AND (@paths IS NULL OR path IN (SELECT value FROM json_each(@paths)))`
+      )
+      .all({ namespace, paths: JSON.stringify(paths) ?? null });
+    return new Map(rows.map((row) => [row.path, row.description]));
+  }
+
   // Cache the on-disk comparison for one query only, even for many symbols in a file.
   private formatter(namespace: string) {
     const root = this.projectRoot(namespace);
     const hashes = this.db.prepare<[string, string], { content_hash: string }>(
       "SELECT content_hash FROM nodes WHERE namespace = ? AND kind = 'file' AND path = ?"
+    );
+    const descriptions = this.db.prepare<[string, string], { description: string }>(
+      'SELECT description FROM code_descriptions WHERE namespace = ? AND path = ?'
     );
     const stale = new Map<string, boolean>();
     return (row: Row): CodeNodeRef => {
@@ -88,11 +102,15 @@ export class CodeMap {
           stale.set(row.path, true);
         }
       }
+      const description = row.kind === 'file' || row.kind === 'module'
+        ? descriptions.get(namespace, row.path)?.description
+        : undefined;
       return {
         id: String(row.id),
         kind: row.kind,
         name: row.name,
         path: row.path,
+        ...(description ? { description } : {}),
         symbolKind: row.symbol_kind ?? undefined,
         startLine: row.start_line ?? undefined,
         endLine: row.end_line ?? undefined,

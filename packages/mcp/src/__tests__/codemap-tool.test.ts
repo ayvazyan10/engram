@@ -184,6 +184,28 @@ describe('indexed repository', () => {
     for (const child of project.children ?? []) expect(child).not.toHaveProperty('symbols');
   });
 
+  it('prints descriptions on documented compact nodes only', async () => {
+    const doc = path.join(repo, 'README.md');
+    const update = { root: repo, namespace: NAMESPACE, files: [] };
+    fs.writeFileSync(doc, '- `src/` — Sources\n- `src/util.ts` — Defines `helper`');
+    try {
+      await getCodeMap().index(update);
+      const dir = await codeMap({ op: 'outline', path: 'src' });
+      expect(dir.node).toMatchObject({ description: 'Sources' });
+      expect(dir.children).toEqual([
+        { name: 'main.ts', symbols: 1 },
+        { name: 'util.ts', symbols: 1, description: 'Defines helper' },
+      ]);
+      const file = await codeMap({ op: 'where', query: 'util.ts' });
+      expect(file.nodes?.[0]).toMatchObject({ description: 'Defines helper' });
+      const calls = await codeMap({ op: 'who_calls', query: 'helper' });
+      expect(calls.target?.[0]).not.toHaveProperty('description');
+    } finally {
+      fs.unlinkSync(doc);
+      await getCodeMap().index(update);
+    }
+  });
+
   it('reports the missing field instead of guessing', async () => {
     const result = await call('code_map', { op: 'who_calls' });
     expect(result.isError).toBe(true);

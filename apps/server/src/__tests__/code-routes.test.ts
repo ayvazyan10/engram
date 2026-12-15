@@ -42,6 +42,7 @@ afterEach(async () => {
   map?.close();
   map = undefined;
   cleanupTestDb(mapPath);
+  rmSync(root, { recursive: true, force: true });
 });
 afterAll(async () => {
   await brain.shutdown();
@@ -77,6 +78,66 @@ async function read(path: string) {
 }
 
 describe('Atlas Code routes', () => {
+  it('returns area, folder and file descriptions only in the contracted fields', async () => {
+    await index({
+      'AGENTS.md': [
+        '`components/cart` — Cart panel',
+        '`lib/cart` — Cart logic',
+        '`components/cart/panel.ts` — draws the `cart`',
+        '`lib/index.ts` — Library entry point',
+        '`.` — Root sources',
+      ].join('\n'),
+      [panel]: source, 'lib/cart/items.ts': '', 'app/cart/page.ts': '', 'index.ts': '', 'lib/index.ts': '',
+    });
+    const result = await read('overview?ns=work');
+    expect(result.areas[0]).toMatchObject({ id: 'cart', description: 'Cart logic' });
+    const entry = await read('area?ns=work&id=index.ts');
+    expect(entry.area).not.toHaveProperty('description');
+    expect(entry.folders[0].description).toBe('Root sources');
+    const { area, folders } = await read('area?ns=work&id=cart');
+    expect(area).toEqual(result.areas[0]);
+    expect(folders[0]).not.toHaveProperty('description');
+    expect(folders[1]).toMatchObject({ path: 'components/cart', description: 'Cart panel',
+      files: [{ path: panel, description: 'Draws the cart' }] });
+    expect(folders[2].files[0]).not.toHaveProperty('description');
+    const { file, outline } = await read('file?ns=work&path=' + panel);
+    expect(file.description).toBe('Draws the cart');
+    expect(outline[0]).not.toHaveProperty('description');
+    expect((await read('file?ns=work&path=app/cart/page.ts')).file).not.toHaveProperty('description');
+    expect((await read('search?ns=work&q=panel.ts')).hits[0]).not.toHaveProperty('description');
+  });
+
+  it('prefers the area’s own folders in order before falling back to merged ids', async () => {
+    await index({
+      'README.md': [
+        '`components/shop`: Shop UI', '`app/shop`: Shop page',
+        '`app/store`: Store page', '`app/api/store`: Store API',
+        '`app/api/orders`: Order API', '`apps/orders`: Order app',
+        '`apps/kit`: Kit app', '`packages/kit`: Kit package',
+        '`packages/base`: Base package', '`lib/cart`: Cart logic',
+      ].join('\n'),
+      'components/shop/view.ts': '', 'app/shop/page.ts': '',
+      'app/store/page.ts': '', 'app/api/store/route.ts': '',
+      'app/api/orders/route.ts': '', 'apps/orders/main.ts': '',
+      'apps/kit/main.ts': '', 'packages/kit/main.ts': '',
+      'packages/base/index.ts': '', 'lib/cart/run.ts': '', 'hooks/plain/run.ts': '',
+    });
+    const { areas } = await read('overview?ns=work');
+    expect(areas).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'shop', description: 'Shop UI' }),
+      expect.objectContaining({ id: 'store', description: 'Store page' }),
+      expect.objectContaining({ id: 'orders', description: 'Order API' }),
+      expect.objectContaining({ id: 'kit', description: 'Kit app' }),
+      expect.objectContaining({ id: 'base', description: 'Base package' }),
+    ]));
+    const merged = (await post({ ns, action: 'merge', a: 'base', b: 'cart' })).json();
+    expect(merged.areas).toContainEqual(expect.objectContaining({ id: 'base', description: 'Base package' }));
+    await post({ ns, action: 'merge', a: 'plain', b: 'shop' });
+    await post({ ns, action: 'merge', a: 'plain', b: 'store' });
+    const { area } = await read('area?ns=work&id=plain');
+    expect(area.description).toBe(area.merged[0] === 'shop' ? 'Shop UI' : 'Store page');
+  });
+
   it('returns an empty project list until the first index and reuses the open map', async () => {
     expect(await read('projects')).toEqual({ projects: [] });
     expect(existsSync(mapPath)).toBe(false);

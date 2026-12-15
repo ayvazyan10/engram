@@ -23,6 +23,11 @@ export const schema = `
   CREATE INDEX IF NOT EXISTS by_path ON nodes(namespace, path, kind);
   CREATE INDEX IF NOT EXISTS children ON nodes(parent);
 
+  CREATE TABLE IF NOT EXISTS code_descriptions (
+    namespace TEXT NOT NULL, path TEXT NOT NULL, description TEXT NOT NULL, doc TEXT NOT NULL,
+    PRIMARY KEY(namespace, path)
+  );
+
   CREATE TABLE IF NOT EXISTS edges (
     src INTEGER NOT NULL REFERENCES nodes ON DELETE CASCADE,
     dst INTEGER NOT NULL REFERENCES nodes ON DELETE CASCADE,

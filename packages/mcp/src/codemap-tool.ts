@@ -38,6 +38,7 @@ function slim(n: CodeNodeRef, omitPath = false) {
     kind: n.kind,
     name: n.name,
     path: omitPath ? undefined : n.path,
+    description: n.description,
     symbolKind: n.symbolKind,
     startLine: n.startLine,
     endLine: n.endLine,

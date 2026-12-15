@@ -29,6 +29,11 @@ function classify(path: string): { id: string; layer: Layer } {
   return { id: stem.toLowerCase().replace(/-(page|view|panel)s?$/, ''), layer };
 }
 
+/** Doc lines often go on after the dash in lower case ("— selects events …"); Atlas shows a sentence. */
+export function sentence(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 export type Override = {
   ns: string; action: 'rename' | 'merge' | 'keep_apart' | 'reset'; a: string; b?: string; name?: string;
 };
@@ -89,11 +94,14 @@ type FileRow = { path: string; name: string; symbols: number; importers: number 
 type FileInfo = FileRow & { layer: Layer; memories: number };
 type Area = {
   id: string; name: string; renamed: boolean; merged: string[];
+  description?: string;
   files: number; symbols: number; memories: number;
   cells: Partial<Record<Layer, { files: number; memories: number }>>;
 };
 
-export function areaData(db: Db, ns: string) {
+export function areaData(map: CodeMap, ns: string) {
+  const { db } = map;
+  const descriptions = new Map([...map.descriptions(ns)].map(([path, text]) => [path, sentence(text)]));
   const { names, merged, apart, locate } = overrides(db, ns);
   const { byPath, memories, refs } = projectRefs(db, ns);
   const rows = db.prepare(`
@@ -135,10 +143,16 @@ export function areaData(db: Db, ns: string) {
       countMemories(cell, linked);
     }
   }
-  return { files, areas, ids, apart, symbols, memories, refs };
+  for (const area of areas.values()) {
+    const folders = [area.id, ...area.merged].flatMap((id) =>
+      ['lib', 'components', 'app', 'app/api', 'apps', 'packages'].map((prefix) => `${prefix}/${id}`));
+    const folder = folders.find((path) => descriptions.has(path) && !ids.has(path));
+    if (folder) area.description = descriptions.get(folder);
+  }
+  return { files, areas, ids, apart, symbols, memories, refs, descriptions };
 }
 
-export function foldersFor(files: FileInfo[]) {
+export function foldersFor(files: FileInfo[], descriptions: Map<string, string>) {
   const folders = new Map<string, FileInfo[]>();
   for (const file of files) {
     const path = posix.dirname(file.path);
@@ -146,14 +160,18 @@ export function foldersFor(files: FileInfo[]) {
     group.push(file);
     folders.set(path, group);
   }
-  return [...folders].sort(([a], [b]) => a.localeCompare(b)).map(([path, files]) => ({ path, files }));
+  return [...folders].sort(([a], [b]) => a.localeCompare(b)).map(([path, files]) => ({
+    path, description: descriptions.get(path === '.' ? '' : path),
+    files: files.map((file) => ({ ...file, description: descriptions.get(file.path) })),
+  }));
 }
 
 type Link = { from: string; to: string; imports: number; calls: number };
 type Pair = { a: string; b: string; imports: number; calls: number };
 
-export function overview(db: Db, ns: string) {
-  const { areas, ids, apart, symbols, memories, refs } = areaData(db, ns);
+export function overview(map: CodeMap, ns: string) {
+  const { db } = map;
+  const { areas, ids, apart, symbols, memories, refs } = areaData(map, ns);
   const { name, modules } = db.prepare(`
     SELECT name, (SELECT count(*) FROM nodes WHERE namespace = p.namespace AND kind = 'module') AS modules
     FROM nodes p WHERE namespace = ? AND kind = 'project'

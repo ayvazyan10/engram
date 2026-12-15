@@ -53,6 +53,103 @@ afterEach(() => {
 });
 
 describe('CodeMap', () => {
+  it('resolves local paths before root paths and keeps the deepest doc and first entry', async () => {
+    write('view.tsx', '');
+    write('AGENTS.md', '- `ui/view.tsx` — root copy\n- `ui/` — screens');
+    write('ui/ReAdMe.MD', [
+      '* **`./view.tsx`**: Renders   the [main view](docs/view.md) with `View`',
+      '  and **shared** _controls_. [`guide.md`](guide.md)',
+      '  - nested list item',
+      '1. `view.tsx` – later copy',
+      '`pkg/mod.py` - root fallback',
+      '  `../a.ts` — relative parent',
+      '    second line',
+      '',
+      '    separate paragraph',
+      '`/view.tsx` — route',
+      '`GET /x` — endpoint',
+      '`missing.ts` — missing',
+      '`b.ts` — [`guide.md`](guide.md)',
+    ].join('\r\n'));
+    write('ui/claude.Md', '- `main.py` — runs Python');
+    write('notes.md', '`c.ts`: unrelated');
+    await map.index({ root, namespace });
+    expect(map.descriptions(namespace)).toEqual(new Map([
+      ['ui', 'screens'],
+      ['ui/view.tsx', 'Renders the main view with View and shared controls.'],
+      ['pkg/mod.py', 'root fallback'],
+      ['a.ts', 'relative parent second line'],
+      ['main.py', 'runs Python'],
+    ]));
+    expect(map.db.prepare('SELECT doc FROM code_descriptions WHERE path = ?').get('ui/view.tsx'))
+      .toEqual({ doc: 'ui/ReAdMe.MD' });
+    expect(map.descriptions(namespace, ['missing', 'ui'])).toEqual(new Map([['ui', 'screens']]));
+    expect(map.descriptions(namespace, []).size).toBe(0);
+  });
+
+  it('prefers local docs over equally deep references from other folders', async () => {
+    write('docs/agents.md', '`ui/view.tsx`: migration note');
+    write('ui/AGENTS.md', '`ui/view.tsx`: draws the screen\n`.`: screens');
+    write('ui/README.md', '`view.tsx`: another local entry');
+    write('z/README.md', '`ui`: unrelated note');
+    await map.index({ root, namespace });
+    expect(map.descriptions(namespace)).toEqual(new Map([
+      ['ui/view.tsx', 'draws the screen'], ['ui', 'screens'],
+    ]));
+  });
+
+  it('caps descriptions at 200 characters including the ellipsis', async () => {
+    write('README.md', [
+      '`a.ts`: ' + 'a'.repeat(200),
+      '`b.ts`: ' + 'word '.repeat(41),
+      '`c.ts`: ' + 'x'.repeat(201),
+    ].join('\n'));
+    await map.index({ root, namespace });
+    const descriptions = map.descriptions(namespace);
+    expect(descriptions.get('a.ts')).toBe('a'.repeat(200));
+    expect(descriptions.get('b.ts')).toBe('word '.repeat(40).trimEnd() + '…');
+    expect(descriptions.get('c.ts')).toBe('x'.repeat(199) + '…');
+  });
+
+  it('refreshes all docs on scoped and unchanged runs without crossing namespaces', async () => {
+    execFileSync('git', ['init', '-q'], { cwd: root, timeout: 10_000 });
+    write('.gitignore', 'node_modules/\nCLAUDE.md\n');
+    write('CLAUDE.md', '`a.ts`: ignored');
+    write('README.md', '`a.ts`: original\n`ui`: screens\n`ui/view.tsx`: view');
+    execFileSync('git', ['add', 'README.md'], { cwd: root, timeout: 10_000 });
+    await map.index({ root, namespace });
+    await map.index({ root, namespace: 'other' });
+    write('README.md', '`a.ts`: updated\n`ui`: screens\n`ui/view.tsx`: view');
+    unlinkSync(join(root, 'ui/view.tsx'));
+    await map.index({ root, namespace, files: ['ui/view.tsx'] });
+    expect(map.descriptions(namespace)).toEqual(new Map([['a.ts', 'updated']]));
+    write('README.md', '`b.ts`: new');
+    expect(await map.index({ root, namespace })).toMatchObject({ filesParsed: 0 });
+    expect(map.descriptions(namespace)).toEqual(new Map([['b.ts', 'new']]));
+    unlinkSync(join(root, 'README.md'));
+    await map.index({ root, namespace, files: [] });
+    expect(map.descriptions(namespace).size).toBe(0);
+    expect(map.descriptions('other').get('a.ts')).toBe('original');
+  });
+
+  it('describes only files and modules across graph queries', async () => {
+    write('README.md', '`.`: root\n`pkg`: package\n`pkg/mod.py`: defines f\n`main.py`: calls f');
+    await map.index({ root, namespace });
+    expect(map.outline({ namespace }).node).not.toHaveProperty('description');
+    expect(map.outline({ namespace, path: '.' }).node?.description).toBe('root');
+    expect(map.where({ namespace, name: 'pkg', kind: 'module' }).nodes[0]?.description).toBe('package');
+    const folder = map.outline({ namespace, path: 'pkg' });
+    expect(folder.node?.description).toBe('package');
+    expect(folder.children.find((n) => n.name === 'mod.py')?.description).toBe('defines f');
+    expect(folder.children.find((n) => n.name === '__init__.py')).not.toHaveProperty('description');
+    const calls = map.whoCalls({ namespace, symbol: 'f' });
+    expect(calls.target[0]).not.toHaveProperty('description');
+    expect(calls.callers[0]?.node.description).toBe('calls f');
+    const impact = map.impact({ namespace, target: 'pkg/mod.py' });
+    expect(impact.target[0]?.description).toBe('defines f');
+    expect(impact.affected[0]?.node.description).toBe('calls f');
+  });
+
   it('indexes untracked Git sources, respects exclusions and skips unchanged files', async () => {
     execFileSync('git', ['init', '-q'], { cwd: root, timeout: 10_000 });
     write('.gitignore', 'gitOnly.ts\nnode_modules/\n');

@@ -9,6 +9,7 @@ import type { IndexReport } from './types.js';
 
 const extensions = new Map<string, Lang>(Object.entries(languages));
 const ignored = new Set(['node_modules', 'dist', 'build']);
+const docName = /(?:^|\/)(?:AGENTS|README|CLAUDE)\.md$/i;
 
 function walk(root: string, dir = ''): string[] {
   const paths: string[] = [];
@@ -16,7 +17,9 @@ function walk(root: string, dir = ''): string[] {
     if (entry.name.startsWith('.') || ignored.has(entry.name)) continue;
     const file = posix.join(dir, entry.name);
     if (entry.isDirectory()) paths.push(...walk(root, file));
-    else if (entry.isFile() && extensions.has(posix.extname(file))) paths.push(file);
+    else if (entry.isFile() && (extensions.has(posix.extname(file)) || docName.test(file))) {
+      paths.push(file);
+    }
   }
   return paths;
 }
@@ -39,12 +42,82 @@ function relative(root: string, file: string) {
   return rel.split(path.sep).join('/');
 }
 
-export function readSource(root: string, file: string) {
+function readBytes(root: string, file: string, maxSize = Infinity) {
   const full = path.join(root, file);
   const stat = lstatSync(full, { throwIfNoEntry: false });
-  if (!stat?.isFile() || stat.size > 1024 * 1024 || !relative(root, realpathSync(full))) return;
-  const bytes = readFileSync(full);
+  if (!stat?.isFile() || stat.size > maxSize || !relative(root, realpathSync(full))) return;
+  return readFileSync(full);
+}
+
+export function readSource(root: string, file: string) {
+  const bytes = readBytes(root, file, 1024 * 1024);
+  if (!bytes) return;
   return { hash: createHash('sha256').update(bytes).digest('hex'), bytes };
+}
+
+const docEntry = /^(\s*)(?:(?:[-*]|\d+\.)\s+)?(?:\*\*|__)?`([^`]+)`(?:\*\*|__)?\s*[-—–:]\s*(.*)$/;
+
+function plainDescription(text: string) {
+  const description = text
+    .replace(/\[`[^`]+\.md`\]\([^)]+\)\s*$/i, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/`/g, '')
+    .replace(/(?<!\w)(\*\*|__|\*|_|~~)(\S.*?)(?<!\s)\1(?!\w)/g, '$2')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (description.length <= 200) return description;
+  const space = description.lastIndexOf(' ', 199);
+  return description.slice(0, space > 0 ? space : 199) + '…';
+}
+
+function replaceDescriptions(db: Database, ns: string, root: string, docs: string[]) {
+  const indexed = db.prepare(
+    "SELECT 1 FROM nodes WHERE namespace = ? AND path = ? AND kind IN ('file', 'module')"
+  );
+  const best = new Map<string, { doc: string; depth: number; local: boolean; description: string }>();
+  for (const doc of docs.sort()) {
+    const source = readBytes(root, doc);
+    if (!source) continue;
+    const lines = source.toString('utf8').split(/\r?\n/);
+    const dir = posix.dirname(doc);
+    const depth = doc.split('/').length - 1;
+    for (let i = 0; i < lines.length; i++) {
+      const match = docEntry.exec(lines[i]!);
+      if (!match || posix.isAbsolute(match[2]!)) continue;
+      let text = match[3]!;
+      while (i + 1 < lines.length) {
+        const next = lines[i + 1]!;
+        if (
+          next.search(/\S/) <= match[1]!.length ||
+          /^\s*(?:[-*]|\d+\.)\s+/.test(next) ||
+          docEntry.test(next)
+        ) {
+          break;
+        }
+        text += ' ' + next;
+        i++;
+      }
+      const description = plainDescription(text);
+      if (!description) continue;
+      for (const base of [dir, '.']) {
+        const normalized = posix.join(base, match[2]!).replace(/\/$/, '');
+        const target = normalized === '.' ? '' : normalized;
+        if (!indexed.get(ns, target)) continue;
+        // At equal depth prefer a doc whose folder contains the target, then the first entry.
+        const local = target === dir || target.startsWith(dir + '/');
+        const old = best.get(target);
+        if (!old || depth > old.depth || (depth === old.depth && local && !old.local)) {
+          best.set(target, { doc, depth, local, description });
+        }
+        break;
+      }
+    }
+  }
+  db.prepare('DELETE FROM code_descriptions WHERE namespace = ?').run(ns);
+  const insert = db.prepare(
+    'INSERT INTO code_descriptions(namespace, path, description, doc) VALUES(?, ?, ?, ?)'
+  );
+  for (const [target, { description, doc }] of best) insert.run(ns, target, description, doc);
 }
 
 const remap: Record<string, string[]> = {
@@ -85,8 +158,9 @@ export async function indexFiles(db: Database, opts: Options): Promise<IndexRepo
   const { namespace: ns, files } = opts;
   const root = realpathSync(opts.root);
   const parse = await getParser();
+  const listed = listFiles(root);
   const paths = new Set(
-    (files ?? listFiles(root))
+    (files ?? listed)
       .map((file) => relative(opts.root, file))
       .filter((file) => extensions.has(posix.extname(file)))
   );
@@ -210,6 +284,7 @@ export async function indexFiles(db: Database, opts: Options): Promise<IndexRepo
         ).run({ ns });
         resolveEdges(db, ns);
       }
+      replaceDescriptions(db, ns, root, listed.filter((file) => docName.test(file)));
       const counts = db
         .prepare<[string, string], { nodes: number; edges: number }>(
           `
