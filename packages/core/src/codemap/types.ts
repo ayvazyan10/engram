@@ -1,5 +1,5 @@
 export type CodeNodeKind = 'project' | 'module' | 'file' | 'symbol';
-export type CodeEdgeKind = 'contains' | 'imports' | 'calls';
+export type CodeEdgeKind = 'contains' | 'imports' | 'calls' | 'requests';
 export type CodeMapOp = 'where' | 'who_calls' | 'impact' | 'outline';
 
 export interface CodeNodeRef {

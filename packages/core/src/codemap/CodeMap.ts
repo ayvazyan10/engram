@@ -3,7 +3,7 @@ import Database from 'better-sqlite3';
 import { schema } from './graph.js';
 import { inferRefs, lineResolver, type MemoryText } from './infer.js';
 import { indexFiles, readSource } from './indexer.js';
-import type { CodeMapOp, CodeNodeKind, CodeNodeRef, IndexReport } from './types.js';
+import type { CodeEdgeKind, CodeMapOp, CodeNodeKind, CodeNodeRef, IndexReport } from './types.js';
 
 export function defaultCodeMapPath(engramDbPath: string): string {
   return path.join(path.dirname(engramDbPath), 'codemap.db');
@@ -30,8 +30,8 @@ function nameParts(name: string): string[] {
     .filter((part) => part.length >= 3);
 }
 
-type Route = { id: number; via: 'imports' | 'calls'; confidence: number };
-type Affected = { node: CodeNodeRef; depth: number; confidence: number; via: 'imports' | 'calls' };
+type Route = { id: number; via: Exclude<CodeEdgeKind, 'contains'>; confidence: number };
+type Affected = { node: CodeNodeRef; depth: number; confidence: number; via: Route['via'] };
 
 export class CodeMap {
   // Atlas runs aggregate queries on the same connection as the graph lookups.
@@ -199,7 +199,7 @@ export class CodeMap {
 
   whoCalls(q: { namespace: string; symbol: string; path?: string; depth?: number }): {
     target: CodeNodeRef[];
-    callers: { node: CodeNodeRef; confidence: number; depth: number }[];
+    callers: Affected[];
   } {
     const rows = this.db
       .prepare<[object], Row>(
@@ -210,9 +210,7 @@ export class CodeMap {
       )
       .all({ ns: q.namespace, name: q.symbol, path: q.path ?? null });
     const format = this.formatter(q.namespace);
-    const callers = this.reverse(rows, q.depth ?? 1, false, format).map(
-      ({ node, confidence, depth }) => ({ node, confidence, depth })
-    );
+    const callers = this.reverse(rows, q.depth ?? 1, false, format);
     return { target: rows.map(format), callers };
   }
 
@@ -254,7 +252,7 @@ export class CodeMap {
       )
       SELECT n.*, e.kind AS via, max(t.score * e.confidence) AS confidence
       FROM targets t JOIN edges e ON e.dst = t.id JOIN nodes n ON n.id = e.src
-      WHERE e.kind ${impact ? "IN ('calls', 'imports')" : "= 'calls'"}
+      WHERE e.kind IN ('calls', 'requests'${impact ? ", 'imports'" : ''})
       GROUP BY n.id ORDER BY confidence DESC, n.path, n.start_line, n.id
       ${impact ? 'LIMIT 200' : ''}
     `);

@@ -59,6 +59,12 @@ export const schema = `
     PRIMARY KEY(file_id, caller, name, receiver)
   );
   CREATE INDEX IF NOT EXISTS by_caller ON calls(caller);
+  CREATE TABLE IF NOT EXISTS requests (
+    caller INTEGER NOT NULL REFERENCES nodes ON DELETE CASCADE,
+    url TEXT NOT NULL,
+    method TEXT
+  );
+  CREATE INDEX IF NOT EXISTS request_caller ON requests(caller);
 
   CREATE TABLE IF NOT EXISTS memory_code_refs (
     memory_id TEXT NOT NULL, namespace TEXT NOT NULL, path TEXT NOT NULL, symbol TEXT NOT NULL,
@@ -79,7 +85,7 @@ export const schema = `
 export function resolveEdges(db: Database, namespace: string) {
   db.prepare(
     `
-      DELETE FROM edges WHERE kind <> 'contains' AND src IN
+      DELETE FROM edges WHERE kind IN ('imports', 'calls') AND src IN
         (SELECT id FROM nodes WHERE namespace = ?)
     `
   ).run(namespace);
@@ -117,13 +123,13 @@ export function resolveEdges(db: Database, namespace: string) {
       ), candidates AS (
         SELECT c.site, c.caller, c.lang, n.id, CASE WHEN n.path = c.path THEN 0.9 ELSE 0.5 END AS score
         FROM sites c JOIN nodes n ON n.namespace = @ns AND n.kind = 'symbol' AND n.name = c.name
-          AND n.symbol_kind <> 'heading' AND (c.lang = 'bash') = (n.lang = 'bash')
+          AND n.symbol_kind NOT IN ('heading', 'route', 'page') AND (c.lang = 'bash') = (n.lang = 'bash')
         UNION ALL
         SELECT c.site, c.caller, c.lang, n.id, 0.8
         FROM sites c JOIN bindings b ON b.file_id = c.file_id
           AND b.local = CASE WHEN c.receiver = '' THEN c.name ELSE c.receiver END
         JOIN nodes n ON n.namespace = @ns AND n.path = b.path AND n.kind = 'symbol'
-          AND n.symbol_kind <> 'heading'
+          AND n.symbol_kind NOT IN ('heading', 'route', 'page')
           AND CASE WHEN c.receiver <> '' OR b.imported = '*' THEN n.name = c.name
                    WHEN b.imported = 'default' THEN n.is_default
                    ELSE n.name = b.imported END
@@ -138,4 +144,64 @@ export function resolveEdges(db: Database, namespace: string) {
       GROUP BY caller, id
     `
   ).run({ ns: namespace });
+}
+
+// Compare matches left to right, lowest first. An exact path sorts before
+// the same path with an empty optional catch-all.
+function matchRank(pattern: string[], path: string[]) {
+  let rank = '';
+  for (const [i, part] of pattern.entries()) {
+    if (part.startsWith('[[...')) return rank + '3';
+    if (!path[i]) return;
+    if (part.startsWith('[...')) return rank + '2';
+    if (part.startsWith('[')) rank += '1';
+    else if (part === path[i]) rank += '0';
+    else return;
+  }
+  return path.length === pattern.length ? rank : undefined;
+}
+
+export function resolveRequests(db: Database, namespace: string) {
+  db.prepare(`DELETE FROM edges WHERE kind = 'requests' AND src IN
+    (SELECT id FROM nodes WHERE namespace = ?)`).run(namespace);
+
+  type Handler = { id: number; method: string };
+  const routes = new Map<string, Handler[]>();
+  const symbols = db.prepare<[string], { id: number; name: string }>(
+    "SELECT id, name FROM nodes WHERE namespace = ? AND kind = 'symbol' AND symbol_kind = 'route'"
+  );
+  for (const { id, name } of symbols.iterate(namespace)) {
+    const space = name.indexOf(' ');
+    const url = name.slice(space + 1);
+    const handlers = routes.get(url) ?? [];
+    handlers.push({ id, method: name.slice(0, space) });
+    routes.set(url, handlers);
+  }
+  const patterns = Array.from(routes, ([url, handlers]) => ({ parts: url.slice(1).split('/'), handlers }));
+  const requests = db.prepare<[string], { caller: number; url: string; method: string | null }>(`
+    SELECT r.* FROM requests r JOIN nodes n ON n.id = r.caller WHERE n.namespace = ?
+  `);
+  const link = db.prepare(`
+    INSERT INTO edges(src, dst, kind, confidence) VALUES (?, ?, 'requests', ?)
+    ON CONFLICT DO UPDATE SET confidence = max(confidence, excluded.confidence)
+  `);
+  for (const { caller, url, method } of requests.all(namespace)) {
+    const path = url.slice(1).replace(/\/$/, '').split('/');
+    let best: string | undefined;
+    let matched: Handler[] = [];
+    // Pick the path before checking the verb. A missing verb cannot fall
+    // through to a less specific route.
+    for (const { parts, handlers } of patterns) {
+      const rank = matchRank(parts, path);
+      if (rank !== undefined && (best === undefined || rank < best)) {
+        best = rank;
+        matched = handlers;
+      }
+    }
+    for (const handler of matched) {
+      if (method === null || handler.method === 'ANY' || handler.method === method) {
+        link.run(caller, handler.id, method === null ? 0.6 : 0.9);
+      }
+    }
+  }
 }

@@ -32,13 +32,13 @@ async function loadParser() {
     grammars.set(lang, grammar);
   }
 
-  return (lang: Lang, source: string) => {
+  return (lang: Lang, source: string, file: string) => {
     if (lang === 'markdown') return parseMarkdown(source);
     parser.setLanguage(grammars.get(lang)!);
     const tree = parser.parse(source);
     if (!tree) throw new Error(`Unable to parse ${lang} source`);
     try {
-      return extract(tree.rootNode, lang);
+      return extract(tree.rootNode, lang, file, source);
     } finally {
       tree.delete();
     }
@@ -54,6 +54,7 @@ export function getParser() {
 type Binding = { local: string; imported: string };
 type Import = { specifier: string; bindings: Binding[] };
 type Call = { caller?: number; name: string; receiver: string };
+type Request = { caller?: number; url: string; method?: string };
 type Definition = {
   name: string;
   kind: string;
@@ -110,7 +111,7 @@ function parseMarkdown(source: string) {
       }
     }
   }
-  return { symbols, calls: [], sources };
+  return { symbols, calls: [], sources, requests: [] };
 }
 
 function bashSource(arg: string | undefined) {
@@ -227,15 +228,105 @@ function collectCall(node: Node, caller: number | undefined, calls: Call[], sour
   }
 }
 
-function extract(root: Node, lang: Lang) {
+const httpMethods = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);
+
+function nextSymbols(root: Node, file: string, source: string, symbols: Definition[]) {
+  const [router, ...parts] = file.replace(/^src\//, '').split('/');
+  const leaf = parts.pop()!;
+  const api = router === 'pages' && parts[0] === 'api';
+  const route = /^route\.(?:[jt]sx?|mts)$/.test(leaf);
+  if (router === 'app') {
+    if (!route && !/^page\.[jt]sx?$/.test(leaf)) return;
+  } else if (router === 'pages') {
+    const name = leaf.slice(0, leaf.lastIndexOf('.'));
+    if (!parts.length && (name === '_app' || name === '_document')) return;
+    if (name !== 'index') parts.push(name);
+  } else return;
+
+  const url = '/' + parts.filter((p) => !p.startsWith('@') && !/^\(.*\)$/.test(p)).join('/');
+  if (router === 'pages' || !route) {
+    symbols.push({
+      name: api ? 'ANY ' + url : url, kind: api ? 'route' : 'page', isDefault: false,
+      startLine: 1, endLine: source.split('\n').length - Number(source.endsWith('\n')),
+    });
+    return;
+  }
+
+  for (const node of root.namedChildren) {
+    if (node.type !== 'export_statement') continue;
+    if (node.children.some((n) => n.type === 'default' || n.type === 'type')) continue;
+    const declaration = node.childForFieldName('declaration');
+    let items: Node[];
+    if (declaration?.type === 'function_declaration') items = [declaration];
+    else if (declaration?.type === 'lexical_declaration' || declaration?.type === 'variable_declaration') {
+      items = declaration.namedChildren;
+    } else {
+      // For "export { forward as GET, forward as POST }" use the public names.
+      items = node.namedChildren.find((n) => n.type === 'export_clause')?.namedChildren ?? [];
+    }
+    for (const item of items) {
+      if (item.children.some((n) => n.type === 'type')) continue;
+      const method = (item.childForFieldName('alias') ?? item.childForFieldName('name'))?.text;
+      if (!method || !httpMethods.has(method)) continue;
+      symbols.push({
+        name: method + ' ' + url, kind: 'route', isDefault: false,
+        startLine: node.startPosition.row + 1, endLine: node.endPosition.row + 1,
+      });
+    }
+  }
+}
+
+function requestMethod(fn: Node, options?: Node) {
+  const property = fn.childForFieldName('property');
+  if (!property && fn.type !== 'identifier') return;
+  const name = (property ?? fn).text;
+  if (property && httpMethods.has(name.toUpperCase())) return name.toUpperCase();
+  if (name !== 'fetch') return /^(get|post|put|patch|delete)/i.exec(name)?.[0].toUpperCase();
+  if (!options) return 'GET';
+  if (options.type !== 'object') return;
+  for (const field of options.namedChildren.reverse()) {
+    if (field.type === 'spread_element' || field.text === 'method') return;
+    if (field.childForFieldName('key')?.text.replace(/['"]/g, '') !== 'method') continue;
+    const value = field.childForFieldName('value');
+    if (value?.type === 'string' || (value?.type === 'template_string' &&
+      !value.namedChildren.some((n) => n.type === 'template_substitution'))) {
+      return value.text.slice(1, -1).toUpperCase();
+    }
+    return;
+  }
+  return 'GET';
+}
+
+// String checks such as url.startsWith('/api/tasks') name a URL without requesting it.
+const stringMethods = new Set(['startsWith', 'endsWith', 'includes', 'indexOf', 'match', 'replace', 'test']);
+
+function collectRequest(node: Node, caller: number | undefined, requests: Request[]) {
+  const property = node.childForFieldName('function')?.childForFieldName('property')?.text;
+  if (property && stringMethods.has(property)) return;
+  const args = node.childForFieldName('arguments');
+  if (args?.type !== 'arguments') return;
+  const [arg, options] = args.namedChildren.filter((n) => n.type !== 'comment');
+  if (!arg || (arg.type !== 'string' && arg.type !== 'template_string')) return;
+  if (!arg.text.startsWith('/api/', 1)) return;
+  // Replace entire expressions before stripping query/hash (which may occur inside them).
+  const literal = arg.type === 'string' ? arg.text.slice(1, -1)
+    : arg.namedChildren.map(n => n.type === 'template_substitution' ? '${…}' : n.text).join('');
+  const url = literal.split(/[?#]/, 1)[0]!;
+  requests.push({ caller, url, method: requestMethod(node.childForFieldName('function')!, options) });
+}
+
+function extract(root: Node, lang: Lang, file: string, source: string) {
   const symbols: Definition[] = [];
   const calls: Call[] = [];
+  const requests: Request[] = [];
   const sources: Import[] = [];
   const stack: { index: number; end: number; caller?: number }[] = [];
 
   // Captures are in source order. Spans give us both the containing symbol and
   // the nearest named callable without walking every ancestor for every call.
   const nodes = lang === 'bash' ? bashNodes : lang === 'python' ? pythonNodes : jsNodes;
+  if (nodes === jsNodes) nextSymbols(root, file, source, symbols);
+  const hasRequests = nodes === jsNodes && source.includes('/api/');
   for (const node of root.descendantsOfType(nodes)) {
     while (stack.length && stack.at(-1)!.end <= node.startIndex) stack.pop();
     const outer = stack.at(-1);
@@ -255,6 +346,7 @@ function extract(root: Node, lang: Lang) {
     }
     let kind = declarations[node.type];
     if (!kind) {
+      if (hasRequests && node.type === 'call_expression') collectRequest(node, outer?.caller, requests);
       collectCall(node, outer?.caller, calls, sources);
       continue;
     }
@@ -295,5 +387,5 @@ function extract(root: Node, lang: Lang) {
     const caller = kind === 'function' || kind === 'method' ? index : outer?.caller;
     stack.push({ index, end: node.endIndex, caller });
   }
-  return { symbols, calls, sources };
+  return { symbols, calls, sources, requests };
 }

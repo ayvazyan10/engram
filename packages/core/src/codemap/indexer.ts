@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import path, { posix } from 'node:path';
 import type { Database } from 'better-sqlite3';
-import { resolveEdges } from './graph.js';
+import { resolveEdges, resolveRequests } from './graph.js';
 import { getParser, languages, type Lang } from './parser.js';
 import type { IndexReport } from './types.js';
 
@@ -53,7 +53,10 @@ function readBytes(root: string, file: string, maxSize = Infinity) {
 export function readSource(root: string, file: string) {
   const bytes = readBytes(root, file, 1024 * 1024);
   if (!bytes) return;
-  return { hash: createHash('sha256').update(bytes).digest('hex'), bytes };
+  // Invalidate pre-request JS/TS entries once, including unchanged callers.
+  const hash = createHash('sha256');
+  if (jsExtensions.includes(posix.extname(file))) hash.update('next-routes-v1\0');
+  return { hash: hash.update(bytes).digest('hex'), bytes };
 }
 
 const docEntry = /^(\s*)(?:(?:[-*]|\d+\.)\s+)?(?:\*\*|__)?`([^`]+)`(?:\*\*|__)?\s*[-—–:]\s*(.*)$/;
@@ -181,6 +184,7 @@ export async function indexFiles(db: Database, opts: Options): Promise<IndexRepo
     'INSERT INTO sources(file_id, candidates, bindings) VALUES(?, ?, ?)'
   );
   const addCall = db.prepare('INSERT OR IGNORE INTO calls VALUES(?, ?, ?, ?)');
+  const addRequest = db.prepare('INSERT INTO requests(caller, url, method) VALUES(?, ?, ?)');
   const remove = db.prepare('DELETE FROM nodes WHERE id = ?');
 
   function moduleId(file: string, project: number) {
@@ -196,7 +200,7 @@ export async function indexFiles(db: Database, opts: Options): Promise<IndexRepo
   }
 
   function insertFile(file: string, lang: Lang, hash: string, bytes: Buffer, project: number) {
-    const { symbols, calls, sources } = parse(lang, bytes.toString('utf8'));
+    const { symbols, calls, sources, requests } = parse(lang, bytes.toString('utf8'), file);
     const parent = moduleId(file, project);
     const id = addNode.run(
       ns,
@@ -226,6 +230,9 @@ export async function indexFiles(db: Database, opts: Options): Promise<IndexRepo
     }
     for (const { caller, name, receiver } of calls) {
       addCall.run(id, caller === undefined ? id : ids[caller], name, receiver);
+    }
+    for (const { caller, url, method } of requests) {
+      addRequest.run(caller === undefined ? id : ids[caller], url, method ?? null);
     }
     for (const { specifier, bindings } of sources) {
       const candidates = importPaths(file, specifier, lang);
@@ -285,6 +292,7 @@ export async function indexFiles(db: Database, opts: Options): Promise<IndexRepo
         ).run({ ns });
         resolveEdges(db, ns);
       }
+      resolveRequests(db, ns);
       replaceDescriptions(db, ns, root, listed.filter((file) => docName.test(file)));
       const counts = db
         .prepare<[string, string], { nodes: number; edges: number }>(

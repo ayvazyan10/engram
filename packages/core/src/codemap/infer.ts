@@ -101,7 +101,7 @@ function loadIndex(db: Database, namespace: string, root: string) {
     const ranges = symbolsByFile.get(file) ?? [];
     ranges.push(symbol);
     symbolsByFile.set(file, ranges);
-    if (symbol.symbol_kind === 'heading') continue;
+    if (['heading', 'route', 'page'].includes(symbol.symbol_kind)) continue;
     // Tests define mocks named after real APIs: a name defined there is never unique.
     unique.set(name, unique.has(name) || testFile.test(file) ? null : file);
   }
