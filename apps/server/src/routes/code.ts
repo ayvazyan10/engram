@@ -25,7 +25,15 @@ async function memoriesFor(map: CodeMap, ns: string, nodes: CodeNodeRef[]) {
   // Filter after ranking without truncating away lower-ranked visible rows.
   const { memories } = await linkedMemories(map, ns, nodes, Infinity, false);
   const live = visibleIds(memories.map((m) => m.id));
-  return memories.filter((m) => live.has(m.id));
+  // The symbols of these files each memory is linked to, so a file screen can group them.
+  const symbols = new Map<string, Set<string>>();
+  for (const ref of map.memoryRefsFor(ns, [...new Set(nodes.map((n) => n.path))])) {
+    if (ref.symbol) symbols.set(ref.memoryId, (symbols.get(ref.memoryId) ?? new Set()).add(ref.symbol));
+  }
+  return memories.filter((m) => live.has(m.id)).map((m) => {
+    const names = symbols.get(m.id);
+    return names ? { ...m, symbols: [...names] } : m;
+  });
 }
 
 type Outline = Pick<CodeNodeRef, 'name' | 'symbolKind' | 'startLine' | 'endLine'> & { children?: Outline[] };

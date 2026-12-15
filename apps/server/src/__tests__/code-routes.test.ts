@@ -250,9 +250,10 @@ describe('Atlas Code routes', () => {
         children: [{ name: 'submit', symbolKind: 'method', startLine: 3, endLine: 3 }] },
     ]);
     expect(result.memories).toMatchObject([
-      { id: 'line', inferred: true, lines: [{ path: engine, line: 3 }] },
+      { id: 'line', inferred: true, lines: [{ path: engine, line: 3 }], symbols: ['submit'] },
       { id: 'whole', inferred: false, file: true },
     ]);
+    expect(result.memories[1]).not.toHaveProperty('symbols');
     expect(result.memories[0].lines[0]).not.toHaveProperty('now');
     expect(result.memories[1].content.length).toBeLessThanOrEqual(160);
     expect(result.memories[1].content.endsWith('…')).toBe(true);
