@@ -39,6 +39,13 @@ describe('useCodeStore', () => {
     expect(api.codeProjects).toHaveBeenCalledTimes(2);
   });
 
+  it('asks again while no project has a code map', async () => {
+    vi.mocked(api.codeProjects).mockResolvedValueOnce({ projects: [] }).mockResolvedValue({ projects: [PROJECT] });
+    await useCodeStore.getState().loadProjects();
+    await useCodeStore.getState().loadProjects();
+    expect(useCodeStore.getState().projects).toEqual([PROJECT]);
+  });
+
   it('keeps the reason a project list failed', async () => {
     vi.mocked(api.codeProjects).mockRejectedValue(new Error('down'));
     await useCodeStore.getState().loadProjects();

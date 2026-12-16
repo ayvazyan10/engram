@@ -12,15 +12,20 @@
  * is imported and the database lives in its own temp directory.
  */
 
-import { execFileSync } from 'node:child_process';
+import { ChildProcess, execFileSync, spawn } from 'node:child_process';
+import { CodeMap, getDb, schema } from '@engram-ai-memory/core';
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { CODE_MAP_OFFER, codeMapInstruction, getCodeMap } from '../codemap-tool.js';
+import { codeMapOffer, codeMapInstruction, getCodeMap, refreshCodeMap } from '../codemap-tool.js';
 import { cleanupTestDb } from '../test-helpers/cleanupTestDb.js';
+
+vi.mock('node:child_process', async (original) => ({
+  ...await original<typeof import('node:child_process')>(), spawn: vi.fn(),
+}));
 
 const NAMESPACE = 'codemap-tool-project';
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'engram-mcp-codemap-'));
@@ -135,7 +140,7 @@ describe('indexed repository', () => {
       await server.connect(b);
       await other.connect(a);
       const instructions = other.getInstructions()!;
-      expect(instructions.split('\n')[1]).toBe('- This repository has a code map (2 files, 2 symbols). For where a name is defined, who calls it, what a change affects, or what a file or folder holds, use the code_map tool before grep; answers carry the linked memories. Grep stays right for plain text. If code_map is not in your tool list, load it with tool search.');
+      expect(instructions.split('\n')[1]).toBe('- This repository has a code map (2 files, 2 symbols). For where a name is defined, who calls it, what a change may affect, or what a file or folder holds, use the code_map tool before grep; answers carry the linked memories. Grep stays right for plain text. If code_map is not in your tool list, load it with tool search.');
       expect((await other.listTools()).tools.map((t) => t.name)).not.toContain('code_map_setup');
       expect(instructions).toContain(notice);
       expect(instructions.length).toBeLessThan(2048);
@@ -272,6 +277,85 @@ describe('indexed repository', () => {
     } finally {
       spy.mockRestore();
       quiet.mockRestore();
+    }
+  });
+
+  it('refreshes an active map by stored root without waiting for the CLI', async () => {
+    const child = new ChildProcess();
+    const unref = vi.spyOn(child, 'unref').mockImplementation(() => {});
+    const launch = vi.mocked(spawn).mockReturnValue(child);
+    try {
+      const { createServer } = await import('../server.js');
+      const server = createServer('');
+      await server.close();
+      refreshCodeMap(undefined);
+      refreshCodeMap('not indexed');
+      getCodeMap().setDeclined(NAMESPACE, true);
+      refreshCodeMap(NAMESPACE);
+      getCodeMap().setDeclined(NAMESPACE, false);
+      vi.stubEnv('ENGRAM_CODEMAP', '0');
+      refreshCodeMap(NAMESPACE);
+      expect(launch).not.toHaveBeenCalled();
+      vi.stubEnv('ENGRAM_CODEMAP', '1');
+      refreshCodeMap(NAMESPACE);
+      expect(launch).toHaveBeenCalledWith(process.execPath,
+        [path.resolve(__dirname, '../../../cli/dist/cli.js'), 'map', 'index', fs.realpathSync(repo)],
+        { detached: true, stdio: 'ignore' });
+      expect(unref).toHaveBeenCalledOnce();
+      child.emit('error', new Error('launch failed'));
+      launch.mockImplementationOnce(() => { throw new Error('spawn failed'); });
+      expect(() => refreshCodeMap(NAMESPACE)).not.toThrow();
+    } finally {
+      vi.stubEnv('ENGRAM_CODEMAP', '1');
+      getCodeMap().setDeclined(NAMESPACE, false);
+      launch.mockReset();
+      unref.mockRestore();
+    }
+  });
+
+  it('keeps the stored memory and answers during a write lock on the map', async () => {
+    const writer = CodeMap.open(path.join(tmpDir, 'codemap.db'));
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    writer.db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = await call('store_memory', {
+        content: 'The recovery procedure uses a dedicated transaction for each account.',
+        code_refs: [{ path: 'src/main.ts' }],
+      });
+      expect(result.isError).toBeFalsy();
+      const { id, codeRefsError } = JSON.parse(result.text);
+      expect(codeRefsError).toMatch(/locked/);
+      expect(await getDb().select({ id: schema.memories.id }).from(schema.memories)).toContainEqual({ id });
+      expect((await codeMap({ op: 'where', query: 'helper' })).nodes).toHaveLength(1);
+      expect(quiet).toHaveBeenCalledWith('[engram-mcp] code_map usage log failed:', expect.any(Error));
+    } finally {
+      writer.db.exec('ROLLBACK');
+      writer.close();
+      quiet.mockRestore();
+    }
+  });
+
+  it('filters forbidden global and basename refs before ranking, truncation and moreMemories', async () => {
+    const map = getCodeMap();
+    const now = new Date().toISOString();
+    const ids = ['global-restricted', 'basename-restricted', 'visible-project'];
+    const visibility = vi.spyOn(brain, 'canAccessNamespace').mockImplementation((ns) => ns === NAMESPACE);
+    try {
+      for (const [i, id] of ids.entries()) {
+        getDb().insert(schema.memories).values({
+          id, content: id, namespace: [null, path.basename(repo), NAMESPACE][i],
+          type: 'semantic', importance: 0.7, createdAt: now, updatedAt: now,
+        }).run();
+        map.addMemoryRefs(id, NAMESPACE, [{ path: 'src/util.ts', symbol: i === 2 ? undefined : 'helper' }]);
+      }
+      const result = await codeMap({ op: 'where', query: 'helper', memory_limit: 1 });
+      expect(result.memories).toMatchObject([{ id: 'visible-project' }]);
+      expect(result.memories![0]).not.toHaveProperty('namespace');
+      expect(result.moreMemories).toBeUndefined();
+      expect(JSON.stringify(result)).not.toContain('restricted');
+    } finally {
+      visibility.mockRestore();
+      for (const id of ids) map.removeMemoryRefs(id);
     }
   });
 
@@ -526,7 +610,7 @@ describe('code map offer', () => {
     hook = path.join(project, '.git', 'hooks', 'post-commit');
     vi.stubEnv('GIT_CONFIG_GLOBAL', path.join(tmpDir, 'gitconfig'));
     vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
-    vi.stubEnv('ENGRAM_NAMESPACE', project);
+    vi.stubEnv('ENGRAM_NAMESPACE', undefined);
     vi.spyOn(brain, 'getNamespace').mockReturnValue(project);
     execFileSync('git', ['init', '-q', project], { timeout: 5000 });
     for (let i = 0; i < 20; i++) {
@@ -557,7 +641,7 @@ describe('code map offer', () => {
 
   it('requires 20 tracked supported files and never indexes while offering', async () => {
     vi.stubEnv('ENGRAM_DB_PATH', path.join(project, 'engram.db'));
-    expect(codeMapInstruction(project)).toBe(CODE_MAP_OFFER);
+    expect(codeMapInstruction(project)).toContain(`Build a code map of ${project}?`);
     expect(fs.existsSync(path.join(project, 'codemap.db'))).toBe(false);
     expect(fs.existsSync(hook)).toBe(false);
     execFileSync('git', ['-C', project, 'rm', '--cached', '-q', 'file 0.ts'], { timeout: 5000 });
@@ -596,20 +680,36 @@ describe('code map offer', () => {
     expect(tool?.annotations?.readOnlyHint).toBe(false);
     expect(tool?.inputSchema.required).toEqual(['answer']);
     const instructions = session.getInstructions()!;
-    expect(instructions.split('\n')[1]).toBe(CODE_MAP_OFFER);
+    expect(instructions.split('\n')[1]).toBe(codeMapOffer(project));
     expect(instructions).toContain(notice);
     expect(instructions.length).toBeLessThan(2048);
     expect((await session.callTool({ name: 'code_map_setup', arguments: { answer: 'maybe' } })).isError).toBe(true);
     expect(fs.existsSync(hook)).toBe(false);
     const result = await session.callTool({ name: 'code_map_setup', arguments: { answer: 'yes' } });
     expect(result.content).toEqual([{ type: 'text', text: 'Indexed 20 files and 20 symbols. Git post-commit hook installed. code_map is ready now.' }]);
-    expect(fs.readFileSync(hook, 'utf8')).toContain(' map index --files ');
+    expect(fs.readFileSync(hook, 'utf8')).toContain(` map index '${project}'`);
     const where = await session.callTool({ name: 'code_map', arguments: { op: 'where', query: 'item3' } });
     expect(JSON.stringify(where.content)).toContain('file 3.ts');
     expect((await session.listTools()).tools.map((t) => t.name)).not.toContain('code_map_setup');
     expect(codeMapInstruction(project)).toContain('has a code map (20 files, 20 symbols)');
     getCodeMap().setDeclined(project, true);
     expect(codeMapInstruction(project)).toBe('');
+  });
+
+  it('does not offer setup when an explicit namespace names an eligible checkout', async () => {
+    vi.stubEnv('ENGRAM_NAMESPACE', project);
+    expect(await connect()).toBeUndefined();
+    expect(session.getInstructions()).not.toContain('Build a code map');
+  });
+
+  it('relays a skipped hook without claiming installation', async () => {
+    fs.writeFileSync(hook, '#!/usr/bin/python3\n');
+    await connect();
+    const result = await session.callTool({ name: 'code_map_setup', arguments: { answer: 'yes' } });
+    expect(result.isError).toBeFalsy();
+    expect(JSON.stringify(result.content)).toMatch(/Indexed 20 files.*shebang.*the map refreshes when a session starts/);
+    expect(JSON.stringify(result.content)).not.toContain('hook installed');
+    expect(fs.readFileSync(hook, 'utf8')).toBe('#!/usr/bin/python3\n');
   });
 
   it('records no without installing a hook or creating an index and suppresses the next offer', async () => {

@@ -89,7 +89,7 @@ function parseMarkdown(source: string) {
       while (stack.length && stack.at(-1)!.level >= level) {
         symbols[stack.pop()!.index]!.endLine = i;
       }
-      const name = heading[2]!
+      const name = line.length > 2000 ? heading[2]!.trim() : heading[2]!
         .replace(/\s+#+\s*$/, '')
         .replace(/!?\[([^\]]*)\](?:\([^)]*\)|\[[^\]]*\])/g, '$1')
         .replace(/`/g, '')
@@ -102,6 +102,7 @@ function parseMarkdown(source: string) {
       });
     }
 
+    if (line.length > 2000) continue;
     const reference = /^ {0,3}\[[^\]]+\]:\s*(?:<([^>]+)>|(\S+))/.exec(line);
     const links = line.matchAll(/(?<!!)\[[^\]]*\]\(\s*(?:<([^>]+)>|([^\s)]+))(?:\s+"[^"]*")?\s*\)/g);
     for (const match of reference ? [reference] : links) {
@@ -306,18 +307,29 @@ function requestMethod(fn: Node, options?: Node) {
 const stringMethods = new Set(['startsWith', 'endsWith', 'includes', 'indexOf', 'match', 'replace', 'test']);
 
 function collectRequest(node: Node, caller: number | undefined, requests: Request[]) {
-  const property = node.childForFieldName('function')?.childForFieldName('property')?.text;
-  if (property && stringMethods.has(property)) return;
+  const fn = node.childForFieldName('function') ?? node.childForFieldName('constructor');
+  if (!fn) return;
+  const property = fn.childForFieldName('property');
+  if (property && stringMethods.has(property.text)) return;
   const args = node.childForFieldName('arguments');
   if (args?.type !== 'arguments') return;
   const [arg, options] = args.namedChildren.filter((n) => n.type !== 'comment');
   if (!arg || (arg.type !== 'string' && arg.type !== 'template_string')) return;
   if (!arg.text.startsWith('/api/', 1)) return;
+  const method = requestMethod(fn, options);
+  if (!method) {
+    const receiver = fn.childForFieldName('object');
+    const owner = receiver?.childForFieldName('property') ?? receiver;
+    const name = [owner, property ?? fn]
+      .filter((part) => part?.type === 'identifier' || part?.type === 'property_identifier')
+      .map((part) => part!.text).join('.');
+    if (!/fetch|json|api|request|send|get|post|put|patch|delete|upload|mutat|swr|query|poll|load|call|submit|EventSource/i.test(name)) return;
+  }
   // Replace entire expressions before stripping query/hash (which may occur inside them).
   const literal = arg.type === 'string' ? arg.text.slice(1, -1)
     : arg.namedChildren.map(n => n.type === 'template_substitution' ? '${…}' : n.text).join('');
   const url = literal.split(/[?#]/, 1)[0]!;
-  requests.push({ caller, url, method: requestMethod(node.childForFieldName('function')!, options) });
+  requests.push({ caller, url, method });
 }
 
 function extract(root: Node, lang: Lang, file: string, source: string) {
@@ -351,7 +363,7 @@ function extract(root: Node, lang: Lang, file: string, source: string) {
     }
     let kind = declarations[node.type];
     if (!kind) {
-      if (hasRequests && node.type === 'call_expression') collectRequest(node, outer?.caller, requests);
+      if (hasRequests) collectRequest(node, outer?.caller, requests);
       collectCall(node, outer?.caller, calls, sources);
       continue;
     }

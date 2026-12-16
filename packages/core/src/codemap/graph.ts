@@ -1,8 +1,6 @@
 import type { Database } from 'better-sqlite3';
 
 export const schema = `
-  PRAGMA journal_mode = WAL;
-  PRAGMA foreign_keys = ON;
   CREATE TABLE IF NOT EXISTS code_map_declined (namespace TEXT PRIMARY KEY NOT NULL);
   CREATE TABLE IF NOT EXISTS nodes (
     id INTEGER PRIMARY KEY,
@@ -83,7 +81,7 @@ export const schema = `
 
 // Re-link the namespace in SQL. Even files with no direct import can gain or
 // lose a candidate when the number of definitions of a name changes.
-export function resolveEdges(db: Database, namespace: string) {
+export function resolveEdges(db: Database, namespace: string, listed: string[]) {
   db.prepare(
     `
       DELETE FROM edges WHERE kind IN ('imports', 'calls') AND src IN
@@ -114,9 +112,18 @@ export function resolveEdges(db: Database, namespace: string) {
   // Shell commands only match local or uniquely named Bash functions.
   db.prepare(
     `
-      WITH sites AS MATERIALIZED (
+      WITH external AS MATERIALIZED (
+        SELECT s.file_id, b.value ->> 'local' AS local
+        FROM sources s JOIN nodes f ON f.id = s.file_id, json_each(s.bindings) b
+        WHERE f.namespace = @ns AND s.target IS NULL AND b.value ->> 'aliasOnly'
+          AND NOT EXISTS (
+            SELECT 1 FROM json_each(s.candidates) WHERE value IN (SELECT value FROM json_each(@listed))
+          )
+      ), sites AS MATERIALIZED (
         SELECT c.rowid AS site, c.*, f.path, f.lang FROM calls c JOIN nodes f ON f.id = c.file_id
-        WHERE f.namespace = @ns
+        LEFT JOIN external x ON x.file_id = c.file_id
+          AND x.local = CASE WHEN c.receiver = '' THEN c.name ELSE c.receiver END
+        WHERE f.namespace = @ns AND x.file_id IS NULL
       ), bindings AS MATERIALIZED (
         SELECT s.file_id, f.path, b.value ->> 'local' AS local, b.value ->> 'imported' AS imported
         FROM sources s JOIN nodes f ON s.target = f.id, json_each(s.bindings) b
@@ -144,7 +151,7 @@ export function resolveEdges(db: Database, namespace: string) {
         AND (best > 0.5 OR total = 1 OR (lang <> 'bash' AND total <= 3))
       GROUP BY caller, id
     `
-  ).run({ ns: namespace });
+  ).run({ ns: namespace, listed: JSON.stringify(listed) });
 }
 
 // Compare matches left to right, lowest first. An exact path sorts before

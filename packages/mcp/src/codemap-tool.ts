@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -13,7 +13,7 @@ export function codeMapEnabled(): boolean {
 }
 
 const cli = path.resolve(__dirname, '../../cli/dist/cli.js');
-export const CODE_MAP_OFFER = `- This repository has no code map yet. If you are talking to the user directly (not a subagent, not a headless run), ask once, before your first code search: "Build a code map of this project? Engram will index it and keep it fresh with a git post-commit hook." Ask in the user's language. Pass the answer to the code_map_setup tool (load it with tool search); never enable it without a yes.`;
+export const codeMapOffer = (root: string) => `- This repository has no code map yet. If you are talking to the user directly (not a subagent, not a headless run), ask once, before your first code search: "Build a code map of ${root}? Engram will index it and try to install a git post-commit hook." Ask in the user's language. Pass the answer to the code_map_setup tool (load it with tool search); never enable it without a yes.`;
 
 function mapPath(): string {
   return defaultCodeMapPath(resolveDbPath(process.env['ENGRAM_DB_PATH']));
@@ -26,19 +26,34 @@ export function codeMapInstruction(namespace: string | undefined): string {
     if (fs.statSync(file, { throwIfNoEntry: false })) {
       const counts = CodeMap.projectCounts(file, namespace);
       if (counts === null) return '';
-      if (counts) return `- This repository has a code map (${counts.files} files, ${counts.symbols} symbols). For where a name is defined, who calls it, what a change affects, or what a file or folder holds, use the code_map tool before grep; answers carry the linked memories. Grep stays right for plain text. If code_map is not in your tool list, load it with tool search.`;
+      if (counts) return `- This repository has a code map (${counts.files} files, ${counts.symbols} symbols). For where a name is defined, who calls it, what a change may affect, or what a file or folder holds, use the code_map tool before grep; answers carry the linked memories. Grep stays right for plain text. If code_map is not in your tool list, load it with tool search.`;
     }
-    if (!path.isAbsolute(namespace) || !fs.existsSync(path.join(namespace, '.git')) || !fs.statSync(cli).isFile()) return '';
+    if (process.env['ENGRAM_NAMESPACE'] || !path.isAbsolute(namespace) || !fs.existsSync(path.join(namespace, '.git')) || !fs.statSync(cli).isFile()) return '';
     const tracked = execFileSync('git', ['ls-files', '-z', '--deduplicate'], {
       cwd: namespace, encoding: 'utf8', timeout: 1000, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
     });
     let count = 0;
     for (const name of tracked.split('\0')) {
-      if (Object.hasOwn(codeMapLanguages, path.posix.extname(name)) && ++count === 20) return CODE_MAP_OFFER;
+      if (Object.hasOwn(codeMapLanguages, path.posix.extname(name)) && ++count === 20) return codeMapOffer(namespace);
     }
     return '';
   } catch {
     return '';
+  }
+}
+
+export function refreshCodeMap(namespace: string | undefined): void {
+  if (!codeMapEnabled() || !namespace) return;
+  try {
+    if (!fs.statSync(cli).isFile()) return;
+    const project = CodeMap.projectCounts(mapPath(), namespace);
+    if (!project?.root) return;
+    const child = spawn(process.execPath, [cli, 'map', 'index', project.root], {
+      detached: true, stdio: 'ignore',
+    });
+    child.on('error', () => {}).unref();
+  } catch {
+    // Missing map or CLI, or a failed spawn. Startup never depends on refresh.
   }
 }
 
@@ -49,14 +64,15 @@ export function registerCodeMapSetup(server: ToolContext['server'], namespace: s
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   }, async ({ answer }) => {
     try {
-      await promisify(execFile)(process.execPath, [cli, 'map', answer === 'yes' ? 'on' : 'off', namespace], {
+      const { stdout } = await promisify(execFile)(process.execPath, [cli, 'map', answer === 'yes' ? 'on' : 'off', namespace], {
         env: process.env, timeout: 300_000,
       });
       let text = 'Engram will not ask again for this project. Run `engram map on` to enable it later.';
       if (answer === 'yes') {
         const counts = CodeMap.projectCounts(mapPath(), namespace);
         if (!counts) throw new Error('The CLI did not create a code map for this project.');
-        text = `Indexed ${counts.files} files and ${counts.symbols} symbols. Git post-commit hook installed. code_map is ready now.`;
+        const hook = stdout.split('\n').find((line) => line.startsWith('Hook skipped:')) ?? 'Git post-commit hook installed.';
+        text = `Indexed ${counts.files} files and ${counts.symbols} symbols. ${hook} code_map is ready now.`;
       }
       setup.remove();
       return { content: [{ type: 'text', text }] };
@@ -70,7 +86,9 @@ let codeMap: CodeMap | undefined;
 
 /** The one codemap.db handle, opened next to the memory database on first use. */
 export function getCodeMap(): CodeMap {
-  codeMap ??= CodeMap.open(mapPath());
+  // Long enough to outlast a routine refresh, so explicit code_refs are kept; a first
+  // index holds the lock for longer, and then the optional ref or usage write is dropped.
+  codeMap ??= CodeMap.open(mapPath(), 1500);
   return codeMap;
 }
 
@@ -177,7 +195,8 @@ export function preview(content: string): string {
 
 /** Prefer an exact symbol match unless the caller asked for a whole outline. */
 export async function linkedMemories(
-  map: CodeMap, namespace: string, nodes: Pick<CodeNodeRef, 'kind' | 'path' | 'name'>[], limit: number, outline: boolean
+  map: CodeMap, brain: Pick<ToolContext['brain'], 'canAccessNamespace'>, namespace: string,
+  nodes: Pick<CodeNodeRef, 'kind' | 'path' | 'name'>[], limit: number, outline: boolean
 ) {
   if (!limit) return { memories: [], more: 0 };
   const paths = [...new Set(nodes.map((n) => n.path))];
@@ -201,10 +220,11 @@ export async function linkedMemories(
   if (!matches.size) return { memories: [], more: 0 };
   const ids = [...matches.keys()];
   const rows = await getDb().query.memories.findMany({
-    columns: { id: true, content: true, type: true, createdAt: true },
+    columns: { id: true, content: true, type: true, createdAt: true, namespace: true },
     where: (m, { and, inArray, isNull }) => and(inArray(m.id, ids), isNull(m.archivedAt)),
   });
-  const byId = new Map(rows.map((m) => [m.id, m]));
+  const byId = new Map(rows.filter((m) => brain.canAccessNamespace(m.namespace))
+    .map(({ id, content, type, createdAt }) => [id, { id, content, type, createdAt }]));
   // Walk ids, not rows, so equal timestamps keep the ref order.
   const live = ids
     .flatMap((id) => {
@@ -250,7 +270,7 @@ export function registerCodeMap({ server, brain, ensureInitialized, clientSource
       if (!nodes.length && !map.outline({ namespace }).node) {
         return { content: [{ type: 'text', text: JSON.stringify({ message: NOT_INDEXED }) }] };
       }
-      const { memories, more } = await linkedMemories(map, namespace, nodes, args.memory_limit, args.op === 'outline');
+      const { memories, more } = await linkedMemories(map, brain, namespace, nodes, args.memory_limit, args.op === 'outline');
       const text = JSON.stringify({ ...result, memories, ...(more ? { moreMemories: more } : {}) });
       return { content: [{ type: 'text', text }] };
     });

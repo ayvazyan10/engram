@@ -1,5 +1,5 @@
 import type { CodeSymbolDetail } from '../../lib/api.js';
-import { fileHref, lineSpan, plural } from './parts.js';
+import { at, fileHref, lineSpan, plural } from './parts.js';
 
 /** What each confidence step means, as the code map ranks a caller. */
 export const CONFIDENCE: { value: number; label: string }[] = [
@@ -42,7 +42,7 @@ export function Callers({ detail }: { detail: CodeSymbolDetail }) {
       <ol className="cd-callers">
         {callers.map((c, i) => (
           <li key={`${c.path}:${c.startLine}:${c.name}`}>
-            <a href={fileHref(c.path, c.name)} title={`${c.symbolKind}, ${c.path}:${c.startLine}`}>
+            <a href={fileHref(c.path, c.symbolKind === 'file' ? null : c.name)} title={`${c.symbolKind}, ${at(c.path, c.startLine)}`}>
               <span className="cd-ix">{i + 1}</span>
               <span className="cd-nm">{c.name}</span>
               <span className="cd-where">{where(c.path, symbol.path)}</span>
@@ -86,7 +86,7 @@ export function Impact({ detail }: { detail: CodeSymbolDetail }) {
               <ul className="cd-chips">
                 {items.map((x) => (
                   <li key={`${x.path}:${x.name}`}>
-                    <a href={fileHref(x.path, x.name)} title={`${x.kind} in ${x.path}, via ${x.via}, confidence ${x.confidence.toFixed(1)}`}>
+                    <a href={fileHref(x.path, x.kind === 'file' ? null : x.name)} title={`${x.kind} in ${x.path}, via ${x.via}, confidence ${x.confidence.toFixed(1)}`}>
                       {x.name}
                     </a>
                   </li>

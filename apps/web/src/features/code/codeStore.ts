@@ -33,7 +33,8 @@ export const useCodeStore = create<CodeState>((set, get) => ({
   overviewError: null,
 
   loadProjects: async (retry = false) => {
-    if (get().projects && !retry) return;
+    // An empty answer is asked again: the first index may have run since.
+    if (get().projects?.length && !retry) return;
     set({ projectsError: null });
     try {
       const { projects } = await api.codeProjects();

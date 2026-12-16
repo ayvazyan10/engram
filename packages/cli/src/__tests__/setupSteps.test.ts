@@ -151,12 +151,13 @@ describe('configureMcpClient', () => {
     const key = source === 'opencode' ? 'environment' : 'env';
     fs.mkdirSync(path.dirname(target.path), { recursive: true });
     fs.writeFileSync(target.path, JSON.stringify({
-      [target.key]: { engram: { [key]: { ENGRAM_CODEMAP: '0' } } },
+      [target.key]: { engram: { enabled: false, timeout: 8123, [key]: { ENGRAM_CODEMAP: '0' } } },
     }));
     const skipped: string[] = [];
     configureMcpClient(source, { ...server, env: { ENGRAM_CODEMAP: '1' } }, home, skipped);
     expect(skipped).toEqual([]);
-    expect(JSON.parse(fs.readFileSync(target.path, 'utf8'))[target.key].engram[key].ENGRAM_CODEMAP).toBe('0');
+    expect(JSON.parse(fs.readFileSync(target.path, 'utf8'))[target.key].engram)
+      .toMatchObject({ enabled: false, timeout: 8123, [key]: { ENGRAM_CODEMAP: '0' } });
     fs.writeFileSync(target.path, JSON.stringify({ [target.key]: { engram: { [key]: { ENGRAM_CODEMAP: '1' } } } }));
     configureMcpClient(source, { ...server, env: { ENGRAM_CODEMAP: '0' } }, home, skipped);
     expect(JSON.parse(fs.readFileSync(target.path, 'utf8'))[target.key].engram[key].ENGRAM_CODEMAP).toBe('0');

@@ -115,15 +115,15 @@ describe('engram map', () => {
       expect(codeMap.outline({ namespace: repo }).node).toBeFalsy();
       fs.writeFileSync(hook, '#!/bin/sh\necho foreign\n');
       await map('on', repo);
-      expect(CodeMap.projectCounts(db, repo)).toEqual({ files: 2, symbols: 2 });
-      expect(fs.readFileSync(hook, 'utf8')).toContain(' map index --files ');
+      expect(CodeMap.projectCounts(db, repo)).toEqual({ files: 2, symbols: 2, root: repo });
+      expect(fs.readFileSync(hook, 'utf8')).toContain(` map index '${repo}'`);
       await map('off', repo);
       expect(fs.readFileSync(hook, 'utf8').trimEnd()).toBe('#!/bin/sh\necho foreign');
       expect(CodeMap.projectCounts(db, repo)).toBeNull();
       expect(codeMap.where({ namespace: repo, name: 'twice' }).nodes).toHaveLength(1);
       await map('on', repo);
       expect(codeMap.isDeclined(repo)).toBe(false);
-      expect(fs.readFileSync(hook, 'utf8')).toContain(' map index --files ');
+      expect(fs.readFileSync(hook, 'utf8')).toContain(` map index '${repo}'`);
     } finally {
       codeMap.close();
     }
@@ -139,7 +139,8 @@ describe('engram map', () => {
     expect(installed.match(/# >>> engram code map >>>/g)).toHaveLength(1);
     expect(installed.match(/# <<< engram code map <<</g)).toHaveLength(1);
     expect(installed).toContain(`'${process.execPath}'`);
-    expect(installed).toContain(' map index --files ');
+    expect(installed).toContain(`(ENGRAM_DB_PATH='${path.join(tmp, 'engram.db')}' '${process.execPath}' '${fs.realpathSync(process.argv[1]!)}' map index '${repo}') </dev/null >/dev/null 2>&1 &`);
+    expect(installed).not.toMatch(/--files|diff-tree/);
     expect(fs.statSync(hook).mode & 0o111).not.toBe(0);
 
     await map('hook', 'uninstall', repo);
@@ -152,6 +153,85 @@ describe('engram map', () => {
     await map('hook', 'install', repo);
     expect(fs.readFileSync(hook, 'utf8')).toMatch(/^#!\/bin\/sh\n/);
   });
+
+  it('pins the main checkout even for a linked worktree and a custom namespace', async () => {
+    const linked = path.join(tmp, 'second');
+    const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { timeout: 5000 });
+    git('add', '.');
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'initial');
+    git('worktree', 'add', '-q', '--detach', linked);
+    fs.writeFileSync(path.join(linked, 'math.ts'), 'function unrelated() {}');
+    await map('index', linked);
+    expect(CodeMap.projectCounts(db, repo)).toMatchObject({ root: repo });
+    vi.stubEnv('ENGRAM_NAMESPACE', "team's map");
+    await map('on', linked);
+    const script = fs.readFileSync(hook, 'utf8');
+    expect(script).toContain("ENGRAM_NAMESPACE='team'\\''s map'");
+    expect(script).toContain(`map index '${repo}') </dev/null >/dev/null 2>&1 &`);
+    expect(script).not.toContain(linked);
+    await map('index', linked, '--files', path.join(linked, 'math.ts'));
+    const codeMap = CodeMap.open(db);
+    try {
+      expect(codeMap.whoCalls({ namespace: "team's map", symbol: 'twice' }).callers).toHaveLength(1);
+      expect(codeMap.where({ namespace: "team's map", name: 'unrelated' }).nodes).toEqual([]);
+    } finally {
+      codeMap.close();
+    }
+    await map('off', linked);
+    expect(fs.readFileSync(hook, 'utf8')).not.toContain('engram code map');
+    expect(CodeMap.projectCounts(db, "team's map")).toBeNull();
+  });
+
+  it.each(['shared', 'tracked', 'directory symlink'])('leaves %s hook paths untouched on install and opt-out', async (mode) => {
+    const outside = path.join(tmp, 'shared');
+    const hooks = mode === 'tracked' ? '.husky' : mode === 'shared' ? outside : '.git/link';
+    const dir = mode === 'tracked' ? path.join(repo, hooks) : outside;
+    fs.mkdirSync(dir);
+    if (mode === 'directory symlink') fs.symlinkSync(outside, path.join(repo, hooks), 'dir');
+    execFileSync('git', ['-C', repo, 'config', 'core.hooksPath', hooks], { timeout: 5000 });
+    const file = path.join(dir, 'post-commit');
+    const original = '#!/bin/sh\n\n# >>> engram code map >>>\necho other\n# <<< engram code map <<<\n';
+    fs.writeFileSync(file, original);
+    await expect(map('hook', 'install', repo)).rejects.toThrow(/outside/);
+    await map('on', repo);
+    expect(console.log).toHaveBeenLastCalledWith(expect.stringMatching(/outside.*the map refreshes when a session starts/));
+    expect(CodeMap.projectCounts(db, repo)).toMatchObject({ files: 2 });
+    await map('off', repo);
+    expect(fs.readFileSync(file, 'utf8')).toBe(original);
+    expect(fs.existsSync(hook)).toBe(false);
+  });
+
+  it('allows a private non-default hook directory and creates it if missing', async () => {
+    const hooks = path.join(repo, '.git', 'private', 'hooks');
+    execFileSync('git', ['-C', repo, 'config', 'core.hooksPath', hooks], { timeout: 5000 });
+    await map('hook', 'install', repo);
+    expect(fs.readFileSync(path.join(hooks, 'post-commit'), 'utf8')).toContain(' map index ');
+  });
+
+  it.each(['symlink', 'directory', 'python', 'missing shebang'])('refuses a %s post-commit', async (kind) => {
+    const original = kind === 'python' ? '#!/usr/bin/env python3\n' : 'echo hello\n';
+    if (kind === 'directory') fs.mkdirSync(hook);
+    else if (kind === 'symlink') fs.symlinkSync(path.join(repo, 'main.ts'), hook);
+    else fs.writeFileSync(hook, original);
+    const before = kind === 'directory' ? null : fs.readFileSync(hook);
+    await expect(map('hook', 'install', repo)).rejects.toThrow(/regular file|shebang/);
+    await map('on', repo);
+    expect(console.log).toHaveBeenLastCalledWith(expect.stringContaining('the map refreshes when a session starts'));
+    if (before) expect(fs.readFileSync(hook)).toEqual(before);
+  });
+
+  it.each(['#!/bin/sh', '#!/usr/bin/env bash', '#!/bin/dash -e', '#!/usr/bin/env zsh'])(
+    'restores original bytes and adds only execute bits for %s', async (shebang) => {
+      const original = Buffer.concat([Buffer.from(shebang + '\n\n\n# data '), Buffer.from([255])]);
+      fs.writeFileSync(hook, original);
+      fs.chmodSync(hook, 0o640);
+      await map('hook', 'install', repo);
+      expect(fs.statSync(hook).mode & 0o777).toBe(0o751);
+      const tail = '\n\n\necho after\n';
+      fs.appendFileSync(hook, tail);
+      await map('hook', 'uninstall', repo);
+      expect(fs.readFileSync(hook)).toEqual(Buffer.concat([original, Buffer.from(tail)]));
+    });
 
   it('reports missing indexes, unused indexes and recorded calls', async () => {
     await map('stats', repo);

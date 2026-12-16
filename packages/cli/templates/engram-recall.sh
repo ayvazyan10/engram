@@ -67,8 +67,8 @@ WRAPPER='<(cross-session-message|agent-message|task-notification)([[:blank:]][^>
 AFTER_PREAMBLE="${PROMPT#*$'\n'}"
 [[ "${AFTER_PREAMBLE%%$'\n'*}" =~ ^[[:space:]]*$WRAPPER[[:space:]]*$ ]] && exit 0
 
-read -r WORDS TECH < <(jq -nr --arg q "$PROMPT" '
-  [([$q | scan("[\\p{L}\\p{N}]+")] | length), ($q | test("[/._`\\p{N}]"))] | @tsv') || exit 0
+read -r WORDS TECH < <(jq -r '.prompt as $q |
+  [([$q | scan("[\\p{L}\\p{N}]+")] | length), ($q | test("[/._`\\p{N}]"))] | @tsv' <<<"$INPUT") || exit 0
 
 # Log once even on a failed search. Keep all logging independent of hook output.
 log_recall() {
@@ -98,23 +98,23 @@ if [ "$WORDS" -le 5 ] && [ "$TECH" = false ]; then
 fi
 
 # Search returns the stored tags and raw cosine score. Recall drops the tags.
-BODY=$(jq -cn --arg q "$PROMPT" --arg ns "$PROJECT" --arg mode "$NAMESPACE_MODE" --argjson min "$MIN_SIM" --argjson gap "$GAP" '
-  if ($gap | type) != "number" or $gap < 0 or $gap > 1 then error("invalid GAP") else . end
+BODY=$(jq -c --arg ns "$PROJECT" --arg mode "$NAMESPACE_MODE" --argjson min "$MIN_SIM" --argjson gap "$GAP" '
+  .prompt as $q | if ($gap | type) != "number" or $gap < 0 or $gap > 1 then error("invalid GAP") else . end
   | if ($min | type) != "number" or $min < 0 or $min > 1 then error("invalid MIN_SIM") else . end
   # Ask below the gate so the log shows near misses; the gate applies below.
   | {query:$q, threshold:([$min, 0.35] | min), topK:20}
   + if $ns != "" then {namespace:$ns} elif $mode == "none" then {}
-    elif $mode == "isolated" then error("missing namespace") else {global:true} end') || exit 0
+    elif $mode == "isolated" then error("missing namespace") else {global:true} end' <<<"$INPUT") || exit 0
 RESULT=""
 trap 'log_recall' EXIT
 RES=$(curl -fsS --max-time 3 -X POST "${ENGRAM_API}/api/search" \
-  -H "Content-Type: application/json" -H @- -d "$BODY" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}") || exit 0
+  -H "Content-Type: application/json" -H @- -d @/dev/fd/3 3<<<"$BODY" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}") || exit 0
 [ -z "$RES" ] && exit 0
 if [ -n "$PROJECT" ] && [ "$NAMESPACE_MODE" != isolated ]; then
   # Shared knowledge can apply across projects. Episodes belong to their project.
   BODY=$(jq -c 'del(.namespace) + {global:true, types:["semantic","procedural"]}' <<<"$BODY") || exit 0
   GLOBAL=$(curl -fsS --max-time 3 -X POST "${ENGRAM_API}/api/search" \
-    -H "Content-Type: application/json" -H @- -d "$BODY" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}") || exit 0
+    -H "Content-Type: application/json" -H @- -d @/dev/fd/3 3<<<"$BODY" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}") || exit 0
   RES=$(printf '%s\n%s\n' "$RES" "$GLOBAL" | jq -esc '
     if length != 2 then error("missing search response") else . end
     | map(.results | if type == "array" then . else error("invalid results") end) | {results:add}
@@ -158,9 +158,9 @@ RESULT=$(printf '%s' "$RES" | jq -c --argjson min "$MIN_SIM" --argjson gap "$GAP
 
 HINT=""
 if [ -n "$PROJECT" ]; then
-  if BODY=$(jq -c --arg ns "$PROJECT" --arg text "$PROMPT" '{ $ns, source:"prompt", text:$text[:20000], memoryIds }' <<<"$RESULT") &&
+  if BODY=$(printf '%s\n%s\n' "$INPUT" "$RESULT" | jq -cs --arg ns "$PROJECT" '{ $ns, source:"prompt", text:.[0].prompt[:20000], memoryIds:.[1].memoryIds }') &&
       RESPONSE=$(curl -fsS --max-time 1 -X POST "${ENGRAM_API}/api/code/hint" \
-        -H "Content-Type: application/json" -H @- -d "$BODY" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}"); then
+        -H "Content-Type: application/json" -H @- -d @/dev/fd/3 3<<<"$BODY" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}"); then
     HINT=$(jq -ers 'if length == 1 then .[0].text | strings | select(length > 0) else empty end' <<<"$RESPONSE") || HINT=""
   fi
 fi

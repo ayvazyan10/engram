@@ -8,7 +8,7 @@ import { Icon, type IconName } from './icons.js';
 import { useMemoryStore } from '../store/memoryStore.js';
 import { api, type CodeHit } from '../lib/api.js';
 import { useCodeProject, useCodeStore } from '../features/code/codeStore.js';
-import { Marked, fileHref } from '../features/code/parts.js';
+import { Marked, at, hitHref } from '../features/code/parts.js';
 
 /** Code results the palette lists, and the pause after typing before it asks. */
 const CODE_SHOWN = 6;
@@ -152,13 +152,13 @@ export default function CommandPalette({ open, onClose, onSearch, onStore }: Pro
                     key={`${hit.path}:${hit.line}:${hit.name}`}
                     value={codeValue(hit)}
                     forceMount
-                    onSelect={run(() => navigate(fileHref(hit.path, hit.name)))}
+                    onSelect={run(() => navigate(hitHref(hit)))}
                   >
                     <Icon name="code" size={18} />
                     <span className="at-pal-label at-pal-two">
                       <Marked text={hit.name} query={code.q} />
                       <em>
-                        {hit.kind}, {hit.path}:{hit.line}
+                        {hit.kind}, {at(hit.path, hit.line)}
                       </em>
                     </span>
                     <small className="at-pal-current">{hit.area}</small>

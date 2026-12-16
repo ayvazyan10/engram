@@ -354,6 +354,34 @@ describe('Atlas Code routes', () => {
       { id: 'inferred', file: true, inferred: true }]);
   });
 
+  it('selects duplicate definitions, their incoming edges and line citations by start line', async () => {
+    const db = await index({ [engine]: [
+      'class A {', '  save() { return 1; }', '}',
+      'class B {', '  save() {', '    return 2;', '  }', '}',
+      'function firstCaller() {}', 'function secondCaller() {}',
+    ].join('\n') });
+    // Supply unambiguous edges independently of the parser's name-based fallback.
+    db.db.exec(`INSERT INTO edges (src, dst, kind)
+      SELECT c.id, t.id, 'calls' FROM nodes c, nodes t WHERE t.name = 'save' AND
+        ((t.start_line = 2 AND c.name = 'firstCaller') OR (t.start_line = 5 AND c.name = 'secondCaller'))`);
+    memory('first');
+    memory('second');
+    db.inferMemoryRefs(ns, [{ id: 'first', content: engine + ':2' }, { id: 'second', content: engine + ':6' }]);
+    const url = `symbol?ns=work&path=${engine}&name=save`;
+    expect((await read(url)).symbol.startLine).toBe(2);
+    for (const line of [2, 5, 6, 50]) {
+      const second = line === 5;
+      const name = second ? 'secondCaller' : 'firstCaller';
+      expect(await read(url + '&line=' + line)).toMatchObject({
+        symbol: { startLine: second ? 5 : 2, endLine: second ? 7 : 2 },
+        callers: [{ name }], impact: [{ name }], memories: [{ id: second ? 'second' : 'first' }],
+      });
+    }
+    for (const invalid of ['0', '-1', '2.5', 'abc', '2&line=5']) {
+      expect((await get(url + '&line=' + invalid)).statusCode).toBe(400);
+    }
+  });
+
   it('limits search hits and resolves near names to source lines and areas only on misses', async () => {
     await index({ [engine]: source + '\n' + Array.from({ length: 24 }, (_, i) => `const item${i} = 1;`).join('\n') });
     const hit = { name: 'computeTotal', kind: 'symbol', path: engine, line: 1, area: 'orders' };
@@ -392,6 +420,30 @@ describe('code hints', () => {
     expect(result.statusCode, result.body).toBe(200);
     return result.json().text;
   }
+
+  it('reads the hint definition and callers on the same snapshot', async () => {
+    const { codeHint } = await import('../lib/code/hint.js');
+    const reader = await index({ [engine]: source + '\nfunction firstCaller() { computeTotal(); }' });
+    const writer = CodeMap.open(mapPath);
+    const prepare = reader.db.prepare.bind(reader.db);
+    let changed = false;
+    const spy = vi.spyOn(reader.db, 'prepare').mockImplementation((sql) => {
+      if (!changed && sql.includes('WITH targets')) {
+        changed = true;
+        writer.db.exec("UPDATE nodes SET namespace = 'other', name = 'otherCaller' WHERE name = 'firstCaller'");
+      }
+      return prepare(sql);
+    });
+    try {
+      const line = await codeHint(reader, { ns, source: 'search', text: 'computeTotal' }, new Set());
+      expect(changed).toBe(true);
+      expect(line).toContain('firstCaller');
+      expect(line).not.toContain('otherCaller');
+    } finally {
+      spy.mockRestore();
+      writer.close();
+    }
+  });
 
   it('strictly validates bodies and never creates an absent map', async () => {
     for (const extra of [{ ns: '' }, { source: 'unknown' }, { other: true }, { text: 1 }, { text: ['x'] },

@@ -8,7 +8,7 @@ import AreaInspector from './AreaInspector.js';
 import SearchPanel, { type SearchResult } from './SearchPanel.js';
 import { messageOf, useCodeStore } from './codeStore.js';
 import { showToast } from '../../shell/Toasts.js';
-import { Hint, Ring, areaHref, fileHref, fmt, ignoreKey, plural, pressKey } from './parts.js';
+import { Hint, Ring, areaHref, fmt, hitHref, ignoreKey, plural, pressKey } from './parts.js';
 
 /** Areas listed before "Show more". */
 export const FIRST_AREAS = 18;
@@ -90,7 +90,7 @@ export default function Overview({ ns, overview }: Props) {
   const hits = useMemo(() => {
     if (!result) return null;
     const map = new Map<string, number>();
-    for (const h of result.hits) map.set(h.area, (map.get(h.area) ?? 0) + 1);
+    for (const h of result.hits) if (h.area) map.set(h.area, (map.get(h.area) ?? 0) + 1);
     return map;
   }, [result]);
 
@@ -105,7 +105,7 @@ export default function Overview({ ns, overview }: Props) {
         j: () => move(1),
         k: () => move(-1),
         Enter: () => {
-          if (best) navigate(fileHref(best.path, best.name));
+          if (best) navigate(hitHref(best));
           else if (selectedId) navigate(areaHref(selectedId));
         },
         Escape: () => setQ(''),
@@ -151,7 +151,7 @@ export default function Overview({ ns, overview }: Props) {
                   e.preventDefault();
                   setQ('');
                 }
-                if (e.key === 'Enter' && result?.hits[0]) navigate(fileHref(result.hits[0].path, result.hits[0].name));
+                if (e.key === 'Enter' && result?.hits[0]) navigate(hitHref(result.hits[0]));
               }}
             />
             {q ? <kbd>esc</kbd> : <kbd>/</kbd>}

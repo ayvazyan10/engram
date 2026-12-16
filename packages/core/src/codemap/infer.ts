@@ -15,7 +15,7 @@ export interface MemoryText {
 }
 
 // Prepared once: inference runs from the post-commit hook over every memory.
-const sessionSummary = /^Claude Code session \S+: /;
+const sessionSummary = /^(?:Claude Code session \S+: |Session summary:)/i;
 const exts = Object.keys(languages)
   .map((ext) => ext.slice(1))
   .sort((a, b) => b.length - a.length)

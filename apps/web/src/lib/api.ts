@@ -310,7 +310,7 @@ export interface CodeFileDetail {
 export interface CodeSymbolDetail {
   symbol: { name: string; path: string; symbolKind: string; startLine: number; endLine: number };
   /** Depth 1, ranked by confidence. */
-  callers: { name: string; path: string; symbolKind: string; startLine: number; confidence: number; depth: number }[];
+  callers: { name: string; path: string; symbolKind: string; startLine: number | null; confidence: number; depth: number }[];
   /** Two levels deep. */
   impact: { name: string; path: string; kind: string; depth: number; confidence: number; via: string }[];
   memories: CodeMemoryRef[];
@@ -320,8 +320,10 @@ export interface CodeHit {
   name: string;
   kind: string;
   path: string;
-  line: number;
-  area: string;
+  /** Null for a file or folder. */
+  line: number | null;
+  /** Null for the project root. */
+  area: string | null;
 }
 
 function codeQuery(params: Record<string, string>): string {
@@ -599,8 +601,9 @@ export const api = {
 
   codeFile: (ns: string, path: string) => request<CodeFileDetail>(`/code/file${codeQuery({ ns, path })}`),
 
-  codeSymbol: (ns: string, path: string, name: string) =>
-    request<CodeSymbolDetail>(`/code/symbol${codeQuery({ ns, path, name })}`),
+  /** `line` picks one definition when the file repeats the name. */
+  codeSymbol: (ns: string, path: string, name: string, line?: number) =>
+    request<CodeSymbolDetail>(`/code/symbol${codeQuery({ ns, path, name, ...(line ? { line: String(line) } : {}) })}`),
 
   codeSearch: (ns: string, q: string) =>
     request<{ hits: CodeHit[]; suggestions: CodeHit[] }>(`/code/search${codeQuery({ ns, q })}`),

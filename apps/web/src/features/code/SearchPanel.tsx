@@ -1,5 +1,5 @@
 import type { CodeHit } from '../../lib/api.js';
-import { Marked, areaHref, fileHref, fmt } from './parts.js';
+import { Marked, areaHref, at, fmt, hitHref } from './parts.js';
 
 export interface SearchResult {
   q: string;
@@ -15,14 +15,14 @@ interface Props {
 function HitRow({ hit, q, nameOf }: { hit: CodeHit; q: string; nameOf: (id: string) => string }) {
   return (
     <li>
-      <a className="cd-hit" href={fileHref(hit.path, hit.name)}>
+      <a className="cd-hit" href={hitHref(hit)}>
         <span className="cd-hit-t">
           <Marked text={hit.name} query={q} />
           <em>
-            {hit.kind}, {hit.path}:{hit.line}
+            {hit.kind}, {at(hit.path, hit.line)}
           </em>
         </span>
-        <span className="cd-quiet">{nameOf(hit.area)}</span>
+        {hit.area && <span className="cd-quiet">{nameOf(hit.area)}</span>}
       </a>
     </li>
   );
@@ -64,21 +64,26 @@ export default function SearchPanel({ result, nameOf }: Props) {
     );
   }
 
+  // A folder has no page of its own; its area is the one place to go.
+  const openable = best.kind === 'symbol' || best.kind === 'file';
   return (
     <div className="cd-search-panel">
       <div className="cd-insp-h">
         <p className="cd-quiet">Best match</p>
         <h2>{best.name}</h2>
         <p>
-          {best.kind} in {best.path}:{best.line}
+          {best.kind} in {at(best.path, best.line)}
         </p>
         <div className="cd-btns">
-          <a className="at-btn" href={fileHref(best.path, best.name)}>
-            Open symbol<kbd>↵</kbd>
+          <a className="at-btn" href={hitHref(best)}>
+            Open {openable ? best.kind : best.area ? nameOf(best.area) : 'Code'}
+            <kbd>↵</kbd>
           </a>
-          <a className="at-btn sec" href={areaHref(best.area)}>
-            Open {nameOf(best.area)}
-          </a>
+          {openable && best.area && (
+            <a className="at-btn sec" href={areaHref(best.area)}>
+              Open {nameOf(best.area)}
+            </a>
+          )}
         </div>
       </div>
       {hits.length > 1 && (

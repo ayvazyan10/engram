@@ -44,8 +44,8 @@ export class CodeMap {
       // Older maps have no opt-out table until their first writable open.
       if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'code_map_declined'").get()
         && new CodeMap(db).isDeclined(namespace)) return null;
-      return db.prepare<[string], { files: number; symbols: number }>(`
-        SELECT (SELECT count(*) FROM nodes WHERE namespace = p.namespace AND kind = 'file') AS files,
+      return db.prepare<[string], { files: number; symbols: number; root: string }>(`
+        SELECT p.root, (SELECT count(*) FROM nodes WHERE namespace = p.namespace AND kind = 'file') AS files,
                (SELECT count(*) FROM nodes WHERE namespace = p.namespace AND kind = 'symbol') AS symbols
         FROM nodes p WHERE namespace = ? AND kind = 'project'
       `).get(namespace);
@@ -54,22 +54,34 @@ export class CodeMap {
     }
   }
 
-  static open(dbPath: string): CodeMap {
-    const db = new Database(dbPath);
-    db.exec(schema);
-    const columns = db.prepare<[], { name: string }>('PRAGMA table_info(memory_code_refs)').all();
-    if (!columns.some((c) => c.name === 'inferred')) {
-      db.exec('ALTER TABLE memory_code_refs ADD COLUMN inferred INTEGER NOT NULL DEFAULT 0');
+  static open(dbPath: string, timeout = 5000): CodeMap {
+    const db = new Database(dbPath, { timeout });
+    try {
+      db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+      try {
+        db.transaction(() => {
+          db.exec(schema);
+          const columns = db.prepare<[], { name: string }>('PRAGMA table_info(memory_code_refs)').all();
+          for (const [name, type] of [
+            ['inferred', 'INTEGER NOT NULL DEFAULT 0'], ['line', 'INTEGER'], ['line_text', 'TEXT'],
+          ]) {
+            if (!columns.some((c) => c.name === name)) {
+              db.exec(`ALTER TABLE memory_code_refs ADD COLUMN ${name} ${type}`);
+            }
+          }
+        }).immediate();
+      } catch (err) {
+        if (!(err instanceof Database.SqliteError) || err.code !== 'SQLITE_BUSY') throw err;
+        // A reindex owns the write lock. Only use the committed map if migration already finished.
+        db.prepare('SELECT inferred, line, line_text FROM memory_code_refs LIMIT 0').get();
+      }
+      // SQLite's built-in lower() only handles ASCII.
+      db.function('fold', { deterministic: true }, (value) => String(value).toLowerCase());
+      return new CodeMap(db);
+    } catch (err) {
+      db.close();
+      throw err;
     }
-    if (!columns.some((c) => c.name === 'line')) {
-      db.exec('ALTER TABLE memory_code_refs ADD COLUMN line INTEGER');
-    }
-    if (!columns.some((c) => c.name === 'line_text')) {
-      db.exec('ALTER TABLE memory_code_refs ADD COLUMN line_text TEXT');
-    }
-    // SQLite's built-in lower() only handles ASCII.
-    db.function('fold', { deterministic: true }, (value) => String(value).toLowerCase());
-    return new CodeMap(db);
   }
 
   close(): void {
@@ -224,39 +236,37 @@ export class CodeMap {
     return new Map(rows.map((r) => [r.path, r.n]));
   }
 
-  whoCalls(q: { namespace: string; symbol: string; path?: string; depth?: number }): {
+  whoCalls(q: { namespace: string; symbol: string; path?: string; line?: number; depth?: number }): {
     target: CodeNodeRef[];
     callers: Affected[];
   } {
-    const rows = this.db
-      .prepare<[object], Row>(
-        `
-          SELECT * FROM nodes WHERE namespace = @ns AND kind = 'symbol'
-            AND name = @name AND (@path IS NULL OR path = @path) ORDER BY path, start_line
-        `
-      )
-      .all({ ns: q.namespace, name: q.symbol, path: q.path ?? null });
-    const format = this.formatter(q.namespace);
-    const callers = this.reverse(rows, q.depth ?? 1, false, format);
-    return { target: rows.map(format), callers };
+    return this.db.transaction(() => {
+      const rows = this.targets(q.namespace, q.symbol, false, q.path, q.line);
+      const format = this.formatter(q.namespace);
+      return { target: rows.map(format), callers: this.reverse(rows, q.depth ?? 1, false, format) };
+    })();
   }
 
-  impact(q: { namespace: string; target: string; path?: string; depth?: number }): {
+  impact(q: { namespace: string; target: string; path?: string; line?: number; depth?: number }): {
     target: CodeNodeRef[];
     affected: Affected[];
   } {
-    const rows = this.db
-      .prepare<[object], Row>(
-        `
-          SELECT * FROM nodes WHERE namespace = @ns AND
-            ((@path IS NULL AND kind = 'file' AND path = @target)
-              OR (kind = 'symbol' AND name = @target AND (@path IS NULL OR path = @path)))
-          ORDER BY path, start_line
-        `
-      )
-      .all({ ns: q.namespace, target: q.target, path: q.path ?? null });
-    const format = this.formatter(q.namespace);
-    return { target: rows.map(format), affected: this.reverse(rows, q.depth ?? 2, true, format) };
+    return this.db.transaction(() => {
+      const rows = this.targets(q.namespace, q.target, true, q.path, q.line);
+      const format = this.formatter(q.namespace);
+      return { target: rows.map(format), affected: this.reverse(rows, q.depth ?? 2, true, format) };
+    })();
+  }
+
+  private targets(ns: string, name: string, includeFile: boolean, file?: string, line?: number) {
+    const rows = this.db.prepare<[object], Row>(`
+      SELECT * FROM nodes WHERE namespace = @ns AND
+        ((kind = 'file' AND path = @file)
+          OR (kind = 'symbol' AND name = @name AND (@path IS NULL OR path = @path)))
+      ORDER BY path, start_line, id
+    `).all({ ns, name, file: includeFile && file === undefined ? name : null, path: file ?? null });
+    if (line === undefined || !rows.length) return rows;
+    return [rows.find((row) => row.start_line === line) ?? rows[0]!];
   }
 
   private reverse(rows: Row[], depth: number, impact: boolean, format: (row: Row) => CodeNodeRef) {

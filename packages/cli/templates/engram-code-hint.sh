@@ -46,7 +46,7 @@ esac
 [ -n "$PROJECT" ] || exit 0
 BODY=$(jq -c --arg ns "$PROJECT" '. + {$ns}' <<<"$BODY") || exit 0
 RESPONSE=$(curl -fsS --max-time 1 -X POST "${ENGRAM_API}/api/code/hint" \
-  -H "Content-Type: application/json" -H @- -d "$BODY" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}") || exit 0
+  -H "Content-Type: application/json" -H @- -d @/dev/fd/3 3<<<"$BODY" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}") || exit 0
 jq -cjs '
   if length == 1 then .[0].text | strings | select(length > 0)
     | {hookSpecificOutput: {hookEventName:"PostToolUse", additionalContext:.}}

@@ -150,21 +150,29 @@ A structural index of a git repository (modules, files, symbols, imports and cal
 
 `engram setup` sets `ENGRAM_CODEMAP=1` in each MCP entry it configures. `engram setup --no-code-map` sets `0`. Without the flag, setup keeps a value already in that client's entry. Updates and refreshes leave the setting untouched, including when absent.
 
-Setup itself does no indexing and installs no git hook. In a local repo install, the agent asks once before its first code search when the namespace is a git repository with at least 20 tracked files in supported languages and no map or prior refusal. Subagents and headless runs skip the question. The agent passes your answer to `code_map_setup` through MCP. A yes indexes the project, installs the post-commit hook and makes `code_map` usable in the same session. A no is remembered by namespace in `codemap.db`. The offer requires the CLI next to the MCP server, so npx and desktop extension installs skip it.
+Setup itself does no indexing and installs no git hook. In a local repo install, the agent asks once before its first code search, naming the checkout it would index. The offer requires at least 20 tracked files in supported languages, no map or prior refusal, and the CLI next to the MCP server. Setting `ENGRAM_NAMESPACE` explicitly suppresses the offer. Subagents and headless runs skip the question. The agent passes your answer to `code_map_setup`. A yes indexes the project, attempts to install a post-commit hook and makes `code_map` usable in the same session. A no is remembered by namespace in `codemap.db`.
 
 ```bash
-engram map on [path]               # index, install the post-commit hook and clear a previous no
+engram map on [path]               # index, clear a previous no and try to install the hook
 engram map off [path]              # remember no and remove Engram's hook block, keeping the index
 engram map index [path]            # index the repo at path (default: cwd), incrementally
 engram map index --files a.ts b.ts # re-index only these files; deleted ones are removed
-engram map hook install [path]     # post-commit hook: re-index the committed files in the background
+engram map hook install [path]     # refresh the entire checkout incrementally after commits
 engram map hook uninstall [path]   # remove that hook block, keeping the rest of the hook
 engram map stats [path]            # code_map usage for the repo
 ```
 
-The index uses the same namespace as the MCP server in `project` mode (the git repository root, or `ENGRAM_NAMESPACE` when set) and the database directory from `ENGRAM_DB_PATH` or `dbPath`. The hook calls the node binary and CLI that installed it by absolute path (an older `engram` earlier on `PATH` cannot shadow it), never blocks the commit and discards its output. Re-run `engram map hook install` if that CLI moves. The block is appended to an existing post-commit hook, so if that hook exits early (for example in worktrees), move the engram block above that exit for those commits to be indexed (re-running install puts it back at the end).
+The index uses the MCP `project` namespace (git repository root or explicit `ENGRAM_NAMESPACE`) and the database directory from `ENGRAM_DB_PATH` or `dbPath`. Linked worktrees of a non-bare repository share the main checkout's map. Running `map index`, `map on` or `map off` from a linked worktree acts on that main checkout.
 
-With `ENGRAM_CODEMAP=1` the MCP server adds the `code_map` tool (`op`: `where`, `who_calls`, `impact`, `outline`). Each answer lists the memories linked to the files and symbols it returns. `store_memory` accepts `code_refs: [{ path, symbol? }]` (repo-relative, up to 20) to make that link, and `forget` removes the links of archived memories.
+After a commit the hook starts a background incremental scan of the entire main checkout, including tracked and non-ignored untracked files. It records the absolute paths of Node, the CLI, the memory database and the checkout, plus `ENGRAM_NAMESPACE` if set at install time. It disconnects all three standard streams and never waits for the scan. Reinstall the hook if those paths change or to upgrade an older `--files` hook.
+
+Engram edits only hooks inside the repository's git common directory. An existing `post-commit` must be a regular file with a sh, bash, dash or zsh shebang, optionally through `/usr/bin/env`. Engram appends its marked block and adds execute bits. An earlier exit in the script can prevent the block from running. Shared directories, symlinks to hook files and incompatible scripts stay untouched. In those cases `map hook install` reports an error and `map on` still indexes and explains why it skipped installation.
+
+With `ENGRAM_CODEMAP=1` and a local CLI beside the MCP server, each MCP process starts a detached refresh of the indexed checkout unless you declined the map. This also works without a hook. The session can use the last committed index while the refresh runs.
+
+Each project stores a fingerprint of the index format, resolved aliases, workspace package names and canonical checkout path. A missing or changed fingerprint forces a complete scan and reparse, even with `--files`. Otherwise the indexer reuses unchanged files. The fingerprint and graph commit together.
+
+With `ENGRAM_CODEMAP=1` the MCP server adds the `code_map` tool (`op`: `where`, `who_calls`, `impact`, `outline`). Only memories visible in the active namespace mode participate in ranking, limits and the remaining count. `store_memory` accepts `code_refs: [{ path, symbol? }]` (repo-relative, up to 20) to make that link, and `forget` removes the links of archived memories.
 
 In an indexed project, MCP instructions announce the map and its size when `ENGRAM_CODEMAP=1`. A remembered no suppresses both the announcement and code hints until `engram map on`. Claude Code hooks use the local server’s `POST /api/code/hint` to add up to three places from the prompt and recalled memories, even when no memory passes the gate. After Grep or a shell search, they show up to two distinctive names with callers and a linked memory, once per name per agent session. `engram map stats` counts hints separately from tool calls.
 

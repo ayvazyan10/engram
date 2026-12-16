@@ -79,7 +79,9 @@ export default function FileView({ ns, path, sym }: { ns: string; path: string; 
   const current = sym ?? first;
   /** Which occurrence of a repeated name is selected, by its first line. */
   const [pickedLine, setPickedLine] = useState<number | null>(null);
-  const symbol = useLoad<CodeSymbolDetail>(current ? () => api.codeSymbol(ns, path, current) : null, `${ns}\n${path}\n${current ?? ''}`);
+  const repeated = rows.filter((r) => r.node.name === current).length > 1;
+  const line = (repeated && pickedLine) || undefined;
+  const symbol = useLoad<CodeSymbolDetail>(current ? () => api.codeSymbol(ns, path, current, line) : null, `${ns}\n${path}\n${current ?? ''}\n${line ?? ''}`);
 
   const shown = filter ? rows.filter((r) => r.node.name.toLowerCase().includes(filter.toLowerCase())) : rows;
   const citedLines = useMemo(() => new Set((cited?.lines ?? []).filter((l) => l.path === path && l.now !== null).map((l) => (typeof l.now === 'number' ? l.now : l.line))), [cited, path]);

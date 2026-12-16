@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { CodeLayer, CodeMemoryRef } from '../../lib/api.js';
+import type { CodeHit, CodeLayer, CodeMemoryRef } from '../../lib/api.js';
 
 /** Shade steps on Atlas's ordinal ramp (terrain, then heat 1–4): 0 is blank. */
 export function shade(n: number): number {
@@ -25,6 +25,18 @@ export function areaHref(id: string): string {
 
 export function fileHref(path: string, sym?: string | null): string {
   return `#/code?${new URLSearchParams(sym ? { file: path, sym } : { file: path })}`;
+}
+
+/** Where a search hit opens: a symbol or file in its file, a folder in its area. */
+export function hitHref(hit: CodeHit): string {
+  if (hit.kind === 'symbol') return fileHref(hit.path, hit.name);
+  if (hit.kind === 'file') return fileHref(hit.path);
+  return hit.area ? areaHref(hit.area) : '#/code';
+}
+
+/** A path, with the line when there is one. */
+export function at(path: string, line: number | null): string {
+  return line ? `${path}:${line}` : path;
 }
 
 export function baseName(path: string): string {

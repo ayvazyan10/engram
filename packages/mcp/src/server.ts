@@ -20,7 +20,7 @@ import { NeuralBrain, SyncEngine, redactSyncUrl, resolveDbPath } from '@engram-a
 import fs from 'fs';
 import path from 'path';
 import { cachedUpdateNotice } from './versionNotice.js';
-import { CODE_MAP_OFFER, codeMapInstruction, registerCodeMapSetup } from './codemap-tool.js';
+import { codeMapOffer, codeMapInstruction, refreshCodeMap, registerCodeMapSetup } from './codemap-tool.js';
 import { registerTools } from './tools.js';
 import { resolveNamespaceSettings } from './namespaceEnv.js';
 import { readSyncSettings, syncEngineConfig } from './syncSettings.js';
@@ -104,7 +104,7 @@ function createServer(notice: string): McpServer {
   registerTools(server, brain, ensureInitialized, {
     notifyWrite: () => syncEngine?.notifyWrite(),
   });
-  if (project && mapLine === CODE_MAP_OFFER) registerCodeMapSetup(server, project);
+  if (project && mapLine === codeMapOffer(project)) registerCodeMapSetup(server, project);
   return server;
 }
 
@@ -170,6 +170,7 @@ async function shutdown(signal: string): Promise<void> {
 async function main(): Promise<void> {
   const notice = await cachedUpdateNotice();
   server = createServer(notice);
+  refreshCodeMap(brain.getNamespace());
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
   process.on('SIGINT', () => void shutdown('SIGINT'));
   const transport = new StdioServerTransport();

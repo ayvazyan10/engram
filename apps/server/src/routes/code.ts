@@ -5,7 +5,7 @@ import { linkedMemories } from '@engram-ai-memory/mcp/dist/codemap-tool.js';
 import { brain } from '../index.js';
 import { codeHint, type Hint } from '../lib/code/hint.js';
 import { strictObjectBody, strictQueryString } from '../lib/strictBody.js';
-import { areaData, foldersFor, overrides, overview, projectRefs, sentence, visibleIds, type Override } from '../lib/code/areas.js';
+import { areaData, foldersFor, overrides, overview, projectRefs, sentence, type Override } from '../lib/code/areas.js';
 
 type Scope = { ns: string };
 type FileQuery = Scope & { path: string };
@@ -22,16 +22,23 @@ function query(...keys: string[]) {
   };
 }
 
-async function memoriesFor(map: CodeMap, ns: string, nodes: CodeNodeRef[]) {
-  // Filter after ranking without truncating away lower-ranked visible rows.
-  const { memories } = await linkedMemories(map, ns, nodes, Infinity, false);
-  const live = visibleIds(memories.map((m) => m.id));
+async function memoriesFor(map: CodeMap, ns: string, nodes: CodeNodeRef[], occurrence?: CodeNodeRef) {
+  const { memories } = await linkedMemories(map, brain, ns, nodes, Infinity, false);
   // The symbols of these files each memory is linked to, so a file screen can group them.
   const symbols = new Map<string, Set<string>>();
   for (const ref of map.memoryRefsFor(ns, [...new Set(nodes.map((n) => n.path))])) {
     if (ref.symbol) symbols.set(ref.memoryId, (symbols.get(ref.memoryId) ?? new Set()).add(ref.symbol));
   }
-  return memories.filter((m) => live.has(m.id)).map((m) => {
+  return memories.filter((m) => {
+    if (!occurrence) return true;
+    if (m.lines?.length) return m.lines.some(({ line, now }) => {
+      const at = now === undefined ? line : now;
+      return at !== null && at >= occurrence.startLine! && at <= occurrence.endLine!;
+    });
+    // File-wide and name-only links have no finer location.
+    const names = symbols.get(m.id);
+    return !names || names.has(occurrence.name);
+  }).map((m) => {
     const names = symbols.get(m.id);
     return names ? { ...m, symbols: [...names] } : m;
   });
@@ -175,13 +182,18 @@ export const codeRoutes: FastifyPluginAsync = async (app) => {
     };
   });
 
-  app.get<{ Querystring: FileQuery & { name: string } }>('/code/symbol', query('ns', 'path', 'name'), async (req, reply) => {
-    const { ns, path, name } = req.query;
-    const { target, callers } = map.whoCalls({ namespace: ns, path, symbol: name, depth: 1 });
+  app.get<{ Querystring: FileQuery & { name: string; line?: number } }>('/code/symbol', {
+    preValidation: strictQueryString(['ns', 'path', 'name', 'line']),
+    schema: { tags: ['code'], querystring: {
+      type: 'object', additionalProperties: false, required: ['ns', 'path', 'name'],
+      properties: { ns: requiredString, path: requiredString, name: requiredString, line: { type: 'integer', minimum: 1 } },
+    } },
+  }, async (req, reply) => {
+    const { ns, path, name, line } = req.query;
+    const { target, callers } = map.whoCalls({ namespace: ns, path, symbol: name, line, depth: 1 });
     if (!target.length) return reply.code(404).send(notFound);
     const { symbolKind, startLine, endLine } = target[0]!;
-    const impactQuery = { namespace: ns, target: name, path, depth: 2 };
-    const { affected } = map.impact(impactQuery);
+    const { affected } = map.impact({ namespace: ns, target: name, path, line, depth: 2 });
     return {
       symbol: { name, path, symbolKind, startLine, endLine },
       callers: callers.map(({ node, confidence, depth }) => ({
@@ -191,7 +203,7 @@ export const codeRoutes: FastifyPluginAsync = async (app) => {
       impact: affected.map(({ node, depth, confidence, via }) => ({
         name: node.name, path: node.path, kind: node.kind, depth, confidence, via,
       })),
-      memories: await memoriesFor(map, ns, target),
+      memories: await memoriesFor(map, ns, target, line === undefined ? undefined : target[0]),
     };
   });
 

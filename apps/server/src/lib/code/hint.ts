@@ -1,5 +1,6 @@
 import type { CodeMap } from '@engram-ai-memory/core';
 import { linkedMemories } from '@engram-ai-memory/mcp/dist/codemap-tool.js';
+import { brain } from '../../index.js';
 import { visibleIds } from './areas.js';
 
 export type Hint = {
@@ -119,7 +120,7 @@ function patterns(text: string): string[] {
   return command ? found : [text];
 }
 
-async function searchLine(map: CodeMap, ns: string, name: string, rows: Definition[]) {
+function searchLine(map: CodeMap, name: string, rows: Definition[]) {
   // Only the first three callers need formatting. Avoid hashing every caller's source on disk.
   const callers = map.db.prepare<[string], { path: string; name: string; start: number | null; confidence: number }>(`
     WITH targets AS (SELECT value AS id FROM json_each(?))
@@ -140,14 +141,6 @@ async function searchLine(map: CodeMap, ns: string, name: string, rows: Definiti
     if (listed.length > 3) first.push('+' + (listed.length - 3));
     line += `, ${listed.length} ${sure.length ? '' : 'possible '}caller${listed.length === 1 ? '' : 's'}: ${first.join(', ')}`;
   }
-  const targets = rows.map(({ path }) => ({ kind: 'symbol' as const, path, name }));
-  const { memories } = await linkedMemories(map, ns, targets, Infinity, false);
-  const exact = memories.filter((m) => !m.file);
-  if (exact.length) {
-    const live = visibleIds(exact.map((m) => m.id));
-    const memory = exact.find((m) => live.has(m.id));
-    if (memory) line += `\n  memory ${memory.id.slice(0, 8)}: ${memory.content}`;
-  }
   return line;
 }
 
@@ -163,7 +156,7 @@ export async function codeHint(map: CodeMap, body: Hint, shown: Set<string>) {
     return new Set(rows.map((r) => r.path)).size > 2 ? [] : rows;
   }
 
-  const lines = source === 'prompt' ? promptPlaces(map, body, definitions) : [];
+  const lines = source === 'prompt' ? map.db.transaction(() => promptPlaces(map, body, definitions))() : [];
   if (source === 'search') {
     const names = new Set<string>();
     for (const part of patterns(text).flatMap((p) => p.split(/\\?\|/))) {
@@ -172,16 +165,21 @@ export async function codeHint(map: CodeMap, body: Hint, shown: Set<string>) {
       if (!name || !(hump.test(name) || name.includes('_'))) continue;
       const key = JSON.stringify([session, name]);
       if (names.has(name) || (session && shown.has(key))) continue;
-      const rows = definitions(name);
-      if (!rows.length) continue;
-      const line = await searchLine(map, ns, name, rows);
+      const match = map.db.transaction(() => {
+        const rows = definitions(name);
+        if (!rows.length) return;
+        return { line: searchLine(map, name, rows), targets: rows.map(({ path }) => ({ kind: 'symbol' as const, path, name })) };
+      })();
+      if (!match) continue;
+      const { memories: [memory] } = await linkedMemories(map, brain, ns, match.targets, 1, false);
+      if (memory && !memory.file) match.line += `\n  memory ${memory.id.slice(0, 8)}: ${memory.content}`;
       if (session) {
         if (shown.has(key)) continue;
         if (shown.size >= 4096) shown.delete(shown.values().next().value!);
         shown.add(key);
       }
       names.add(name);
-      lines.push(line);
+      lines.push(match.line);
       if (lines.length === 2) break;
     }
   }

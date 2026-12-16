@@ -7,6 +7,8 @@ import { resolveEdges, resolveRequests } from './graph.js';
 import { getParser, languages, type Lang } from './parser.js';
 import type { IndexReport } from './types.js';
 
+// Bump when stored parser observations or resolution rules change.
+const INDEX_FORMAT = 2;
 const extensions = new Map<string, Lang>(Object.entries(languages));
 const jsExtensions = Object.keys(languages).filter((ext) => /\.[cm]?[jt]sx?$/.test(ext));
 const ignored = new Set(['node_modules', 'dist', 'build']);
@@ -30,6 +32,7 @@ function walk(root: string, dir = ''): string[] {
 function listFiles(root: string) {
   const git = spawnSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
     cwd: root,
+    env: { ...process.env, GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined },
     encoding: 'utf8',
     timeout: 60_000,
     maxBuffer: 64 * 1024 * 1024,
@@ -45,20 +48,17 @@ function relative(root: string, file: string) {
   return rel.split(path.sep).join('/');
 }
 
-function readBytes(root: string, file: string, maxSize = Infinity) {
+function readBytes(root: string, file: string) {
   const full = path.join(root, file);
   const stat = lstatSync(full, { throwIfNoEntry: false });
-  if (!stat?.isFile() || stat.size > maxSize || !relative(root, realpathSync(full))) return;
+  if (!stat?.isFile() || stat.size > 1024 * 1024 || !relative(root, realpathSync(full))) return;
   return readFileSync(full);
 }
 
 export function readSource(root: string, file: string) {
-  const bytes = readBytes(root, file, 1024 * 1024);
+  const bytes = readBytes(root, file);
   if (!bytes) return;
-  // Invalidate JS/TS entries parsed before routes and JSX once, including unchanged callers.
-  const hash = createHash('sha256');
-  if (jsExtensions.includes(posix.extname(file))) hash.update('next-routes-jsx-v1\0');
-  return { hash: hash.update(bytes).digest('hex'), bytes };
+  return { hash: createHash('sha256').update(bytes).digest('hex'), bytes };
 }
 
 const docEntry = /^(\s*)(?:(?:[-*]|\d+\.)\s+)?(?:\*\*|__)?`([^`]+)`(?:\*\*|__)?\s*[-—–:]\s*(.*)$/;
@@ -88,12 +88,14 @@ function replaceDescriptions(db: Database, ns: string, root: string, docs: strin
     const dir = posix.dirname(doc);
     const depth = doc.split('/').length - 1;
     for (let i = 0; i < lines.length; i++) {
+      if (lines[i]!.length > 2000) continue;
       const match = docEntry.exec(lines[i]!);
       if (!match || posix.isAbsolute(match[2]!)) continue;
       let text = match[3]!;
       while (i + 1 < lines.length) {
         const next = lines[i + 1]!;
         if (
+          next.length > 2000 ||
           next.search(/\S/) <= match[1]!.length ||
           /^\s*(?:[-*]|\d+\.)\s+/.test(next) ||
           docEntry.test(next)
@@ -140,7 +142,7 @@ function readAliases(root: string, listed: string[]): Aliases {
   const aliases: Aliases = [];
   for (const file of listed) {
     if (!configName.test(posix.basename(file)) || posix.basename(file) === 'package.json') continue;
-    const text = readBytes(root, file, 1024 * 1024)?.toString('utf8') ?? '';
+    const text = readBytes(root, file)?.toString('utf8') ?? '';
     // Comments and trailing commas are legal here; "@/*" inside a string is not a comment.
     const json = text
       .replace(/("(?:\\.|[^"\\])*")|\/\/.*|\/\*[\s\S]*?\*\//g, '$1')
@@ -209,20 +211,26 @@ type Options = { namespace: string; root: string; files?: string[] };
 
 export async function indexFiles(db: Database, opts: Options): Promise<IndexReport> {
   const start = performance.now();
-  const { namespace: ns, files } = opts;
+  const { namespace: ns } = opts;
   const root = realpathSync(opts.root);
   const parse = await getParser();
-  const listed = listFiles(root);
+  const listed = listFiles(root).sort();
   const aliases = readAliases(root, listed);
   // Packages of this repository import each other by name; those names stay searchable.
-  const packages = listed
-    .filter((file) => posix.basename(file) === 'package.json')
-    .flatMap((file) => /^\s*"name"\s*:\s*"([^"]+)"/m.exec(readBytes(root, file, 1024 * 1024)?.toString('utf8') ?? '')?.[1] ?? []);
-  const paths = new Set(
-    (files ?? listed)
-      .map((file) => relative(opts.root, file))
-      .filter((file) => extensions.has(posix.extname(file)))
-  );
+  const packages: string[] = [];
+  for (const file of listed) {
+    if (posix.basename(file) !== 'package.json') continue;
+    const content = readBytes(root, file);
+    if (!content) continue;
+    try {
+      const name = JSON.parse(content.toString('utf8'))?.name;
+      if (typeof name === 'string' && name) packages.push(name);
+    } catch {
+      // Invalid manifests contribute no workspace name.
+    }
+  }
+  const fingerprint = createHash('sha256')
+    .update(JSON.stringify([INDEX_FORMAT, aliases, packages.sort(), root])).digest('hex');
 
   const location = db.prepare<[string, string, string], { id: number; content_hash: string }>(
     'SELECT id, content_hash FROM nodes WHERE namespace = ? AND kind = ? AND path = ?'
@@ -287,8 +295,14 @@ export async function indexFiles(db: Database, opts: Options): Promise<IndexRepo
     const external = new Set<string>();
     for (const { specifier, bindings } of sources) {
       const candidates = importPaths(file, specifier, lang, aliases);
-      if (candidates.length) addSource.run(id, JSON.stringify(candidates), JSON.stringify(bindings));
-      else if (!packages.some((name) => specifier === name || specifier.startsWith(name + '/'))) {
+      const bare = (lang === 'typescript' || lang === 'javascript' || lang === 'tsx')
+        && !/^\.{1,2}(\/|$)/.test(specifier)
+        && !packages.some((name) => specifier === name || specifier.startsWith(name + '/'));
+      if (candidates.length) {
+        // Recheck alias-only bindings at link time: their target can appear or disappear.
+        const names = bare ? bindings.map((b) => ({ ...b, aliasOnly: true })) : bindings;
+        addSource.run(id, JSON.stringify(candidates), JSON.stringify(names));
+      } else if (bare) {
         for (const { local } of bindings) external.add(local);
       }
     }
@@ -305,16 +319,18 @@ export async function indexFiles(db: Database, opts: Options): Promise<IndexRepo
     .transaction(() => {
       let filesParsed = 0;
       let filesRemoved = 0;
-      const project =
-        location.get(ns, 'project', '')?.id ??
-        Number(
-          addNode.run(ns, 'project', path.basename(root), '', null, null, null).lastInsertRowid
-        );
-      db.prepare('UPDATE nodes SET root = ?, name = ? WHERE id = ?').run(
-        root,
-        path.basename(root),
-        project
+      const previousProject = location.get(ns, 'project', '');
+      const rebuild = previousProject?.content_hash !== fingerprint;
+      const files = rebuild ? undefined : opts.files;
+      const paths = new Set(
+        (files ?? listed)
+          .map((file) => relative(opts.root, file))
+          .filter((file) => extensions.has(posix.extname(file)))
       );
+      const project = previousProject?.id ??
+        Number(addNode.run(ns, 'project', path.basename(root), '', null, null, null).lastInsertRowid);
+      db.prepare('UPDATE nodes SET root = ?, name = ?, content_hash = ? WHERE id = ?')
+        .run(root, path.basename(root), fingerprint, project);
 
       if (!files) {
         const previous = db
@@ -330,7 +346,7 @@ export async function indexFiles(db: Database, opts: Options): Promise<IndexRepo
       for (const file of paths) {
         const old = location.get(ns, 'file', file);
         const source = readSource(root, file);
-        if (old && old.content_hash === source?.hash) continue;
+        if (!rebuild && old && old.content_hash === source?.hash) continue;
         if (old) remove.run(old.id);
         if (!source) {
           if (old) filesRemoved++;
@@ -350,7 +366,7 @@ export async function indexFiles(db: Database, opts: Options): Promise<IndexRepo
               )
           `
         ).run({ ns });
-        resolveEdges(db, ns);
+        resolveEdges(db, ns, listed);
       }
       resolveRequests(db, ns);
       replaceDescriptions(db, ns, root, listed.filter((file) => docName.test(file)));

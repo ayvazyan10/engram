@@ -172,7 +172,7 @@ function writeMcpClientConfig(target: Extract<McpClientTarget, { kind: 'file' }>
       const existing = configObject(mcp.engram, 'mcp.engram');
       const environment = mergeMcpEnv(configObject(existing.environment, 'mcp.engram.environment'), entry.env);
       return { ...current, mcp: { ...mcp, engram: {
-        type: 'local', command: [entry.command, ...entry.args], environment, enabled: true,
+        enabled: true, ...existing, type: 'local', command: [entry.command, ...entry.args], environment,
       } } };
     });
   }

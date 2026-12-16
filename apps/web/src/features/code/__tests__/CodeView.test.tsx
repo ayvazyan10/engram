@@ -152,6 +152,25 @@ describe('Code overview', () => {
     expect(useRouteStore.getState().route.params).toEqual({ file: PATH, sym: 'setApprovalMode' });
   });
 
+  it('opens a found file as a file and a found folder as its area', async () => {
+    vi.mocked(api.codeSearch).mockResolvedValue({
+      hits: [
+        { name: 'http.ts', kind: 'file', path: 'lib/dev-agent/http.ts', line: null, area: 'dev-agent' },
+        { name: 'dev-agent', kind: 'module', path: 'lib/dev-agent', line: null, area: 'dev-agent' },
+      ],
+      suggestions: [],
+    });
+    render(<CodeView />);
+    await screen.findByRole('table');
+    const field = screen.getByRole('searchbox', { name: 'Search code' });
+    fireEvent.change(field, { target: { value: 'http.ts' } });
+    expect(await screen.findByRole('link', { name: /^Open file/ })).toHaveAttribute('href', '#/code?file=lib%2Fdev-agent%2Fhttp.ts');
+    expect(screen.getByText('file in lib/dev-agent/http.ts')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /module, lib\/dev-agent/ })).toHaveAttribute('href', '#/code?area=dev-agent');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(useRouteStore.getState().route.params).toEqual({ file: 'lib/dev-agent/http.ts' });
+  });
+
   it('offers near names on a miss, and Escape clears the search', async () => {
     vi.mocked(api.codeSearch).mockResolvedValue({
       hits: [],
@@ -233,7 +252,7 @@ describe('Code file', () => {
     render(<CodeView />);
     expect(await screen.findByRole('heading', { level: 1, name: 'conversations.ts' })).toBeInTheDocument();
     expect(await screen.findByText('Who calls it')).toBeInTheDocument();
-    expect(api.codeSymbol).toHaveBeenCalledWith('/r/app', PATH, 'HttpError');
+    expect(api.codeSymbol).toHaveBeenCalledWith('/r/app', PATH, 'HttpError', undefined);
     const callers = screen.getAllByRole('link', { name: /learn|serve/ }).filter((a) => a.closest('.cd-callers'));
     expect(callers.map((a) => a.textContent)).toEqual(['1learnsame file0.9, same file', '2servelib/dev-agent/http.ts0.5, unique name']);
     expect(screen.getByText('one step away,', { exact: false })).toBeInTheDocument();
@@ -290,6 +309,8 @@ describe('Code file', () => {
     expect(screen.getAllByRole('button', { name: /^m\s*constructor/ }).map((r) => r.getAttribute('aria-current'))).toEqual([null, 'true']);
     const on = within(why).getByRole('heading', { name: /On constructor/ }).parentElement!;
     expect(within(on).getByRole('button', { name: /conversations constructor/ })).toBeInTheDocument();
+    // Callers and reach belong to the picked definition, not to the first one of that name.
+    await waitFor(() => expect(api.codeSymbol).toHaveBeenLastCalledWith('/r/app', PATH, 'constructor', 140));
     expect(within(why).queryByRole('heading', { name: /Elsewhere in this file/ })).not.toBeInTheDocument();
   });
 
@@ -297,7 +318,7 @@ describe('Code file', () => {
     go(`#/code?file=${encodeURIComponent(PATH)}`);
     render(<CodeView />);
     await screen.findByText('Who calls it');
-    expect(api.codeSymbol).toHaveBeenCalledWith('/r/app', PATH, 'HttpError');
+    expect(api.codeSymbol).toHaveBeenCalledWith('/r/app', PATH, 'HttpError', undefined);
     fireEvent.keyDown(window, { key: 'j' });
     expect(useRouteStore.getState().route.params.sym).toBe('status');
     fireEvent.keyDown(window, { key: 'k' });

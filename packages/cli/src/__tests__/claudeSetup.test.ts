@@ -156,7 +156,7 @@ describe('readJson', () => {
   it('parses a valid file', () => {
     const f = path.join(dir, 'ok.json');
     fs.writeFileSync(f, JSON.stringify({ mcpServers: { engram: { command: 'node' } } }));
-    expect(readJson(f).mcpServers.engram.command).toBe('node');
+    expect(readJson(f)).toHaveProperty('mcpServers.engram.command', 'node');
   });
 });
 
@@ -338,6 +338,10 @@ describe('rendered hook scripts', () => {
 response="$CALLS.project"
 [ -s "$CALLS" ] && response="$CALLS.shared"
 jq -cn --args '$ARGS.positional' -- "$@" >> "$CALLS"
+if [[ "$*" == *"-H @- -d @/dev/fd/3"* ]]; then
+  cat >> "$CALLS.headers"
+  jq -c . /dev/fd/3 >> "$CALLS.bodies" || exit 1
+fi
 [ "$FAIL_CURL" = 1 ] && exit 1
 if [[ "$*" == *"/api/code/hint"* ]]; then
   response="$CALLS.hint"
@@ -347,6 +351,10 @@ if [ -f "$response" ]; then cat "$response"; else printf '{}'; fi
 `, { mode: 0o755 });
   });
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  function bodies() {
+    return fs.readFileSync(calls + '.bodies', 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  }
 
   function run(file: string, cwd: string, fail = false): { status: number | null; stdout: string } {
     const transcript = path.join(dir, 'transcript');
@@ -369,7 +377,7 @@ if [ -f "$response" ]; then cat "$response"; else printf '{}'; fi
     try {
       const result = spawnSync('bash', [script], { stdio: [stdin, stdout, 'ignore'], timeout: 5000,
         env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, CALLS: calls, FAIL_CURL: fail ? '1' : '0',
-          ENGRAM_HOME: dir, ENGRAM_API: '', ENGRAM_SOURCE: '', ENGRAM_RECALL_MIN_SIM: '', ENGRAM_RECALL_MAX_GAP: gap } });
+          ENGRAM_HOME: dir, ENGRAM_API_KEY: 'fixture-token', ENGRAM_API: '', ENGRAM_SOURCE: '', ENGRAM_RECALL_MIN_SIM: '', ENGRAM_RECALL_MAX_GAP: gap } });
       expect(result.error).toBeUndefined();
       return { status: result.status, stdout: fs.readFileSync(outputPath, 'utf8') };
     } finally {
@@ -382,7 +390,7 @@ if [ -f "$response" ]; then cat "$response"; else printf '{}'; fi
     if (git) expect(spawnSync('git', ['init', '-q', dir], { stdio: 'ignore', timeout: 3000 }).status).toBe(0);
     expect(run('engram-session-end.sh', dir).status).toBe(0);
     const args: string[] = JSON.parse(fs.readFileSync(calls, 'utf8'));
-    const body = JSON.parse(args[args.indexOf('-d') + 1]);
+    const body = JSON.parse(args[args.indexOf('-d') + 1]!);
     expect(body.namespace).toBe(fs.realpathSync(dir));
     expect(args).toContain('--max-time');
   });
@@ -414,7 +422,7 @@ if [ -f "$response" ]; then cat "$response"; else printf '{}'; fi
     const hint = args.pop()!;
     expect(hint).toContain('http://example/api/code/hint');
     expect(hint[hint.indexOf('--max-time') + 1]).toBe('1');
-    expect(JSON.parse(hint[hint.indexOf('-d') + 1]!)).toEqual({
+    expect(bodies()[2]).toEqual({
       ns: fs.realpathSync(dir), source: 'prompt', text: query, memoryIds: [shared.id],
     });
     expect(fs.readFileSync(path.join(dir, 'logs', 'recall.log'), 'utf8')).not.toContain(shared.id);
@@ -422,7 +430,7 @@ if [ -f "$response" ]; then cat "$response"; else printf '{}'; fi
       expect(call[call.indexOf('-X') + 1]).toBe('POST');
       expect(call).toContain('http://example/api/search');
     }
-    expect(args.map((call) => JSON.parse(call[call.indexOf('-d') + 1]!))).toEqual([
+    expect(bodies().slice(0, 2)).toEqual([
       { query, threshold: 0.35, topK: 20, namespace: fs.realpathSync(dir) },
       { query, threshold: 0.35, topK: 20, global: true, types: ['semantic', 'procedural'] },
     ]);
@@ -444,8 +452,7 @@ if [ -f "$response" ]; then cat "$response"; else printf '{}'; fi
     const output = JSON.parse(result.stdout).hookSpecificOutput;
     expect(output.hookEventName).toBe('UserPromptSubmit');
     expect(output.additionalContext).toEqual(withMemory ? expect.stringContaining('Decision.\n\n' + text) : text);
-    const args = JSON.parse(fs.readFileSync(calls, 'utf8').trim().split('\n').at(-1)!);
-    expect(JSON.parse(args[args.indexOf('-d') + 1]).memoryIds).toEqual(withMemory ? [row.id] : []);
+    expect(bodies().at(-1).memoryIds).toEqual(withMemory ? [row.id] : []);
   });
 
   it('skips unrelated Bash calls and sends the actual command with the worktree namespace', () => {
@@ -471,8 +478,11 @@ esac
     } });
     const args = JSON.parse(fs.readFileSync(calls, 'utf8'));
     expect(args).toContain('http://example/api/code/hint');
+    expect(JSON.stringify(args)).not.toContain('computeTotal');
+    expect(fs.readFileSync(calls + '.headers', 'utf8')).toBe('Authorization: Bearer fixture-token\n');
     expect(args[args.indexOf('--max-time') + 1]).toBe('1');
-    expect(JSON.parse(args[args.indexOf('-d') + 1])).toEqual({
+    expect(args[args.indexOf('-d') + 1]).toBe('@/dev/fd/3');
+    expect(bodies()[0]).toEqual({
       ns: '/main checkout', source: 'search', text: command, session: 'main:worker',
     });
   });
@@ -483,13 +493,25 @@ esac
     const input = JSON.stringify({ tool_name: 'Grep', tool_input: { pattern: 'getCost|setCost' }, session_id: 'main' });
     expect(execute(script, input)).toEqual({ status: 0, stdout: '' });
     const args = JSON.parse(fs.readFileSync(calls, 'utf8'));
-    expect(JSON.parse(args[args.indexOf('-d') + 1])).toEqual({
+    expect(args[args.indexOf('-d') + 1]).toBe('@/dev/fd/3');
+    expect(bodies()[0]).toEqual({
       ns: "team's repo", source: 'search', text: 'getCost|setCost', session: 'main',
     });
     for (const response of ['{"text":null}', 'garbage']) {
       fs.writeFileSync(calls + '.hint', response);
       expect(execute(script, input)).toEqual({ status: 0, stdout: '' });
     }
+  });
+
+  it('keeps long prompts and headers off argv on both searches and the hint', () => {
+    const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-recall.sh', 'http://example');
+    const prompt = 'private-project.ts ' + 'z'.repeat(150000);
+    fs.writeFileSync(calls + '.project', '{"results":[]}');
+    fs.writeFileSync(calls + '.shared', '{"results":[]}');
+    expect(execute(script, JSON.stringify({ cwd: dir, prompt })).status).toBe(0);
+    expect(fs.readFileSync(calls, 'utf8')).not.toMatch(/private-project|fixture-token/);
+    expect(fs.readFileSync(calls + '.headers', 'utf8')).toBe('Authorization: Bearer fixture-token\n'.repeat(3));
+    expect(bodies()).toMatchObject([{ query: prompt }, { query: prompt }, { text: prompt.slice(0, 20000) }]);
   });
 
   it('logs a short phatic prompt without searching', () => {

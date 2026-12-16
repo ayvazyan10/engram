@@ -12,17 +12,27 @@ Versioning: [Semantic Versioning](https://semver.org/)
 ### Added
 
 - `engram setup` enables code map tools by default, keeps a client's existing setting, and turns it off with `--no-code-map`. In eligible git projects the agent asks once for permission to index and install a post-commit hook. `engram map on` and `engram map off` change the decision per project.
-- **Code map sees React components and path aliases.** `<Panel />` is a call of `Panel`, `@/lib/x` resolves through tsconfig `paths`, and names imported from outside packages no longer match project symbols by accident. The first index after the update reparses every JS/TS file.
+- **Code map sees React components and path aliases.** `<Panel />` is a call of `Panel`, `@/lib/x` resolves through tsconfig `paths`, and names imported from outside packages no longer match project symbols by accident. The first index after the update reparses all supported files.
 - Indexed projects now announce the code map in MCP instructions when enabled. Claude Code hooks show relevant locations beside recalled memories and callers after exact symbol searches. `engram map stats` counts hints separately.
-- **Code map.** `engram map index` builds a tree-sitter index of a git repository in `codemap.db` next to the memory database; `engram map hook install` keeps it fresh after each commit and `engram map stats` shows usage. With `ENGRAM_CODEMAP=1` the MCP server adds a `code_map` tool (where a name is defined, who calls a symbol, what a change affects, file and directory outlines) that also returns the memories linked to the code, and `store_memory` accepts `code_refs` to link a memory to files and symbols. Without the variable the tool list and the `store_memory` schema are unchanged.
+- **Code map.** `engram map index` builds a tree-sitter index of a git repository in `codemap.db` next to the memory database; `engram map hook install` keeps it fresh after each commit and `engram map stats` shows usage. With `ENGRAM_CODEMAP=1` the MCP server adds a `code_map` tool (where a name is defined, who calls a symbol, what a change may affect, file and directory outlines) that also returns the memories linked to the code, and `store_memory` accepts `code_refs` to link a memory to files and symbols. Without the variable the tool list and the `store_memory` schema are unchanged.
 - **Code map links memories by their text.** `engram map index` and `store_memory` link memories to the files and symbols they name (repo paths, `path:symbol`, unique names written as code), marked `inferred` in `code_map` answers after explicit `code_refs`.
 - **`search_memory` accepts `limit`** as an alias of `topK` (same 1–50 bounds); `topK` wins when both are given.
+- `GET /api/code/symbol` accepts a positive `line` to select one definition and its callers, impact and linked memories.
 
 ### Changed
 
+- Code map offers name the checkout and skip explicit namespaces. Private post-commit hooks refresh the main checkout incrementally, retaining the installation's database and namespace. Enabled MCP sessions also refresh existing maps in the background unless declined.
+- A project fingerprint forces a full reparse on index format, alias, workspace package name or checkout changes, including on partial updates.
 - **Compact `code_map` answers.** Nodes leave out `id` and `lang` (the file extension gives it) and print `stale` only when true; outlines of a file leave out each symbol's `path`, and outlines of a directory give each file a `symbols` count.
 - **`code_map` suggests near names on a `where` miss.** Up to five `suggestions` (name, kind, path) that share a camelCase, snake_case or kebab-case part with the query or that the query starts with.
 - **Smaller memory list in `code_map`.** Three linked memories by default (`memory_limit` 0–10), explicit first then newest, as previews of up to 160 characters cut at a word; `moreMemories` counts the rest, and memory-file mirrors preview from their description.
+
+### Fixed
+
+- Code map answers filter inaccessible memories before ranking. Caller, impact and hint lookups use consistent snapshots. Schema updates are atomic and background indexing no longer blocks MCP answers on optional writes.
+- Hook installation preserves existing shell scripts and skips shared or incompatible hooks. Recall and search hints pass bodies through file descriptors, including long prompts.
+- Code indexing bounds Markdown scans, reads workspace JSON regardless of formatting, filters unresolved wildcard aliases and non-request URL arguments, and excludes session summaries from inferred links.
+- OpenCode setup preserves the existing enabled state and custom fields.
 
 ## [0.17.0] — 2026-12-10
 
