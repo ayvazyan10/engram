@@ -84,7 +84,7 @@ log_recall() {
     --argjson result "${RESULT:-null}" '
     {ts: (now | todateiso8601), $project, $words}
     + (if $hash != "" then {promptSha:$hash} else {} end)
-    + ($result // {candidates:[], injected:[]} | del(.output))') || return
+    + ($result // {candidates:[], injected:[]} | del(.output, .memoryIds))') || return
   printf '%s\n' "$line" >> "$file" || return
   if [ "$(wc -c < "$file")" -gt 5242880 ]; then
     tail -n 5000 "$file" > "$file.$$.tmp" && mv "$file.$$.tmp" "$file"
@@ -144,7 +144,7 @@ RESULT=$(printf '%s' "$RES" | jq -c --argjson min "$MIN_SIM" --argjson gap "$GAP
   | map(select(.score >= $min))
   | .[0].score as $top
   | .[:3] | map(select(.score >= ($top - $gap)))
-  | { $candidates, injected: ids, output: (
+  | { $candidates, injected: ids, memoryIds: map(.id), output: (
     if length == 0 then null else length as $count
       | map("[\(.id[:8]) · \(.createdAt[:10]) · sim \(.score | sim2) · \((.source // "unknown") | gsub("[\r\n]+"; " "))] \(.text)"
             | .[:(2498 / $count | floor)])
@@ -156,5 +156,17 @@ RESULT=$(printf '%s' "$RES" | jq -c --argjson min "$MIN_SIM" --argjson gap "$GAP
   )}
 ') || exit 0
 
-jq -cj '.output // empty' <<<"$RESULT"
+HINT=""
+if [ -n "$PROJECT" ]; then
+  if BODY=$(jq -c --arg ns "$PROJECT" --arg text "$PROMPT" '{ $ns, source:"prompt", text:$text[:20000], memoryIds }' <<<"$RESULT") &&
+      RESPONSE=$(curl -fsS --max-time 1 -X POST "${ENGRAM_API}/api/code/hint" \
+        -H "Content-Type: application/json" -H @- -d "$BODY" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}"); then
+    HINT=$(jq -ers 'if length == 1 then .[0].text | strings | select(length > 0) else empty end' <<<"$RESPONSE") || HINT=""
+  fi
+fi
+jq -cj --arg hint "$HINT" '
+  if $hint == "" then .output // empty
+  elif .output then .output | .hookSpecificOutput.additionalContext += ("\n\n" + $hint)
+  else {hookSpecificOutput: {hookEventName:"UserPromptSubmit", additionalContext:$hint}} end
+' <<<"$RESULT"
 exit 0

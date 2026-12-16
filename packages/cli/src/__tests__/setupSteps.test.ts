@@ -300,7 +300,10 @@ describe('setupClaudeCode', () => {
     const settings = JSON.parse(fs.readFileSync(paths.settings, 'utf8'));
     const commands = Object.values(settings.hooks as Record<string, Array<{ hooks: Array<{ command: string }> }>>)
       .flatMap((entries) => entries.flatMap((e) => e.hooks.map((h) => h.command)));
-    expect(commands).toHaveLength(4);
+    expect(commands).toHaveLength(5);
+    expect(settings.hooks.PostToolUse[1]).toMatchObject({ matcher: 'Bash|Grep', hooks: [{
+      timeout: 5, command: expect.stringContaining('engram-code-hint.sh'),
+    }] });
     expect(settings.hooks.PostToolUse[0].matcher).toBe('Write|Edit|MultiEdit');
     for (const command of commands) {
       // The registered command is shell-quoted so a home directory with spaces works.
@@ -336,6 +339,8 @@ describe('setupClaudeCode', () => {
       expect(updated.hooks.SessionStart[0].hooks[0].timeout).toBe(10);
       expect(updated.hooks.PostToolUse).toEqual([{ matcher: 'Write|Edit|MultiEdit', hooks: [{
         type: 'command', timeout: 15, command: expect.stringContaining('engram-memory-mirror.sh'),
+      }] }, { matcher: 'Bash|Grep', hooks: [{
+        type: 'command', timeout: 5, command: expect.stringContaining('engram-code-hint.sh'),
       }] }]);
       expect(updated.hooks.UserPromptSubmit).toHaveLength(1);
       expect(updated.hooks.UserPromptSubmit[0].hooks[0].command).toContain(hooksDir);

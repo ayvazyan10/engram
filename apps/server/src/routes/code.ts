@@ -3,6 +3,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { CodeMap, defaultCodeMapPath, resolveDbPath, type CodeNodeRef } from '@engram-ai-memory/core';
 import { linkedMemories } from '@engram-ai-memory/mcp/dist/codemap-tool.js';
 import { brain } from '../index.js';
+import { codeHint, type Hint } from '../lib/code/hint.js';
 import { strictObjectBody, strictQueryString } from '../lib/strictBody.js';
 import { areaData, foldersFor, overrides, overview, projectRefs, sentence, visibleIds, type Override } from '../lib/code/areas.js';
 
@@ -74,6 +75,26 @@ export const codeRoutes: FastifyPluginAsync = async (app) => {
       return reply.code(404).send({ error: 'not_indexed' });
     }
   });
+
+  const shown = new Set<string>();
+  app.post<{ Body: Hint }>('/code/hint', {
+    schema: { tags: ['code'], body: {
+      type: 'object', required: ['ns', 'source', 'text'], additionalProperties: false,
+      properties: {
+        ns: requiredString, source: { enum: ['prompt', 'search'] },
+        text: { type: 'string', maxLength: 20000 },
+        memoryIds: { type: 'array', maxItems: 10, items: requiredString },
+        session: { type: 'string', maxLength: 200 },
+      },
+    } },
+    preValidation: [strictQueryString([]), strictObjectBody(['ns', 'source', 'text', 'memoryIds', 'session'], ['memoryIds']),
+      async (req, reply) => {
+        const { memoryIds, ...fields } = req.body;
+        if (Object.values(fields).some((v) => typeof v !== 'string') || memoryIds?.some((id) => typeof id !== 'string')) {
+          return reply.code(400).send({ error: 'Expected string values' });
+        }
+      }],
+  }, async (req) => ({ text: await codeHint(map, req.body, shown) }));
 
   app.get('/code/projects', query(), async () => {
     if (!map) return { projects: [] };

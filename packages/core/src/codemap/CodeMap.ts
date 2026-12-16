@@ -37,6 +37,20 @@ export class CodeMap {
   // Atlas runs aggregate queries on the same connection as the graph lookups.
   private constructor(readonly db: Database.Database) {}
 
+  /** Probe an existing index without creating a database or running migrations. */
+  static projectCounts(dbPath: string, namespace: string) {
+    const db = new Database(dbPath, { readonly: true, fileMustExist: true });
+    try {
+      return db.prepare<[string], { files: number; symbols: number }>(`
+        SELECT (SELECT count(*) FROM nodes WHERE namespace = p.namespace AND kind = 'file') AS files,
+               (SELECT count(*) FROM nodes WHERE namespace = p.namespace AND kind = 'symbol') AS symbols
+        FROM nodes p WHERE namespace = ? AND kind = 'project'
+      `).get(namespace);
+    } finally {
+      db.close();
+    }
+  }
+
   static open(dbPath: string): CodeMap {
     const db = new Database(dbPath);
     db.exec(schema);

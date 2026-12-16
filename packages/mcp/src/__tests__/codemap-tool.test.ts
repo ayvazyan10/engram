@@ -18,7 +18,7 @@ import path from 'path';
 import os from 'os';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { getCodeMap } from '../codemap-tool.js';
+import { codeMapInstruction, getCodeMap } from '../codemap-tool.js';
 import { cleanupTestDb } from '../test-helpers/cleanupTestDb.js';
 
 const NAMESPACE = 'codemap-tool-project';
@@ -90,6 +90,12 @@ afterAll(async () => {
 });
 
 describe('before indexing', () => {
+  it('does not advertise a map or create the database on startup', () => {
+    expect(client.getInstructions()).not.toContain('code map');
+    expect(fs.existsSync(path.join(tmpDir, 'codemap.db'))).toBe(false);
+    expect(codeMapInstruction(undefined)).toBe('');
+  });
+
   it('lists code_map and the code_refs field on store_memory', async () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name)).toContain('code_map');
@@ -108,6 +114,32 @@ describe('before indexing', () => {
 describe('indexed repository', () => {
   beforeAll(async () => {
     await getCodeMap().index({ root: repo, namespace: NAMESPACE, files: ['src/util.ts', 'src/main.ts'] });
+  });
+
+  it('advertises only an enabled map for the process namespace and fits the client limit', async () => {
+    expect(codeMapInstruction('unindexed')).toBe('');
+    vi.stubEnv('ENGRAM_CODEMAP', '0');
+    try {
+      expect(codeMapInstruction(NAMESPACE)).toBe('');
+    } finally {
+      vi.stubEnv('ENGRAM_CODEMAP', '1');
+    }
+    const notice = 'Engram v0.18.0 is available (installed v0.17.0). Offer the user to run `engram update`.';
+    const { createServer } = await import('../server.js');
+    const server = createServer(notice);
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const other = new Client({ name: 'instructions', version: '1' });
+    try {
+      await server.connect(b);
+      await other.connect(a);
+      const instructions = other.getInstructions()!;
+      expect(instructions.split('\n')[1]).toBe('- This repository has a code map (2 files, 2 symbols). For where a name is defined, who calls it, what a change affects, or what a file or folder holds, use the code_map tool before grep; answers carry the linked memories. Grep stays right for plain text. If code_map is not in your tool list, load it with tool search.');
+      expect(instructions).toContain(notice);
+      expect(instructions.length).toBeLessThan(2048);
+    } finally {
+      await other.close();
+      await server.close();
+    }
   });
 
   it('where finds a symbol by name, honouring limit', async () => {

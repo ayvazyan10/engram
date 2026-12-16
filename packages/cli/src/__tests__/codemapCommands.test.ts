@@ -142,12 +142,16 @@ describe('engram map', () => {
     const codeMap = CodeMap.open(db);
     try {
       codeMap.logUsage({
+        namespace: repo, op: 'hint', query: '', hit: true, resultCount: 2, latencyMs: 3, client: 'hook:prompt',
+      });
+      codeMap.logUsage({
         namespace: repo, op: 'where', query: 'twice', hit: true, resultCount: 1, latencyMs: 7,
       });
     } finally {
       codeMap.close();
     }
     await map('stats', repo);
+    expect(console.log).toHaveBeenCalledWith('  Hints shown: 1  avg 3 ms');
     expect(console.log).toHaveBeenCalledWith(expect.stringMatching(
       /^\s*where\s+calls 1\s+hits 1\s+avg 7 ms$/,
     ));

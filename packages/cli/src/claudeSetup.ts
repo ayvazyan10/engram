@@ -20,6 +20,7 @@ export const CLAUDE_HOOKS: ReadonlyArray<{ event: string; file: string; timeout:
   { event: 'SessionStart', file: 'engram-session-start.sh', timeout: 10 },
   { event: 'SessionEnd', file: 'engram-session-end.sh', timeout: 15 },
   { event: 'PostToolUse', file: 'engram-memory-mirror.sh', timeout: 15, matcher: 'Write|Edit|MultiEdit' },
+  { event: 'PostToolUse', file: 'engram-code-hint.sh', timeout: 5, matcher: 'Bash|Grep' },
 ];
 
 /** A config file that exists but could not be parsed. Never write over one. */

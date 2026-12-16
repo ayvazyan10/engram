@@ -1,6 +1,6 @@
 export type CodeNodeKind = 'project' | 'module' | 'file' | 'symbol';
 export type CodeEdgeKind = 'contains' | 'imports' | 'calls' | 'requests';
-export type CodeMapOp = 'where' | 'who_calls' | 'impact' | 'outline';
+export type CodeMapOp = 'where' | 'who_calls' | 'impact' | 'outline' | 'hint';
 
 export interface CodeNodeRef {
   id: string;

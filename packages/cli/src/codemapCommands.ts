@@ -139,8 +139,12 @@ export function registerMapCommands(program: Command, dbPath: () => string): voi
         console.log(`Namespace: ${namespace}`);
         console.log(project.node ? `Modules:   ${project.children.length}` : 'Not indexed yet: run `engram map index`.');
         const stats = codeMap.usageStats(namespace);
-        if (!stats.length) console.log('No code_map calls yet.');
+        if (!stats.some((s) => s.op !== 'hint')) console.log('No code_map calls yet.');
         for (const s of stats) {
+          if (s.op === 'hint') {
+            console.log(`  Hints shown: ${s.calls}  avg ${Math.round(s.avgLatencyMs)} ms`);
+            continue;
+          }
           console.log(`  ${s.op.padEnd(10)} calls ${s.calls}  hits ${s.hits}  avg ${Math.round(s.avgLatencyMs)} ms`);
         }
       } finally {

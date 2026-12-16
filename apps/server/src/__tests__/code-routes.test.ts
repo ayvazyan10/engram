@@ -381,3 +381,123 @@ describe('Atlas Code routes', () => {
     }
   });
 });
+
+describe('code hints', () => {
+  function hint(text: string, extra: Record<string, unknown> = {}) {
+    return app.inject({ method: 'POST', url: '/api/code/hint', headers,
+      payload: { ns, source: 'prompt', text, ...extra } });
+  }
+  async function search(text: string, session?: string) {
+    const result = await hint(text, { source: 'search', session });
+    expect(result.statusCode, result.body).toBe(200);
+    return result.json().text;
+  }
+
+  it('strictly validates bodies and never creates an absent map', async () => {
+    for (const extra of [{ ns: '' }, { source: 'unknown' }, { other: true }, { text: 1 }, { text: ['x'] },
+      { text: 'x'.repeat(20001) }, { session: 'x'.repeat(201) }, { memoryIds: 'x' }, { memoryIds: [42] },
+      { memoryIds: Array(11).fill('id') }]) {
+      expect((await hint('computeTotal', extra)).statusCode).toBe(400);
+    }
+    expect((await hint('computeTotal')).statusCode).toBe(404);
+    expect(existsSync(mapPath)).toBe(false);
+    await index({ [engine]: source });
+    const missing = await hint('computeTotal', { ns: 'elsewhere' });
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json()).toEqual({ error: 'not_indexed' });
+  });
+
+  it('matches paths, unique filenames and code names in order without guessing prose or tests', async () => {
+    const db = await index({
+      'README.md': '`components/cart/panel.ts` — Cart panel',
+      [engine]: source + '\nfunction render() {}\nconst SAVE_ALL = true;',
+      [panel]: '', [page]: '', 'other/engine.ts': '', 'orders.test.ts': source + '\nfunction onlyTest() {}',
+    });
+    expect((await hint('Check engine.ts render SAVE_ALL onlyTest')).json()).toEqual({ text: null });
+    expect((await hint(`Check panel.ts, computeTotal, computeTotal and ${page} before ${engine}`)).json()).toEqual({
+      text: `Code map, places for this prompt:\n- ${panel}: Cart panel\n- ${engine}:1 computeTotal\n- ${page}`,
+    });
+    expect((await hint('`render` and SAVE_ALL(')).json().text).toBe(
+      `Code map, places for this prompt:\n- ${engine}:2 render\n- ${engine}:3 SAVE_ALL`);
+    expect(db.db.prepare('SELECT op, client, query, result_count FROM usage_log').all()).toEqual([
+      { op: 'hint', client: 'hook:prompt', query: '', result_count: 3 },
+      { op: 'hint', client: 'hook:prompt', query: '', result_count: 2 },
+    ]);
+  });
+
+  it('checks current definitions, link priority, visibility, full IDs and the two-place memory cap', async () => {
+    const db = await index({ [engine]: source, [panel]: 'function showPanel() {}', [page]: '', 'old.ts': '' });
+    const id = '12345678-1234-4234-8234-123456789012';
+    memory(id);
+    memory('archived', { archivedAt: '2026-04-01T00:00:00Z' });
+    memory('hidden', { namespace: 'secret' });
+    vi.spyOn(brain, 'canAccessNamespace').mockImplementation((scope) => scope === ns);
+    for (const other of ['hidden', 'archived', 'deleted']) db.addMemoryRefs(other, ns, [{ path: 'old.ts' }]);
+    db.addMemoryRefs(id, ns, [{ path: page }, { path: 'gone.ts' }, { path: engine, symbol: 'gone' },
+      { path: engine, symbol: 'computeTotal' }]);
+    db.inferMemoryRefs(ns, [{ id, content: panel + ':showPanel' }]);
+    const memoryIds = ['archived', 'hidden', 'deleted'];
+    expect((await hint('Places', { memoryIds: [...memoryIds, id.slice(0, 8)] })).json()).toEqual({ text: null });
+    expect((await hint('Places', { memoryIds: [...memoryIds, id] })).json().text).toBe(
+      `Code map, places for this prompt:\n- ${engine}:1 computeTotal (memory 12345678)\n- ${panel}:1 showPanel (memory 12345678)`);
+    expect((await hint('computeTotal', { memoryIds: [id] })).json().text).toBe(
+      `Code map, places for this prompt:\n- ${engine}:1 computeTotal\n- ${panel}:1 showPanel (memory 12345678)\n- ${page} (memory 12345678)`);
+  });
+
+  it('reports the top callers, an exact live preview and only the first search in each session', async () => {
+    const db = await index({
+      [engine]: source + '\nfunction local() { computeTotal(); }',
+      [panel]: "import { computeTotal } from '../../lib/Orders/engine';\n" +
+        ['alpha', 'beta', 'gamma'].map((name) => `function ${name}() { computeTotal(); }`).join('\n'),
+    });
+    memory('12345678-live', { content: 'Round\nthe result.' });
+    memory('archived', { archivedAt: '2026-04-01T00:00:00Z' });
+    memory('hidden', { namespace: 'secret', createdAt: '2026-02-01T00:00:00Z' });
+    vi.spyOn(brain, 'canAccessNamespace').mockImplementation((scope) => scope === ns);
+    for (const id of ['hidden', 'archived', '12345678-live']) db.addMemoryRefs(id, ns, [{ path: engine, symbol: 'computeTotal' }]);
+    memory('file');
+    db.addMemoryRefs('file', ns, [{ path: engine }]);
+    const line = `Code map: computeTotal is at ${engine}:1-1, 4 callers: local (${engine}:2), alpha (${panel}:2), beta (${panel}:3), +1`;
+    expect(await search("rg -n -g '*.ts' '\\bcomputeTotal\\b' . | head", 'one')).toBe(line + '\n  memory 12345678: Round the result.');
+    expect(await search('git grep -n computeTotal', 'one')).toBeNull();
+    db.removeMemoryRefs('12345678-live');
+    expect(await search('^function computeTotal\\(', 'two')).toBe(line);
+    expect(db.db.prepare('SELECT op, client, query FROM usage_log').all()).toEqual(
+      Array(2).fill({ op: 'hint', client: 'hook:search', query: '' }));
+  });
+
+  it('puts production callers first and calls a match by name alone only possible', async () => {
+    const use = (name: string) => `import { computeTotal } from './lib/Orders/engine';\nfunction ${name}() { computeTotal(); }`;
+    const files = { [engine]: source, 'guess.ts': 'function guess(list) { list.computeTotal(); }' };
+    await index(files);
+    expect(await search('rg computeTotal src')).toBe(
+      `Code map: computeTotal is at ${engine}:1-1, 1 possible caller: guess (guess.ts:1)`);
+    await index({ ...files, 'a.test.ts': use('checks'), 'b.ts': use('works') });
+    expect(await search('rg computeTotal src')).toBe(
+      `Code map: computeTotal is at ${engine}:1-1, 2 callers: works (b.ts:2), checks (a.test.ts:2)`);
+  });
+
+  it('parses multiple file searches and raw alternations, excluding pipe filters and common definitions', async () => {
+    const common = 'function tooCommon() {}';
+    await index({
+      [engine]: source + '\nfunction save_item() {}\nfunction thirdName() {}\nfunction plain() {}\n' + common,
+      'a.ts': common, 'b.ts': common, '__tests__/mock.ts': source,
+    });
+    const first = `Code map: computeTotal is at ${engine}:1-1`;
+    const second = `Code map: save_item is at ${engine}:2-2`;
+    expect(await search('cat log | grep computeTotal 2>/dev/null')).toBeNull();
+    expect(await search('rg "tooCommon|plain|computeTot|.*Name"')).toBeNull();
+    expect(await search('computeTotal|save_item|thirdName')).toBe(first + '\n' + second);
+    expect(await search("grep -En '^const computeTotal\\|save_item(' src")).toBe(first + '\n' + second);
+    expect(await search('git grep -e computeTotal | rg thirdName && egrep -- save_item src')).toBe(first + '\n' + second);
+    expect(await search('rg --regexp=computeTotal --regexp save_item .')).toBe(first + '\n' + second);
+  });
+
+  it('includes both non-test locations and handles dotted calls and file operands after a pipe', async () => {
+    await index({ 'a.ts': source, 'b.ts': source, 'c.spec.ts': source });
+    expect((await hint('cart.computeTotal()')).json().text).toBe(
+      'Code map, places for this prompt:\n- a.ts:1 computeTotal\n- b.ts:1 computeTotal');
+    expect(await search("cat log | rg --glob='*.ts' '^computeTotal$' src")).toBe(
+      'Code map: computeTotal is at a.ts:1-1, b.ts:1-1');
+  });
+});

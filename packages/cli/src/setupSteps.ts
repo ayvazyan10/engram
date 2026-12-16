@@ -324,7 +324,7 @@ export function installClaudeHooks(
     }));
     reportBackup(updateJsonConfig(paths.settings, (current) => installed.reduce(
       (next, h) => registerHook(next, h.event, h.command, h.timeout, h.matcher), current)));
-    ok('Recall, session-start, session-end and memory-mirror hooks installed (~/.engram/hooks/)');
+    ok('Recall, session-start, session-end, memory-mirror and code-hint hooks installed (~/.engram/hooks/)');
     const issue = restHookDependencyIssue();
     if (issue) { warn(issue); skipped.push(issue); }
   } catch (err) {

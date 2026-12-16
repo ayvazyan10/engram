@@ -339,6 +339,10 @@ response="$CALLS.project"
 [ -s "$CALLS" ] && response="$CALLS.shared"
 jq -cn --args '$ARGS.positional' -- "$@" >> "$CALLS"
 [ "$FAIL_CURL" = 1 ] && exit 1
+if [[ "$*" == *"/api/code/hint"* ]]; then
+  response="$CALLS.hint"
+  [ -f "$response" ] || exit 22
+fi
 if [ -f "$response" ]; then cat "$response"; else printf '{}'; fi
 `, { mode: 0o755 });
   });
@@ -406,7 +410,14 @@ if [ -f "$response" ]; then cat "$response"; else printf '{}'; fi
     const result = run('engram-recall.sh', dir);
     expect(result.status).toBe(0);
     const args: string[][] = fs.readFileSync(calls, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
-    expect(args).toHaveLength(2);
+    expect(args).toHaveLength(3);
+    const hint = args.pop()!;
+    expect(hint).toContain('http://example/api/code/hint');
+    expect(hint[hint.indexOf('--max-time') + 1]).toBe('1');
+    expect(JSON.parse(hint[hint.indexOf('-d') + 1]!)).toEqual({
+      ns: fs.realpathSync(dir), source: 'prompt', text: query, memoryIds: [shared.id],
+    });
+    expect(fs.readFileSync(path.join(dir, 'logs', 'recall.log'), 'utf8')).not.toContain(shared.id);
     for (const call of args) {
       expect(call[call.indexOf('-X') + 1]).toBe('POST');
       expect(call).toContain('http://example/api/search');
@@ -415,12 +426,70 @@ if [ -f "$response" ]; then cat "$response"; else printf '{}'; fi
       { query, threshold: 0.35, topK: 20, namespace: fs.realpathSync(dir) },
       { query, threshold: 0.35, topK: 20, global: true, types: ['semantic', 'procedural'] },
     ]);
-    expect(JSON.parse(result.stdout)).toEqual({ hookSpecificOutput: {
+    expect(result.stdout).toBe(JSON.stringify({ hookSpecificOutput: {
       hookEventName: 'UserPromptSubmit', additionalContext: [
         'Engram already recalled 1 memories for this prompt; call recall_context/search_memory only for a targeted lookup with a specific query.',
         '', '[abcdef01 · 2026-11-21 · sim 0.62 · manual] Shared procedure.',
       ].join('\n'),
+    } }));
+  });
+
+  it.each([true, false])('injects prompt places with memories=%s', (withMemory) => {
+    const text = 'Code map, places for this prompt:\n- lib/repo.ts';
+    const row = { id: '12345678-full', score: 0.9, type: 'semantic', content: 'Decision.', createdAt: '2026-11-21' };
+    fs.writeFileSync(calls + '.project', JSON.stringify({ results: withMemory ? [row] : [] }));
+    fs.writeFileSync(calls + '.shared', '{"results":[]}');
+    fs.writeFileSync(calls + '.hint', JSON.stringify({ text }));
+    const result = run('engram-recall.sh', dir);
+    const output = JSON.parse(result.stdout).hookSpecificOutput;
+    expect(output.hookEventName).toBe('UserPromptSubmit');
+    expect(output.additionalContext).toEqual(withMemory ? expect.stringContaining('Decision.\n\n' + text) : text);
+    const args = JSON.parse(fs.readFileSync(calls, 'utf8').trim().split('\n').at(-1)!);
+    expect(JSON.parse(args[args.indexOf('-d') + 1]).memoryIds).toEqual(withMemory ? [row.id] : []);
+  });
+
+  it('skips unrelated Bash calls and sends the actual command with the worktree namespace', () => {
+    const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-code-hint.sh', 'http://example');
+    const input = (command: string) => JSON.stringify({ tool_name: 'Bash', tool_input: { command },
+      cwd: dir, session_id: 'main', agent_id: 'worker' });
+    expect(execute(script, input('ls -la'))).toEqual({ status: 0, stdout: '' });
+    expect(execute(script, input('echo target'))).toEqual({ status: 0, stdout: '' });
+    expect(fs.existsSync(calls)).toBe(false);
+    fs.writeFileSync(path.join(dir, 'git'), `#!/bin/bash
+case "$*" in
+  *--git-common-dir) echo '/main checkout/.git' ;;
+  *--is-bare-repository) echo false ;;
+esac
+`, { mode: 0o755 });
+    const text = 'Code map: computeTotal is at cost.ts:1-3, 0 callers';
+    fs.writeFileSync(calls + '.hint', JSON.stringify({ text }));
+    const command = 'rg -n "computeTotal" src';
+    const result = execute(script, input(command));
+    expect(result.status).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({ hookSpecificOutput: {
+      hookEventName: 'PostToolUse', additionalContext: text,
     } });
+    const args = JSON.parse(fs.readFileSync(calls, 'utf8'));
+    expect(args).toContain('http://example/api/code/hint');
+    expect(args[args.indexOf('--max-time') + 1]).toBe('1');
+    expect(JSON.parse(args[args.indexOf('-d') + 1])).toEqual({
+      ns: '/main checkout', source: 'search', text: command, session: 'main:worker',
+    });
+  });
+
+  it('sends a Grep pattern in the rendered namespace and fails open on null, bad JSON or HTTP errors', () => {
+    const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-code-hint.sh', 'http://example',
+      '', '', { ENGRAM_NAMESPACE: "team's repo", ENGRAM_NAMESPACE_MODE: 'isolated' });
+    const input = JSON.stringify({ tool_name: 'Grep', tool_input: { pattern: 'getCost|setCost' }, session_id: 'main' });
+    expect(execute(script, input)).toEqual({ status: 0, stdout: '' });
+    const args = JSON.parse(fs.readFileSync(calls, 'utf8'));
+    expect(JSON.parse(args[args.indexOf('-d') + 1])).toEqual({
+      ns: "team's repo", source: 'search', text: 'getCost|setCost', session: 'main',
+    });
+    for (const response of ['{"text":null}', 'garbage']) {
+      fs.writeFileSync(calls + '.hint', response);
+      expect(execute(script, input)).toEqual({ status: 0, stdout: '' });
+    }
   });
 
   it('logs a short phatic prompt without searching', () => {
@@ -486,6 +555,15 @@ if [ -f "$response" ]; then cat "$response"; else printf '{}'; fi
     expect(result.stdout).toBe('');
     expect(JSON.parse(fs.readFileSync(path.join(dir, 'logs', 'recall.log'), 'utf8')))
       .toMatchObject({ candidates: [], injected: [] });
+  });
+
+  it('heals an update missing only the code hint script', () => {
+    const script = installHookScript(path.join(__dirname, '../../templates'), dir,
+      'engram-session-start.sh', 'http://example', dir);
+    fs.writeFileSync(path.join(dir, 'engram-memory-mirror.sh'), '');
+    fs.writeFileSync(path.join(dir, 'node'), '#!/bin/bash\necho "$*" >> "$CALLS"\n', { mode: 0o755 });
+    expect(execute(script, '{}').status).toBe(0);
+    expect(fs.readFileSync(calls, 'utf8')).toContain('refresh-local-integrations');
   });
 
   it('passes stdin and safely quoted paths to SessionStart', () => {

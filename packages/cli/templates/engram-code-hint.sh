@@ -1,0 +1,55 @@
+#!/bin/bash
+# Claude Code PostToolUse: after a search for a known name, say where it is, who calls
+# it and what memory explains it. Runs on every Bash call, so most exit at the case below.
+exec 2>/dev/null
+INPUT=$(cat) # bash's own read is ten times slower on a long tool response
+case "$INPUT" in *grep*|*rg*|*Grep*) ;; *) exit 0 ;; esac
+
+DEFAULT_API='__API_BASE__'
+ENGRAM_API="${ENGRAM_API:-$DEFAULT_API}"
+NAMESPACE_MODE=__NAMESPACE_MODE__
+PROJECT=__NAMESPACE__
+BODY=$(jq -ce '
+  (if .tool_name == "Grep" then .tool_input.pattern
+   elif .tool_name == "Bash" then .tool_input.command | strings | select(test("\\b(grep|egrep|rg)\\b"))
+   else empty end | strings | select(length > 0)) as $text
+  | {source:"search", text:$text[:20000]}
+    + (if .session_id then {session:(.session_id + (if .agent_id then ":" + .agent_id else "" end))} else {} end)
+' <<<"$INPUT") || exit 0
+CWD=$(printf '%s' "$INPUT" | jq -r '.cwd | if . == null then "" elif type == "string" then . else error("invalid cwd") end') || exit 0
+case "$NAMESPACE_MODE" in
+  project)
+    if [ -z "$PROJECT" ]; then
+      CWD=$(cd -- "${CWD:-.}" 2>/dev/null && pwd -L) || exit 0
+      git_cmd=(git)
+      if command -v timeout >/dev/null 2>&1; then git_cmd=(timeout 0.5 git); fi
+      if common_dir=$("${git_cmd[@]}" -C "$CWD" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) &&
+          [[ "$common_dir" = /* || "$common_dir" = [A-Za-z]:/* ]]; then
+        if [[ $("${git_cmd[@]}" --git-dir "$common_dir" rev-parse --is-bare-repository 2>/dev/null) = true ]]; then
+          PROJECT="$common_dir"
+        elif [[ "$common_dir" = */.git ]]; then
+          PROJECT="${common_dir%/.git}"
+        fi
+      fi
+      if [ -z "$PROJECT" ]; then
+        PROJECT=$("${git_cmd[@]}" -C "$CWD" rev-parse --show-toplevel 2>/dev/null) || PROJECT=""
+      fi
+      if [ -z "$PROJECT" ]; then
+        case "$CWD" in /|"$HOME") PROJECT="" ;; *) PROJECT="$CWD" ;; esac
+      fi
+    fi
+    ;;
+  filter|isolated) ;;
+  none) PROJECT="" ;;
+  *) exit 0 ;;
+esac
+[ -n "$PROJECT" ] || exit 0
+BODY=$(jq -c --arg ns "$PROJECT" '. + {$ns}' <<<"$BODY") || exit 0
+RESPONSE=$(curl -fsS --max-time 1 -X POST "${ENGRAM_API}/api/code/hint" \
+  -H "Content-Type: application/json" -H @- -d "$BODY" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}") || exit 0
+jq -cjs '
+  if length == 1 then .[0].text | strings | select(length > 0)
+    | {hookSpecificOutput: {hookEventName:"PostToolUse", additionalContext:.}}
+  else empty end
+' <<<"$RESPONSE"
+exit 0

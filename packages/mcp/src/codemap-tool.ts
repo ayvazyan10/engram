@@ -8,6 +8,17 @@ export function codeMapEnabled(): boolean {
   return process.env['ENGRAM_CODEMAP'] === '1';
 }
 
+export function codeMapInstruction(namespace: string | undefined): string {
+  if (!codeMapEnabled() || !namespace) return '';
+  try {
+    const counts = CodeMap.projectCounts(defaultCodeMapPath(resolveDbPath(process.env['ENGRAM_DB_PATH'])), namespace);
+    if (!counts) return '';
+    return `- This repository has a code map (${counts.files} files, ${counts.symbols} symbols). For where a name is defined, who calls it, what a change affects, or what a file or folder holds, use the code_map tool before grep; answers carry the linked memories. Grep stays right for plain text. If code_map is not in your tool list, load it with tool search.`;
+  } catch {
+    return '';
+  }
+}
+
 let codeMap: CodeMap | undefined;
 
 /** The one codemap.db handle, opened next to the memory database on first use. */
@@ -119,7 +130,7 @@ export function preview(content: string): string {
 
 /** Prefer an exact symbol match unless the caller asked for a whole outline. */
 export async function linkedMemories(
-  map: CodeMap, namespace: string, nodes: CodeNodeRef[], limit: number, outline: boolean
+  map: CodeMap, namespace: string, nodes: Pick<CodeNodeRef, 'kind' | 'path' | 'name'>[], limit: number, outline: boolean
 ) {
   if (!limit) return { memories: [], more: 0 };
   const paths = [...new Set(nodes.map((n) => n.path))];
