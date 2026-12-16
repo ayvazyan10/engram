@@ -49,10 +49,6 @@ packages/core/models/
 *.db.bak
 *.db.index
 
-# Desktop extension build artifact
-*.mcpb
-packages/mcpb/.bundle/
-
 # Stray SSH keypair accidentally created in the working tree — never commit
 yes
 yes.pub

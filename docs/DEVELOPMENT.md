@@ -49,9 +49,6 @@ apps/web, packages/vis and adapters/ollama build independently of core
 # Run workspace development scripts (watchers and dev servers)
 pnpm dev
 
-# Pack the Claude Desktop Extension (mcpb validates it; the Python fallback only packs it)
-pnpm pack:mcpb
-
 # Build everything
 pnpm turbo run build
 
@@ -282,10 +279,10 @@ GitHub Actions workflows in `.github/workflows/`:
 
 | Workflow | Trigger | Steps |
 |---|---|---|
-| `ci.yml` | any branch push / PR targeting `master` | install → typecheck → lint → build → generate/apply SQLite migrations → cache or fetch embedding models → coverage with PostgreSQL 16 → validate the Desktop Extension manifest |
-| `release.yml` | push tag `v*` or manual dispatch | require `NPM_TOKEN`, install, build and verify package names. Tag runs publish missing versions of core, mcp, cli and vis. Both triggers build and validate the Desktop bundle. Tag runs create or update the GitHub release with changelog notes and `engram-mcp.mcpb`. |
+| `ci.yml` | any branch push / PR targeting `master` | install → typecheck → lint → build → generate/apply SQLite migrations → cache or fetch embedding models → coverage with PostgreSQL 16 |
+| `release.yml` | push tag `v*` or manual dispatch | require `NPM_TOKEN`, install, build and verify package names. Tag runs publish missing versions of core, mcp, cli and vis. Tag runs create or update the GitHub release with changelog notes. |
 
-The v0.17.0 tag ships core, mcp, cli and the Desktop bundle at 0.17.0. The publish loop checks each package’s own version, including vis at 0.5.0.
+The v0.17.0 tag ships core, mcp and cli at 0.17.0. The publish loop checks each package’s own version, including vis at 0.5.0.
 
 ### Local CI simulation
 
@@ -297,7 +294,6 @@ pnpm turbo run build
 pnpm db:generate
 ENGRAM_DB_PATH="$(mktemp)" pnpm db:migrate
 pnpm turbo run test:coverage
-npx --yes @anthropic-ai/mcpb validate packages/mcpb/manifest.json
 ```
 
 ESLint runs from the shared config in `tooling/`. `no-console` is off for the CLI, whose stdout *is* its user interface.

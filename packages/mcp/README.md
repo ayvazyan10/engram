@@ -18,10 +18,6 @@ The stdio server is `engram-mcp` (also available as `mcp`). The Claude Code plug
 
 [smithery.ai/skills/ayvazyan10/engram](https://smithery.ai/skills/ayvazyan10/engram) — installs and configures automatically.
 
-### Desktop Extension (.mcpb)
-
-Download `engram-mcp.mcpb` from [GitHub Releases](https://github.com/ayvazyan10/engram/releases/latest) and open in Claude Desktop.
-
 ## Setup
 
 For stdio, add the block below to the config file your client reads. For Streamable HTTP, connect to the running Engram API server at `http://localhost:4901/mcp`.

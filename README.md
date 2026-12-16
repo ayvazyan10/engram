@@ -89,7 +89,7 @@ When the client stores a memory, Engram checks for possible contradictions. `sto
 
 ```
 Claude Code    ──MCP──────────→ ┐
-Claude Desktop ──extension────→ │  Engram  →  SQLite
+Claude Desktop ──MCP──────────→ │  Engram  →  SQLite
 Ollama         ──proxy────────→ │  REST :4901
 Any app        ──REST─────────→ │
 CLI            ──REST─────────→ ┘
@@ -99,7 +99,7 @@ CLI            ──REST─────────→ ┘
 |---|---|---|
 | **Claude Code** | MCP (15 tools visible by default; 11 admin tools shown with `ENGRAM_ADMIN_TOOLS=1`) | `store_memory`, `recall_context`, `request_reflection`, … |
 | **MCP over HTTP** | Streamable HTTP on the running API server | Connect to `http://localhost:4901/mcp` |
-| **Claude Desktop** | 1-click Desktop Extension | [Smithery](https://smithery.ai/skills/ayvazyan10/engram) or `.mcpb` from releases |
+| **Claude Desktop** | MCP | [Smithery](https://smithery.ai/skills/ayvazyan10/engram) or [`claude_desktop_config.json`](docs/INTEGRATIONS.md#claude-desktop) |
 | **Ollama / OpenAI-compatible APIs** | Memory proxy | Point the client at `:11435` and set `ENGRAM_UPSTREAM` for a different upstream |
 | **Any app** | Direct REST API | `POST /api/recall` + `POST /api/memory` |
 | **Terminal** | CLI | `engram recall "what was the last decision?"` |
@@ -353,21 +353,11 @@ Stored sessions are tagged `pending-distill`. The AI connected to Engram calls `
 
 ---
 
-## Claude Desktop Extension (1-click install)
-
-The fastest way to get Engram into Claude Desktop — no manual JSON editing required.
-
-### Via Smithery
+## Claude Desktop via Smithery
 
 [![Install on Smithery](https://smithery.ai/badge/ayvazyan10/engram)](https://smithery.ai/skills/ayvazyan10/engram)
 
 Go to [smithery.ai/skills/ayvazyan10/engram](https://smithery.ai/skills/ayvazyan10/engram), click **Install**, optionally set your database path and namespace, and Smithery configures Claude Desktop automatically. Smithery defaults to `none` for namespace mode. Choose `filter` with a namespace to scope the connection.
-
-### Via .mcpb Desktop Extension
-
-Download `engram-mcp.mcpb` from [GitHub Releases](https://github.com/ayvazyan10/engram/releases/latest) and open it in Claude Desktop (File → Open Extension). The bundle auto-installs `@engram-ai-memory/mcp` to `~/.engram/mcp/` on first launch using Node.js 22+ and npm.
-
-> **How the bootstrap works:** on first run the `.mcpb` bundle installs `@engram-ai-memory/mcp@<version>` via npm into `~/.engram/mcp/`. Subsequent launches skip installation when the version, marker and server entrypoint are all present. 15 MCP tools are visible by default; enable **Admin tools** in the extension settings to show the 11 admin tools.
 
 ---
 

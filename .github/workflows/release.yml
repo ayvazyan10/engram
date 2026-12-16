@@ -97,14 +97,6 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
-      # The .mcpb bundle is how Claude Desktop users install Engram, so it is
-      # built and validated on every run and attached to the release below.
-      - name: Build Claude Desktop bundle
-        run: |
-          set -euo pipefail
-          npm install -g @anthropic-ai/mcpb
-          pnpm pack:mcpb
-
       - name: Create GitHub release
         if: github.event_name == 'push'
         run: |
@@ -112,13 +104,11 @@ jobs:
           tag="${GITHUB_REF_NAME}"
           notes="$(python3 .github/scripts/changelog-section.py "${tag#v}")"
           if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release $tag exists — updating notes and asset"
+            echo "Release $tag exists — updating notes"
             printf '%s' "$notes" | gh release edit "$tag" --notes-file -
-            gh release upload "$tag" packages/mcpb/engram-mcp.mcpb --clobber
           else
             printf '%s' "$notes" | gh release create "$tag" \
-              --title "$tag" --notes-file - \
-              packages/mcpb/engram-mcp.mcpb
+              --title "$tag" --notes-file -
           fi
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

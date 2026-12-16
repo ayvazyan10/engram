@@ -93,8 +93,3 @@ jobs:
           ENGRAM_DB_PATH: /tmp/engram-test.db
           TEST_PG_URL: 'postgres://engram_test:engram_test_pass@localhost:5432/engram_test?sslmode=disable'
           ENGRAM_SYNC_ALLOW_UNENCRYPTED: 'true'
-
-      # The Desktop Extension manifest has its own schema — an unsupported key
-      # only surfaces at pack time, which is during a release otherwise.
-      - name: Validate Desktop Extension manifest
-        run: npx --yes @anthropic-ai/mcpb validate packages/mcpb/manifest.json

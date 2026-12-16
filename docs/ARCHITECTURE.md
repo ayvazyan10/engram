@@ -78,7 +78,6 @@ neuralCore/
 │   ├── core/               @engram-ai-memory/core      — The Brain
 │   ├── mcp/                @engram-ai-memory/mcp       — Stdio server and shared MCP tools
 │   ├── cli/                @engram-ai-memory/cli       — Setup, server, data and sync commands
-│   ├── mcpb/               @engram-ai-memory/desktop-extension — Claude Desktop bundle
 │   └── vis/                @engram-ai-memory/vis       — Visualization helpers
 │
 ├── apps/

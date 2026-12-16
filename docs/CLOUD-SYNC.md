@@ -70,13 +70,7 @@ ENGRAM_SYNC_URL=postgres://user:pass@host/db?sslmode=require \
   node apps/server/dist/index.js
 ```
 
-**Smithery / MCPB (Claude Desktop Extension)** — set the config fields during install instead of editing JSON by hand:
-
-| Field | Smithery key | MCPB key |
-|---|---|---|
-| Sync URL | `syncUrl` | `sync_url` |
-| Sync mode | `syncMode` | `sync_mode` |
-| Encryption passphrase | — | `sync_encryption_key` |
+**Smithery** — set `syncUrl` and `syncMode` during install instead of editing JSON by hand.
 
 Repeat step 2–3 on every device you want in the mesh, pointing at the **same** Postgres database. They'll start converging on the next sync cycle.
 

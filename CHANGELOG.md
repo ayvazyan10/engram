@@ -27,6 +27,10 @@ Versioning: [Semantic Versioning](https://semver.org/)
 - **`code_map` suggests near names on a `where` miss.** Up to five `suggestions` (name, kind, path) that share a camelCase, snake_case or kebab-case part with the query or that the query starts with.
 - **Smaller memory list in `code_map`.** Three linked memories by default (`memory_limit` 0–10), explicit first then newest, as previews of up to 160 characters cut at a word; `moreMemories` counts the rest, and memory-file mirrors preview from their description.
 
+### Removed
+
+- The Claude Desktop extension (`.mcpb` bundle). Releases no longer attach it. Claude Desktop connects through Smithery or `claude_desktop_config.json`.
+
 ### Fixed
 
 - Code map answers filter inaccessible memories before ranking. Caller, impact and hint lookups use consistent snapshots. Schema updates are atomic and background indexing no longer blocks MCP answers on optional writes.

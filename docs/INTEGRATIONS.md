@@ -3,7 +3,7 @@
 Engram exposes multiple integration surfaces:
 
 1. **MCP Server** — for any MCP-compatible AI client (Claude Code, Cursor, Windsurf, Cline — 15 tools by default, 26 with admin tools enabled)
-2. **Claude Desktop Extension** — 1-click install via Smithery or `.mcpb` bundle
+2. **Smithery** — 1-click install for Claude Desktop
 3. **REST API** — for everything else (Ollama, custom apps, 62 `/api` method/path pairs)
 4. **CLI** — terminal workflows and scripting
 5. **Webhooks** — push notifications to external systems on memory events
@@ -11,45 +11,11 @@ Engram exposes multiple integration surfaces:
 
 ---
 
-## Claude Desktop Extension (1-click install)
-
-The easiest way to get Engram into Claude Desktop — no manual JSON editing or path configuration.
-
-### Via Smithery
+## Smithery (1-click install for Claude Desktop)
 
 [![Install on Smithery](https://smithery.ai/badge/ayvazyan10/engram)](https://smithery.ai/skills/ayvazyan10/engram)
 
 Go to [smithery.ai/skills/ayvazyan10/engram](https://smithery.ai/skills/ayvazyan10/engram) and click **Install**. Smithery automatically configures Claude Desktop and prompts for optional settings. The Smithery launcher accepts `dbPath`, `namespace`, `namespaceMode` (`none` by default, `filter` or `isolated`), `embeddingModel`, `syncUrl` and `syncMode` (`auto` by default, `manual` or `off`). It runs `npx -y -p @engram-ai-memory/mcp@latest engram-mcp`.
-
-### Via .mcpb Desktop Extension
-
-1. Download `engram-mcp.mcpb` from [GitHub Releases](https://github.com/ayvazyan10/engram/releases/latest)
-2. Open Claude Desktop → File → Open Extension
-3. Select the `.mcpb` file
-
-The extension requires Node.js 22+ and npm. It installs `@engram-ai-memory/mcp@0.17.0` under `~/.engram/mcp/`. The launcher skips installation when the version marker, installed package version and server entry point all match.
-
-**User config options (set during installation):**
-
-| Option | Description | Default |
-|---|---|---|
-| `db_path` | `ENGRAM_DB_PATH`; blank uses `~/.engram/engram.db` | *(empty)* |
-| `namespace_mode` | `ENGRAM_NAMESPACE_MODE`: `project`, `none`, `filter`, or `isolated` | `project` |
-| `namespace` | `ENGRAM_NAMESPACE`; required in isolated mode, overrides project detection | *(empty)* |
-| `admin_tools` | `ENGRAM_ADMIN_TOOLS`; the launcher converts true to `1` to expose 11 extra tools | `false` |
-| `sync_url` | `ENGRAM_SYNC_URL`; PostgreSQL connection string | *(empty)* |
-| `sync_mode` | `ENGRAM_SYNC_MODE`; `auto`, `manual` or `off` | `auto` |
-| `sync_encryption_key` | `ENGRAM_SYNC_ENCRYPTION_KEY`; shared encryption passphrase | *(empty)* |
-
-**How the bootstrap launcher works:**
-
-```
-Claude Desktop  →  node <extension directory>/server/index.js
-                      │
-                      ├─ Install:    npm install --prefix ~/.engram/mcp @engram-ai-memory/mcp@0.17.0
-                      └─ All runs:   spawn the same Node executable with
-                                     ~/.engram/mcp/node_modules/@engram-ai-memory/mcp/dist/server.js (stdio)
-```
 
 ---
 
