@@ -12,13 +12,15 @@ const jsExtensions = Object.keys(languages).filter((ext) => /\.[cm]?[jt]sx?$/.te
 const ignored = new Set(['node_modules', 'dist', 'build']);
 const docName = /(?:^|\/)(?:AGENTS|README|CLAUDE)\.md$/i;
 
+const configName = /^(?:[tj]sconfig|package)\.json$/;
+
 function walk(root: string, dir = ''): string[] {
   const paths: string[] = [];
   for (const entry of readdirSync(path.join(root, dir), { withFileTypes: true })) {
     if (entry.name.startsWith('.') || ignored.has(entry.name)) continue;
     const file = posix.join(dir, entry.name);
     if (entry.isDirectory()) paths.push(...walk(root, file));
-    else if (entry.isFile() && (extensions.has(posix.extname(file)) || docName.test(file))) {
+    else if (entry.isFile() && (extensions.has(posix.extname(file)) || docName.test(file) || configName.test(posix.basename(file)))) {
       paths.push(file);
     }
   }
@@ -53,9 +55,9 @@ function readBytes(root: string, file: string, maxSize = Infinity) {
 export function readSource(root: string, file: string) {
   const bytes = readBytes(root, file, 1024 * 1024);
   if (!bytes) return;
-  // Invalidate pre-request JS/TS entries once, including unchanged callers.
+  // Invalidate JS/TS entries parsed before routes and JSX once, including unchanged callers.
   const hash = createHash('sha256');
-  if (jsExtensions.includes(posix.extname(file))) hash.update('next-routes-v1\0');
+  if (jsExtensions.includes(posix.extname(file))) hash.update('next-routes-jsx-v1\0');
   return { hash: hash.update(bytes).digest('hex'), bytes };
 }
 
@@ -131,7 +133,53 @@ const remap: Record<string, string[]> = {
   '.cjs': ['.cts'],
 };
 
-function importPaths(file: string, specifier: string, lang: Lang) {
+type Aliases = { dir: string; prefix: string; suffix: string; targets: string[] }[];
+
+/** `compilerOptions.paths` of every tsconfig/jsconfig, nearest folder and longest prefix first. */
+function readAliases(root: string, listed: string[]): Aliases {
+  const aliases: Aliases = [];
+  for (const file of listed) {
+    if (!configName.test(posix.basename(file)) || posix.basename(file) === 'package.json') continue;
+    const text = readBytes(root, file, 1024 * 1024)?.toString('utf8') ?? '';
+    // Comments and trailing commas are legal here; "@/*" inside a string is not a comment.
+    const json = text
+      .replace(/("(?:\\.|[^"\\])*")|\/\/.*|\/\*[\s\S]*?\*\//g, '$1')
+      .replace(/("(?:\\.|[^"\\])*")|,(?=\s*[}\]])/g, '$1');
+    try {
+      const { baseUrl = '.', paths = {} } = JSON.parse(json).compilerOptions ?? {};
+      const dir = posix.dirname(file);
+      for (const [pattern, targets] of Object.entries(paths as Record<string, string[]>)) {
+        const [prefix, suffix] = pattern.split('*');
+        aliases.push({
+          dir: dir === '.' ? '' : dir + '/',
+          prefix: prefix!,
+          suffix: suffix ?? '\0', // no star: the whole specifier must match
+          targets: targets.map((target) => posix.join(dir, baseUrl, target)),
+        });
+      }
+    } catch {
+      // A config we cannot read only costs its aliases.
+    }
+  }
+  return aliases.sort((a, b) => b.dir.length - a.dir.length || b.prefix.length - a.prefix.length);
+}
+
+/** Repo paths an alias such as `@/lib/a` stands for in this file, without an extension. */
+function aliasPaths(file: string, specifier: string, aliases: Aliases) {
+  for (const { dir, prefix, suffix, targets } of aliases) {
+    if (!file.startsWith(dir)) continue;
+    if (suffix === '\0') {
+      if (specifier === prefix) return targets;
+    } else if (specifier.startsWith(prefix) && specifier.endsWith(suffix)
+      && specifier.length >= prefix.length + suffix.length) {
+      const rest = specifier.slice(prefix.length, specifier.length - suffix.length);
+      return targets.map((target) => posix.normalize(target.replace('*', () => rest)));
+    }
+  }
+  return [];
+}
+
+function importPaths(file: string, specifier: string, lang: Lang, aliases: Aliases) {
   const dir = posix.dirname(file);
   if (lang === 'bash' || lang === 'markdown') return [posix.join(dir, specifier)];
   if (lang === 'python') {
@@ -143,16 +191,18 @@ function importPaths(file: string, specifier: string, lang: Lang) {
     );
     return [base + '.py', posix.join(base, '__init__.py')];
   }
-  if (!/^\.{1,2}(\/|$)/.test(specifier)) return [];
-  const base = posix.join(dir, specifier);
-  const ext = posix.extname(base);
-  const mapped = (remap[ext] ?? []).map((suffix) => base.slice(0, -ext.length) + suffix);
-  const paths = [base, ...mapped];
-  if (!extensions.has(ext)) {
-    for (const suffix of jsExtensions) paths.push(base + suffix);
-    for (const suffix of jsExtensions) paths.push(posix.join(base, 'index' + suffix));
-  }
-  return paths;
+  const bases = /^\.{1,2}(\/|$)/.test(specifier)
+    ? [posix.join(dir, specifier)] : aliasPaths(file, specifier, aliases);
+  return bases.flatMap((base) => {
+    const ext = posix.extname(base);
+    const mapped = (remap[ext] ?? []).map((suffix) => base.slice(0, -ext.length) + suffix);
+    const paths = [base, ...mapped];
+    if (!extensions.has(ext)) {
+      for (const suffix of jsExtensions) paths.push(base + suffix);
+      for (const suffix of jsExtensions) paths.push(posix.join(base, 'index' + suffix));
+    }
+    return paths;
+  });
 }
 
 type Options = { namespace: string; root: string; files?: string[] };
@@ -163,6 +213,11 @@ export async function indexFiles(db: Database, opts: Options): Promise<IndexRepo
   const root = realpathSync(opts.root);
   const parse = await getParser();
   const listed = listFiles(root);
+  const aliases = readAliases(root, listed);
+  // Packages of this repository import each other by name; those names stay searchable.
+  const packages = listed
+    .filter((file) => posix.basename(file) === 'package.json')
+    .flatMap((file) => /^\s*"name"\s*:\s*"([^"]+)"/m.exec(readBytes(root, file, 1024 * 1024)?.toString('utf8') ?? '')?.[1] ?? []);
   const paths = new Set(
     (files ?? listed)
       .map((file) => relative(opts.root, file))
@@ -228,16 +283,21 @@ export async function indexFiles(db: Database, opts: Options): Promise<IndexRepo
         ).lastInsertRowid
       );
     }
+    // A name imported from an outside package never means a symbol of this project.
+    const external = new Set<string>();
+    for (const { specifier, bindings } of sources) {
+      const candidates = importPaths(file, specifier, lang, aliases);
+      if (candidates.length) addSource.run(id, JSON.stringify(candidates), JSON.stringify(bindings));
+      else if (!packages.some((name) => specifier === name || specifier.startsWith(name + '/'))) {
+        for (const { local } of bindings) external.add(local);
+      }
+    }
     for (const { caller, name, receiver } of calls) {
+      if (external.has(receiver || name)) continue;
       addCall.run(id, caller === undefined ? id : ids[caller], name, receiver);
     }
     for (const { caller, url, method } of requests) {
       addRequest.run(caller === undefined ? id : ids[caller], url, method ?? null);
-    }
-    for (const { specifier, bindings } of sources) {
-      const candidates = importPaths(file, specifier, lang);
-      if (candidates.length)
-        addSource.run(id, JSON.stringify(candidates), JSON.stringify(bindings));
     }
   }
 

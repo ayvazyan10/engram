@@ -933,6 +933,37 @@ export function ambiguousName() {}`);
     expect(refsOf('explicit')).toEqual([{ path: 'a.ts', symbol: '', inferred: 0 }]);
   });
 
+  it('links rendered components, tsconfig aliases and workspace packages, but not outside packages', async () => {
+    write('tsconfig.json', `{
+  // "@/*" below is a pattern, not a comment
+  "compilerOptions": { "paths": { "@/*": ["./*"], "~panel": ["./ui/panel"], }, },
+}`);
+    write('web/tsconfig.json', '{ "compilerOptions": { "baseUrl": "src", "paths": { "@/*": ["*"] } } }');
+    write('broken/jsconfig.json', '{ nope');
+    write('packages/kit/package.json', '{\n  "name": "@demo/kit"\n}');
+    write('packages/kit/index.ts', 'export function fromKit() {}');
+    write('ui/panel.tsx', 'export function Panel() { return <div />; }\nexport function Check() { return null; }\nexport function div() {}');
+    write('web/src/ui/panel.tsx', 'export function Panel() { return null; }');
+    write('ui/screen.tsx', `import { Panel } from '@/ui/panel';
+import { Check } from 'icons';
+import * as Ui from '~panel';
+import { fromKit } from '@demo/kit';
+export function Screen() { fromKit(); return <div><Panel /><Check /><Ui.Check>x</Ui.Check></div>; }`);
+    write('web/src/home.tsx', "import { Panel } from '@/ui/panel';\nexport const Home = () => <Panel></Panel>;");
+    write('ui/icon.tsx', "import { Check } from 'icons';\nexport const Icon = () => <Check />;");
+    await map.index({ root, namespace });
+
+    const callers = (symbol: string, path: string) => map.whoCalls({ namespace, symbol, path }).callers
+      .map(({ node, confidence }) => [node.name, confidence]);
+    expect(callers('Panel', 'ui/panel.tsx')).toEqual([['Screen', 0.8]]);
+    expect(callers('Panel', 'web/src/ui/panel.tsx')).toEqual([['Home', 0.8]]);
+    expect(callers('Check', 'ui/panel.tsx')).toEqual([['Screen', 0.8]]);
+    expect(callers('fromKit', 'packages/kit/index.ts')).toEqual([['Screen', 0.5]]);
+    expect(callers('div', 'ui/panel.tsx')).toEqual([]);
+    expect(map.impact({ namespace, target: 'web/src/ui/panel.tsx', depth: 1 }).affected)
+      .toMatchObject(expect.arrayContaining([expect.objectContaining({ via: 'imports' })]));
+  });
+
   it('relinks from a read-only memory database, skipping archived and foreign memories', () => {
     const memoryPath = join(root, 'engram.db');
     const db = new Database(memoryPath);

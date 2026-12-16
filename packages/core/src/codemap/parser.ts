@@ -157,6 +157,8 @@ const jsNodes = [
   'export_statement',
   'call_expression',
   'new_expression',
+  'jsx_opening_element',
+  'jsx_self_closing_element',
 ];
 const pythonNodes = [
   'function_definition',
@@ -201,7 +203,10 @@ function imports(node: Node, lang: Lang): Import[] {
 }
 
 function collectCall(node: Node, caller: number | undefined, calls: Call[], sources: Import[]) {
-  const fn = node.childForFieldName('function') ?? node.childForFieldName('constructor');
+  const tag = node.type.startsWith('jsx_') ? node.childForFieldName('name') : null;
+  // Rendering <Panel /> runs the component. A lowercase tag is plain HTML.
+  if (tag?.type === 'identifier' && !/^[A-Z]/.test(tag.text)) return;
+  const fn = tag ?? node.childForFieldName('function') ?? node.childForFieldName('constructor');
   if (!fn) return;
   const property = fn.childForFieldName('property') ?? fn.childForFieldName('attribute');
   const object = fn.childForFieldName('object');

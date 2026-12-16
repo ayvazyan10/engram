@@ -146,7 +146,7 @@ engram stats
 
 ## Code map
 
-A structural index of a git repository (modules, files, symbols, imports and calls), built with tree-sitter and stored in `codemap.db` next to the memory database. It is separate from memories: never part of search, recall, the knowledge graph or sync.
+A structural index of a git repository (modules, files, symbols, imports and calls), built with tree-sitter and stored in `codemap.db` next to the memory database. Rendering `<Panel />` counts as a call of `Panel`. JS/TS imports resolve by relative path and by `compilerOptions.paths` of the nearest `tsconfig.json` or `jsconfig.json` (`extends` is not followed); a name imported from a package outside the repository is never matched to a project symbol. It is separate from memories: never part of search, recall, the knowledge graph or sync.
 
 `engram setup` sets `ENGRAM_CODEMAP=1` in each MCP entry it configures. `engram setup --no-code-map` sets `0`. Without the flag, setup keeps a value already in that client's entry. Updates and refreshes leave the setting untouched, including when absent.
 
