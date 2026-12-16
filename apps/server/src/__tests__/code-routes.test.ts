@@ -407,6 +407,19 @@ describe('code hints', () => {
     expect(missing.json()).toEqual({ error: 'not_indexed' });
   });
 
+  it('treats a declined map as unindexed for both hint sources until enabled again', async () => {
+    const db = await index({ [engine]: source });
+    expect(await search('computeTotal')).toContain(engine);
+    db.setDeclined(ns, true);
+    for (const source of ['prompt', 'search']) {
+      const response = await hint('computeTotal', { source });
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toEqual({ error: 'not_indexed' });
+    }
+    db.setDeclined(ns, false);
+    expect(await search('computeTotal')).toContain(engine);
+  });
+
   it('matches paths, unique filenames and code names in order without guessing prose or tests', async () => {
     const db = await index({
       'README.md': '`components/cart/panel.ts` — Cart panel',

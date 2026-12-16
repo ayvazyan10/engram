@@ -87,7 +87,11 @@ function installHook(dir: string): string {
 
 function uninstallHook(dir: string): string {
   const file = hookPath(dir);
-  if (fs.existsSync(file)) fs.writeFileSync(file, withoutBlock(fs.readFileSync(file, 'utf8')));
+  if (fs.existsSync(file)) {
+    const current = fs.readFileSync(file, 'utf8');
+    const next = withoutBlock(current);
+    if (current !== next) fs.writeFileSync(file, next);
+  }
   return file;
 }
 
@@ -95,24 +99,50 @@ function uninstallHook(dir: string): string {
 export function registerMapCommands(program: Command, dbPath: () => string): void {
   const map = program.command('map').description('Code map: index a repository for structure queries (code_map tool)');
 
+  async function index(dir: string | undefined, opts: { files?: string[] }, command: Command) {
+    const { root, namespace } = resolveRepo(path.resolve(dir ?? '.'));
+    const engramDb = dbPath();
+    const codeMap = await openCodeMap(engramDb);
+    try {
+      const files = opts.files?.map((file) => path.resolve(file));
+      const report = await codeMap.index({ root, namespace, files });
+      console.log(`Indexed ${namespace}: ${report.filesSeen} files seen, ${report.filesParsed} parsed, `
+        + `${report.filesRemoved} removed, ${report.nodes} nodes, ${report.edges} edges in ${Math.round(report.ms)} ms`);
+      // Re-link memories to code by the paths and names they mention; no memory database, nothing to link.
+      if (fs.existsSync(engramDb)) {
+        const linked = codeMap.relinkMemories(engramDb, namespace);
+        console.log(`Linked ${linked.memories} memories (${linked.refs} refs)`);
+      }
+      if (command.name() === 'on') {
+        console.log(`Installed: ${installHook(root)}`);
+        codeMap.setDeclined(namespace, false);
+      }
+    } finally {
+      codeMap.close();
+    }
+  }
+
   map
     .command('index [path]')
     .description('Index the git repository at path (default: cwd), incrementally')
     .option('--files <paths...>', 'Re-index only these files (deleted files are removed)')
-    .action(async (dir: string | undefined, opts: { files?: string[] }) => {
+    .action(index);
+
+  map
+    .command('on [path]')
+    .description('Index the repository and install the post-commit hook')
+    .action(index);
+
+  map
+    .command('off [path]')
+    .description('Remember the opt-out and remove the post-commit hook block, keeping the index')
+    .action(async (dir: string | undefined) => {
       const { root, namespace } = resolveRepo(path.resolve(dir ?? '.'));
-      const engramDb = dbPath();
-      const codeMap = await openCodeMap(engramDb);
+      const codeMap = await openCodeMap(dbPath());
       try {
-        const files = opts.files?.map((file) => path.resolve(file));
-        const report = await codeMap.index({ root, namespace, files });
-        console.log(`Indexed ${namespace}: ${report.filesSeen} files seen, ${report.filesParsed} parsed, `
-          + `${report.filesRemoved} removed, ${report.nodes} nodes, ${report.edges} edges in ${Math.round(report.ms)} ms`);
-        // Re-link memories to code by the paths and names they mention; no memory database, nothing to link.
-        if (fs.existsSync(engramDb)) {
-          const linked = codeMap.relinkMemories(engramDb, namespace);
-          console.log(`Linked ${linked.memories} memories (${linked.refs} refs)`);
-        }
+        codeMap.setDeclined(namespace, true);
+        uninstallHook(root);
+        console.log(`Code map off for ${namespace}. Run \`engram map on\` to enable it later.`);
       } finally {
         codeMap.close();
       }

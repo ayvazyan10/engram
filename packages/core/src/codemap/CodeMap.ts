@@ -37,10 +37,13 @@ export class CodeMap {
   // Atlas runs aggregate queries on the same connection as the graph lookups.
   private constructor(readonly db: Database.Database) {}
 
-  /** Probe an existing index without creating a database or running migrations. */
+  /** Read-only probe. null means declined, undefined means not indexed. */
   static projectCounts(dbPath: string, namespace: string) {
     const db = new Database(dbPath, { readonly: true, fileMustExist: true });
     try {
+      // Older maps have no opt-out table until their first writable open.
+      if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'code_map_declined'").get()
+        && new CodeMap(db).isDeclined(namespace)) return null;
       return db.prepare<[string], { files: number; symbols: number }>(`
         SELECT (SELECT count(*) FROM nodes WHERE namespace = p.namespace AND kind = 'file') AS files,
                (SELECT count(*) FROM nodes WHERE namespace = p.namespace AND kind = 'symbol') AS symbols
@@ -71,6 +74,16 @@ export class CodeMap {
 
   close(): void {
     this.db.close();
+  }
+
+  isDeclined(namespace: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM code_map_declined WHERE namespace = ?').get(namespace);
+  }
+
+  setDeclined(namespace: string, declined: boolean): void {
+    this.db.prepare(declined
+      ? 'INSERT OR IGNORE INTO code_map_declined (namespace) VALUES (?)'
+      : 'DELETE FROM code_map_declined WHERE namespace = ?').run(namespace);
   }
 
   index(opts: { root: string; namespace: string; files?: string[] }): Promise<IndexReport> {

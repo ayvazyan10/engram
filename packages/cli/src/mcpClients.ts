@@ -251,6 +251,8 @@ export function upsertCodexMcp(contents: string, server: McpServerConfig): strin
   const root = engram.find((s) => s.header && s.table.length === 2);
   const envTable = engram.find((s) => s.header && s.table.length === 3 && s.table[2] === 'env');
   const dottedEnv = engram.some((s) => !s.header && s.table.length === 2 && s.path.length === 2 && s.path[0] === 'env');
+  // Only an explicit --no-code-map (0) overrides what the user already has.
+  const keepCodeMap = server.env.ENGRAM_CODEMAP !== '0';
   const envValues = new Map(Object.entries(server.env).map(([key, value]) => [key, JSON.stringify(value)]));
   if (envTable || dottedEnv) managed.delete('env');
   const replacements = new Map<number, { end: number; lines: string[] }>();
@@ -279,6 +281,7 @@ export function upsertCodexMcp(contents: string, server: McpServerConfig): strin
           existing.set(envKey, pair[2]!);
           remaining = remaining.slice(pair[0].length).trim();
         }
+        if (keepCodeMap && existing.has('ENGRAM_CODEMAP')) envValues.delete('ENGRAM_CODEMAP');
         const merged = new Map([...existing, ...envValues]);
         managed.set('env', `{ ${[...merged].map(([name, value]) => `${JSON.stringify(name)} = ${value}`).join(', ')} }`);
       }
@@ -287,7 +290,8 @@ export function upsertCodexMcp(contents: string, server: McpServerConfig): strin
     } else {
       const envKey = statement.table.length === 3 && statement.table[2] === 'env' && statement.path.length === 1 ? key
         : statement.table.length === 2 && statement.path.length === 2 && key === 'env' ? statement.path[1] : undefined;
-      if (envKey !== undefined && envValues.has(envKey)) {
+      if (keepCodeMap && envKey === 'ENGRAM_CODEMAP') envValues.delete(envKey);
+      else if (envKey !== undefined && envValues.has(envKey)) {
         replace(statement, `${statement.table.length === 2 ? 'env.' : ''}${JSON.stringify(envKey)}`, envValues.get(envKey)!);
         envValues.delete(envKey);
       }

@@ -26,7 +26,7 @@ import {
 } from '../setupSteps.ts';
 import { buildArtifactPaths, parseBuildStamp } from '../buildState.js';
 import { defaultConfig } from '../engramConfig.js';
-import { mcpServerConfig } from '../mcpClients.ts';
+import { mcpServerConfig, resolveMcpClient, upsertCodexMcp } from '../mcpClients.ts';
 
 let printed: string[] = [];
 let logSpy: ReturnType<typeof vi.spyOn>;
@@ -143,6 +143,36 @@ describe('recordBuild / currentBuildStatus', () => {
 
 describe('configureMcpClient', () => {
   const server = { command: 'node', args: ['/repo/packages/mcp/dist/server.js'], env: {} };
+
+  it.each(['cursor', 'opencode'])('keeps the existing %s code map preference on setup', (source) => {
+    const home = tempDir('home');
+    const target = resolveMcpClient(source, home);
+    if (target.kind !== 'file') throw new Error(source);
+    const key = source === 'opencode' ? 'environment' : 'env';
+    fs.mkdirSync(path.dirname(target.path), { recursive: true });
+    fs.writeFileSync(target.path, JSON.stringify({
+      [target.key]: { engram: { [key]: { ENGRAM_CODEMAP: '0' } } },
+    }));
+    const skipped: string[] = [];
+    configureMcpClient(source, { ...server, env: { ENGRAM_CODEMAP: '1' } }, home, skipped);
+    expect(skipped).toEqual([]);
+    expect(JSON.parse(fs.readFileSync(target.path, 'utf8'))[target.key].engram[key].ENGRAM_CODEMAP).toBe('0');
+    fs.writeFileSync(target.path, JSON.stringify({ [target.key]: { engram: { [key]: { ENGRAM_CODEMAP: '1' } } } }));
+    configureMcpClient(source, { ...server, env: { ENGRAM_CODEMAP: '0' } }, home, skipped);
+    expect(JSON.parse(fs.readFileSync(target.path, 'utf8'))[target.key].engram[key].ENGRAM_CODEMAP).toBe('0');
+  });
+
+  it.each(['env = { ENGRAM_CODEMAP = "0" }', 'env.ENGRAM_CODEMAP = "0"',
+    '[mcp_servers.engram.env]\nENGRAM_CODEMAP = "0"'])('keeps the Codex preference in %s', (env) => {
+    const original = '[mcp_servers.engram]\n' + env + '\n';
+    const setup = upsertCodexMcp(original, { ...server, env: { ENGRAM_CODEMAP: '1' } });
+    expect(setup.match(/ENGRAM_CODEMAP/g)).toHaveLength(1);
+    expect(setup).toMatch(/ENGRAM_CODEMAP"? = "0"/);
+    expect(upsertCodexMcp(setup, server)).toBe(setup);
+    const off = upsertCodexMcp(original.replace('"0"', '"1"'), { ...server, env: { ENGRAM_CODEMAP: '0' } });
+    expect(off.match(/ENGRAM_CODEMAP"? = "\d"/g)).toEqual([expect.stringContaining('"0"')]);
+    expect(upsertCodexMcp('', server)).not.toContain('ENGRAM_CODEMAP');
+  });
 
   it('writes the file the named client actually loads', () => {
     const home = tempDir('home');
@@ -316,6 +346,19 @@ describe('setupClaudeCode', () => {
     }
   });
 
+  it.each([undefined, '0', '1'])('refresh leaves ENGRAM_CODEMAP=%s alone', (value) => {
+    const home = tempDir('home');
+    const paths = claudePathsIn(home);
+    const env = { ENGRAM_CODEMAP: value };
+    fs.writeFileSync(paths.userJson, JSON.stringify({ mcpServers: { engram: { env } } }));
+    const skipped: string[] = [];
+    refreshClaudeHooks(defaultConfig(home), path.join(home, 'hooks'), paths, skipped);
+    expect(skipped).toEqual([]);
+    const refreshed = JSON.parse(fs.readFileSync(paths.userJson, 'utf8')).mcpServers.engram.env;
+    expect(refreshed.ENGRAM_SOURCE).toBe('claude-code');
+    expect(refreshed.ENGRAM_CODEMAP).toBe(value);
+  });
+
   it.each([true, false])('update refreshes hooks only when registered: %s', (registered) => {
     const home = tempDir('home');
     const paths = claudePathsIn(home);
@@ -462,6 +505,10 @@ describe('setup command', () => {
     ['claude-code', [], false, false, 1],
     ['mcp-client', [], true, false, 1],
     ['cursor', ['--no-claude-hooks', '--no-global-rules'], true, false, 0],
+    ['cursor', ['--no-code-map'], true, false, 1],
+    ['codex', ['--no-claude-hooks'], true, false, 0],
+    ['codex', ['--no-claude-hooks', '--no-code-map'], true, false, 0],
+    ['opencode', ['--no-claude-hooks'], true, false, 0],
     ['claude-code', [], true, true, 0],
   ] as const)('prints plugin advice once only for Claude: %s %j, detected=%s, plugin=%s',
     (source, flags, detected, enabled, adviceCount) => {
@@ -496,6 +543,20 @@ describe('setup command', () => {
       // A second write would create a backup of the freshly registered MCP config.
       expect(fs.readdirSync(home).filter((file) => file.endsWith('.bak'))).toEqual([]);
       expect(stdout).toContain('Engram installed');
+      const codeMap = flags.some(flag => flag === '--no-code-map') ? '0' : '1';
+      const target = resolveMcpClient(source, home);
+      if (target.kind === 'file' && !enabled) {
+        const config = fs.readFileSync(target.path, 'utf8');
+        if (target.format === 'toml') expect(config).toContain(`"ENGRAM_CODEMAP" = "${codeMap}"`);
+        else {
+          const entry = JSON.parse(config)[target.key].engram;
+          expect((entry.env ?? entry.environment).ENGRAM_CODEMAP).toBe(codeMap);
+        }
+      }
+      if (detected && !enabled && !flags.some(flag => flag === '--no-claude-hooks')) {
+        const config = JSON.parse(fs.readFileSync(path.join(home, '.claude.json'), 'utf8'));
+        expect(config.mcpServers.engram.env.ENGRAM_CODEMAP).toBe(codeMap);
+      }
       const rules = path.join(claudeDir, 'CLAUDE.md');
       if (flags.some(flag => flag === '--no-global-rules')) expect(fs.existsSync(rules)).toBe(false);
       else expect(fs.readFileSync(rules, 'utf8')).toContain('<!-- engram:start -->');

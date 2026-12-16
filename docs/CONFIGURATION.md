@@ -77,7 +77,7 @@ ENGRAM_EMBEDDING_MODEL=Xenova/bge-small-en-v1.5 \
 | `ENGRAM_SOURCE` | MCP client name, then `mcp-client` | Default source for tool writes. A tool can supply its own source. |
 | `ENGRAM_EMBEDDING_MODEL` | `Xenova/paraphrase-multilingual-MiniLM-L12-v2` | Embedding model (must match the API server if sharing a database) |
 | `ENGRAM_ADMIN_TOOLS` | *(unset)* | Set to exactly `1` to expose 11 admin tools in addition to the 15 default tools, including `re_embed`, `index_status` and `decay_policy`. |
-| `ENGRAM_CODEMAP` | *(unset)* | Set to exactly `1` to expose the `code_map` tool and the `code_refs` field of `store_memory` (see [Code map](#code-map)). |
+| `ENGRAM_CODEMAP` | `1` via setup, otherwise unset | Only `1` enables `code_map`, `store_memory.code_refs` and eligible project offers. `engram setup --no-code-map` sets `0`; otherwise a value already in the client's entry wins. See [Code map](#code-map). |
 | `ENGRAM_GLOBAL_RULES` | *(unset)* | Set to `0` to skip the startup refresh of the configured client’s global memory rules. |
 | `ENGRAM_SYNC_URL`, `ENGRAM_SYNC_MODE`, `ENGRAM_SYNC_INTERVAL`, `ENGRAM_SYNC_ENCRYPTION_KEY` | *(see [Cloud Sync](#cloud-sync))* | Both MCP and REST validate the sync mode and interval on startup. |
 
@@ -148,7 +148,13 @@ engram stats
 
 A structural index of a git repository (modules, files, symbols, imports and calls), built with tree-sitter and stored in `codemap.db` next to the memory database. It is separate from memories: never part of search, recall, the knowledge graph or sync.
 
+`engram setup` sets `ENGRAM_CODEMAP=1` in each MCP entry it configures. `engram setup --no-code-map` sets `0`. Without the flag, setup keeps a value already in that client's entry. Updates and refreshes leave the setting untouched, including when absent.
+
+Setup itself does no indexing and installs no git hook. In a local repo install, the agent asks once before its first code search when the namespace is a git repository with at least 20 tracked files in supported languages and no map or prior refusal. Subagents and headless runs skip the question. The agent passes your answer to `code_map_setup` through MCP. A yes indexes the project, installs the post-commit hook and makes `code_map` usable in the same session. A no is remembered by namespace in `codemap.db`. The offer requires the CLI next to the MCP server, so npx and desktop extension installs skip it.
+
 ```bash
+engram map on [path]               # index, install the post-commit hook and clear a previous no
+engram map off [path]              # remember no and remove Engram's hook block, keeping the index
 engram map index [path]            # index the repo at path (default: cwd), incrementally
 engram map index --files a.ts b.ts # re-index only these files; deleted ones are removed
 engram map hook install [path]     # post-commit hook: re-index the committed files in the background
@@ -160,7 +166,7 @@ The index uses the same namespace as the MCP server in `project` mode (the git r
 
 With `ENGRAM_CODEMAP=1` the MCP server adds the `code_map` tool (`op`: `where`, `who_calls`, `impact`, `outline`). Each answer lists the memories linked to the files and symbols it returns. `store_memory` accepts `code_refs: [{ path, symbol? }]` (repo-relative, up to 20) to make that link, and `forget` removes the links of archived memories.
 
-In an indexed project, MCP instructions announce the map and its size when `ENGRAM_CODEMAP=1`. Claude Code hooks use the local server’s `POST /api/code/hint` to add up to three places from the prompt and recalled memories, even when no memory passes the gate. After Grep or a shell search, they show up to two distinctive names with callers and a linked memory, once per name per agent session. `engram map stats` counts hints separately from tool calls.
+In an indexed project, MCP instructions announce the map and its size when `ENGRAM_CODEMAP=1`. A remembered no suppresses both the announcement and code hints until `engram map on`. Claude Code hooks use the local server’s `POST /api/code/hint` to add up to three places from the prompt and recalled memories, even when no memory passes the gate. After Grep or a shell search, they show up to two distinctive names with callers and a linked memory, once per name per agent session. `engram map stats` counts hints separately from tool calls.
 
 Links are also inferred from memory text, without an LLM: a repo path of an indexed file (relative, absolute, or prefixed with the repository folder name; a bare file name never links), a symbol written after that path (`path:symbol`, `path#symbol`) that the file defines, and a name of at least six characters written as code (`` `name` `` or `name(`) that is defined exactly once outside tests. `engram map index` rescans the project's memories, those stored under the repository folder name and global ones (global ones by paths of two or more segments only) and replaces the previous inferred links, printing `Linked N memories (M refs)`; `store_memory` infers links for a new memory stored without `code_refs`. In `code_map` answers each memory carries `inferred: true|false`, explicit links first, and an explicit link always wins over an inferred one. Answers list 3 memories by default (`memory_limit` 0–10; explicit first, then newest) as previews of up to 160 characters, with `moreMemories` counting the rest. Nodes carry no `id` and no `lang` (the file extension gives it), and `stale` only when true; directory outlines give each file a `symbols` count, and a `where` miss returns up to five `suggestions` of near names.
 

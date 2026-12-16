@@ -183,6 +183,7 @@ program
   .command('setup')
   .description('Initialize Engram — clone, build, configure, and set up MCP for any AI client')
   .option('--no-mcp', 'Skip MCP configuration')
+  .option('--no-code-map', 'Turn the code map off in the MCP entries setup writes')
   .option('--no-global-rules', 'Skip global memory instructions for AI clients')
   .option('--no-claude-hooks', 'Skip Claude Code auto-memory (user-scope MCP and hooks)')
   .option('--npx', 'Use npx instead of cloning repo (fastest setup)')
@@ -294,6 +295,7 @@ program
 
     const globalRules = opts.globalRules !== false && process.env['ENGRAM_GLOBAL_RULES'] !== '0';
     const engramServer = mcpServerConfig(config, opts.source, opts.npx === true, globalRules);
+    engramServer.env.ENGRAM_CODEMAP = opts.codeMap === false ? '0' : '1';
 
     // Every user config file setup declined to touch lands here. Setup still
     // exits 0 — the rest of the install is usable — but the banner has to say

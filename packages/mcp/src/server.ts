@@ -20,7 +20,7 @@ import { NeuralBrain, SyncEngine, redactSyncUrl, resolveDbPath } from '@engram-a
 import fs from 'fs';
 import path from 'path';
 import { cachedUpdateNotice } from './versionNotice.js';
-import { codeMapInstruction } from './codemap-tool.js';
+import { CODE_MAP_OFFER, codeMapInstruction, registerCodeMapSetup } from './codemap-tool.js';
 import { registerTools } from './tools.js';
 import { resolveNamespaceSettings } from './namespaceEnv.js';
 import { readSyncSettings, syncEngineConfig } from './syncSettings.js';
@@ -81,6 +81,8 @@ let syncEngine: SyncEngine | null = null;
 let server: McpServer;
 
 function createServer(notice: string): McpServer {
+  const project = brain.getNamespace();
+  const mapLine = codeMapInstruction(project);
   const server = new McpServer(
     {
       name: 'engram',
@@ -89,7 +91,7 @@ function createServer(notice: string): McpServer {
     {
       instructions: [
         'Engram is the shared long-term memory for every AI tool this user works with — the same memories in Claude Code, Codex, Cursor and others. Store durable facts here so every tool can use them. A tool\'s own memory, such as Claude Code\'s memory files, is visible only to that tool on that machine, so facts saved there also need to be stored in Engram for other tools to see them. When a recalled memory conflicts with the user\'s explicit instructions (CLAUDE.md, AGENTS.md, rules), the instructions win.',
-        codeMapInstruction(brain.getNamespace()),
+        mapLine,
         '- Recall when prior decisions or project history would help: recall_context for broad context, search_memory for a specific fact. Recalled memories can be stale — verify before relying on them.',
         '- Store durable facts worth keeping beyond this session: decisions and their reasons, conventions, fixes, user preferences. Not routine chatter. Follow the user\'s wishes about what to store.',
         '- Follow the namespace guidance in store_memory for project-specific memories. Use global: true only for facts about the user that hold in every project.',
@@ -102,6 +104,7 @@ function createServer(notice: string): McpServer {
   registerTools(server, brain, ensureInitialized, {
     notifyWrite: () => syncEngine?.notifyWrite(),
   });
+  if (project && mapLine === CODE_MAP_OFFER) registerCodeMapSetup(server, project);
   return server;
 }
 

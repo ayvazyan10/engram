@@ -105,6 +105,30 @@ describe('engram map', () => {
     await expect(map('index', tmp)).rejects.toThrow(/not inside a git repository/);
   });
 
+  it('remembers a no without indexing, then enables, disables and restores one namespace', async () => {
+    await map('off', repo);
+    expect(fs.existsSync(hook)).toBe(false);
+    expect(CodeMap.projectCounts(db, repo)).toBeNull();
+    expect(CodeMap.projectCounts(db, 'other')).toBeUndefined();
+    const codeMap = CodeMap.open(db);
+    try {
+      expect(codeMap.outline({ namespace: repo }).node).toBeFalsy();
+      fs.writeFileSync(hook, '#!/bin/sh\necho foreign\n');
+      await map('on', repo);
+      expect(CodeMap.projectCounts(db, repo)).toEqual({ files: 2, symbols: 2 });
+      expect(fs.readFileSync(hook, 'utf8')).toContain(' map index --files ');
+      await map('off', repo);
+      expect(fs.readFileSync(hook, 'utf8').trimEnd()).toBe('#!/bin/sh\necho foreign');
+      expect(CodeMap.projectCounts(db, repo)).toBeNull();
+      expect(codeMap.where({ namespace: repo, name: 'twice' }).nodes).toHaveLength(1);
+      await map('on', repo);
+      expect(codeMap.isDeclined(repo)).toBe(false);
+      expect(fs.readFileSync(hook, 'utf8')).toContain(' map index --files ');
+    } finally {
+      codeMap.close();
+    }
+  });
+
   it('installs one executable block and removes it without losing the existing hook', async () => {
     const foreign = '#!/bin/sh\necho foreign\n';
     fs.writeFileSync(hook, foreign);

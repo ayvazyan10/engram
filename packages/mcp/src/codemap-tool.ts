@@ -1,5 +1,9 @@
+import { execFile, execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { promisify } from 'node:util';
 import { z } from 'zod';
-import { CodeMap, defaultCodeMapPath, getDb, resolveDbPath } from '@engram-ai-memory/core';
+import { CodeMap, codeMapLanguages, defaultCodeMapPath, getDb, resolveDbPath } from '@engram-ai-memory/core';
 import type { CodeNodeRef } from '@engram-ai-memory/core';
 import type { ToolContext } from './tools.ts';
 
@@ -8,22 +12,65 @@ export function codeMapEnabled(): boolean {
   return process.env['ENGRAM_CODEMAP'] === '1';
 }
 
+const cli = path.resolve(__dirname, '../../cli/dist/cli.js');
+export const CODE_MAP_OFFER = `- This repository has no code map yet. If you are talking to the user directly (not a subagent, not a headless run), ask once, before your first code search: "Build a code map of this project? Engram will index it and keep it fresh with a git post-commit hook." Ask in the user's language. Pass the answer to the code_map_setup tool (load it with tool search); never enable it without a yes.`;
+
+function mapPath(): string {
+  return defaultCodeMapPath(resolveDbPath(process.env['ENGRAM_DB_PATH']));
+}
+
 export function codeMapInstruction(namespace: string | undefined): string {
   if (!codeMapEnabled() || !namespace) return '';
   try {
-    const counts = CodeMap.projectCounts(defaultCodeMapPath(resolveDbPath(process.env['ENGRAM_DB_PATH'])), namespace);
-    if (!counts) return '';
-    return `- This repository has a code map (${counts.files} files, ${counts.symbols} symbols). For where a name is defined, who calls it, what a change affects, or what a file or folder holds, use the code_map tool before grep; answers carry the linked memories. Grep stays right for plain text. If code_map is not in your tool list, load it with tool search.`;
+    const file = mapPath();
+    if (fs.statSync(file, { throwIfNoEntry: false })) {
+      const counts = CodeMap.projectCounts(file, namespace);
+      if (counts === null) return '';
+      if (counts) return `- This repository has a code map (${counts.files} files, ${counts.symbols} symbols). For where a name is defined, who calls it, what a change affects, or what a file or folder holds, use the code_map tool before grep; answers carry the linked memories. Grep stays right for plain text. If code_map is not in your tool list, load it with tool search.`;
+    }
+    if (!path.isAbsolute(namespace) || !fs.existsSync(path.join(namespace, '.git')) || !fs.statSync(cli).isFile()) return '';
+    const tracked = execFileSync('git', ['ls-files', '-z', '--deduplicate'], {
+      cwd: namespace, encoding: 'utf8', timeout: 1000, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    let count = 0;
+    for (const name of tracked.split('\0')) {
+      if (Object.hasOwn(codeMapLanguages, path.posix.extname(name)) && ++count === 20) return CODE_MAP_OFFER;
+    }
+    return '';
   } catch {
     return '';
   }
+}
+
+export function registerCodeMapSetup(server: ToolContext['server'], namespace: string): void {
+  const setup = server.registerTool('code_map_setup', {
+    description: 'Record the user’s answer to the code map offer for this repository. Only pass yes with explicit consent to index and install the post-commit hook.',
+    inputSchema: z.strictObject({ answer: z.enum(['yes', 'no']) }),
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  }, async ({ answer }) => {
+    try {
+      await promisify(execFile)(process.execPath, [cli, 'map', answer === 'yes' ? 'on' : 'off', namespace], {
+        env: process.env, timeout: 300_000,
+      });
+      let text = 'Engram will not ask again for this project. Run `engram map on` to enable it later.';
+      if (answer === 'yes') {
+        const counts = CodeMap.projectCounts(mapPath(), namespace);
+        if (!counts) throw new Error('The CLI did not create a code map for this project.');
+        text = `Indexed ${counts.files} files and ${counts.symbols} symbols. Git post-commit hook installed. code_map is ready now.`;
+      }
+      setup.remove();
+      return { content: [{ type: 'text', text }] };
+    } catch (err) {
+      return { isError: true, content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }] };
+    }
+  });
 }
 
 let codeMap: CodeMap | undefined;
 
 /** The one codemap.db handle, opened next to the memory database on first use. */
 export function getCodeMap(): CodeMap {
-  codeMap ??= CodeMap.open(defaultCodeMapPath(resolveDbPath(process.env['ENGRAM_DB_PATH'])));
+  codeMap ??= CodeMap.open(mapPath());
   return codeMap;
 }
 

@@ -132,15 +132,23 @@ export function currentBuildStatus(repoPath: string, stampPath: string): ReturnT
 
 // ─── MCP client registration ─────────────────────────────────────────────────
 
+function mergeMcpEnv(existing: Record<string, unknown>, configured: Record<string, unknown>) {
+  const env = { ...existing };
+  delete env.ENGRAM_NAMESPACE;
+  Object.assign(env, configured);
+  // Only an explicit --no-code-map (0) overrides what the user already has.
+  if ('ENGRAM_CODEMAP' in existing && configured.ENGRAM_CODEMAP !== '0') env.ENGRAM_CODEMAP = existing.ENGRAM_CODEMAP;
+  return env;
+}
+
 function writeJsonMcpConfig(file: string, key: string, server: Record<string, unknown>): string | null {
   return updateJsonConfig(file, (current) => {
     const servers = configObject(current[key], key);
     const existing = configObject(servers.engram, `${key}.engram`);
-    const env = { ...configObject(existing.env, `${key}.engram.env`) };
-    delete env.ENGRAM_NAMESPACE;
+    const env = mergeMcpEnv(configObject(existing.env, `${key}.engram.env`), configObject(server.env, 'MCP env'));
     return {
       ...current, [key]: { ...servers, engram: {
-        ...existing, ...server, env: { ...env, ...configObject(server.env, 'MCP env') },
+        ...existing, ...server, env,
       } },
     };
   });
@@ -159,11 +167,14 @@ function writeMcpClientConfig(target: Extract<McpClientTarget, { kind: 'file' }>
   }
   const entry = { command, args, env: { ...(env as Record<string, string>), ENGRAM_SOURCE: target.id } };
   if (target.format === 'opencode') {
-    return updateJsonConfig(target.path, (current) => ({
-      ...current, mcp: { ...configObject(current.mcp, 'mcp'), engram: {
-        type: 'local', command: [entry.command, ...entry.args], environment: entry.env, enabled: true,
-      } },
-    }));
+    return updateJsonConfig(target.path, (current) => {
+      const mcp = configObject(current.mcp, 'mcp');
+      const existing = configObject(mcp.engram, 'mcp.engram');
+      const environment = mergeMcpEnv(configObject(existing.environment, 'mcp.engram.environment'), entry.env);
+      return { ...current, mcp: { ...mcp, engram: {
+        type: 'local', command: [entry.command, ...entry.args], environment, enabled: true,
+      } } };
+    });
   }
   const original = readConfigText(target.path);
   return writeConfigFile(target.path, upsertCodexMcp(original ?? '', entry), undefined, original);

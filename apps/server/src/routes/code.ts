@@ -94,7 +94,10 @@ export const codeRoutes: FastifyPluginAsync = async (app) => {
           return reply.code(400).send({ error: 'Expected string values' });
         }
       }],
-  }, async (req) => ({ text: await codeHint(map, req.body, shown) }));
+  }, async (req, reply) => {
+    if (map.isDeclined(req.body.ns)) return reply.code(404).send({ error: 'not_indexed' });
+    return { text: await codeHint(map, req.body, shown) };
+  });
 
   app.get('/code/projects', query(), async () => {
     if (!map) return { projects: [] };

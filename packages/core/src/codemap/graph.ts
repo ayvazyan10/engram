@@ -3,6 +3,7 @@ import type { Database } from 'better-sqlite3';
 export const schema = `
   PRAGMA journal_mode = WAL;
   PRAGMA foreign_keys = ON;
+  CREATE TABLE IF NOT EXISTS code_map_declined (namespace TEXT PRIMARY KEY NOT NULL);
   CREATE TABLE IF NOT EXISTS nodes (
     id INTEGER PRIMARY KEY,
     namespace TEXT NOT NULL,

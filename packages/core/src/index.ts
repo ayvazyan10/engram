@@ -135,4 +135,5 @@ export type { EncryptableRow } from './sync/index.js';
 
 // Code map
 export { CodeMap, defaultCodeMapPath } from './codemap/CodeMap.js';
+export { languages as codeMapLanguages } from './codemap/parser.js';
 export type { CodeNodeKind, CodeEdgeKind, CodeMapOp, CodeNodeRef, IndexReport } from './codemap/types.js';

@@ -130,6 +130,7 @@ The first command configures Cursor. Substitute your client’s `--source` value
 engram setup                 # Clone, build, install the CLI globally, configure a known client or print its MCP snippet
 engram setup --npx           # Fast setup — npx-based MCP config, no clone/build
 engram setup --source cursor # Also picks WHICH client config file to write (see below)
+engram setup --no-code-map   # Turn the code map off in the MCP entries it writes
 engram init                  # Generate AI memory instructions (CLAUDE.md, .cursorrules, etc.)
 engram init --client cursor  # Generate instructions for a specific client
 engram update                # Pull, rebuild, re-link the CLI, restart a running server after rebuilding
@@ -152,6 +153,8 @@ engram cloud encrypt         # Turn on end-to-end encryption (reads ENGRAM_SYNC_
 engram cloud devices         # This device's sync identity
 engram cloud disconnect      # Remove sync settings for future launches
 ```
+
+`engram setup` enables the [code map](docs/CONFIGURATION.md#code-map) tools by default and preserves each client's existing setting. In eligible git projects, your agent asks once before indexing and installing a post-commit hook. Engram remembers a no. Run `engram map on` or `engram map off` to change your answer.
 
 `engram setup --source <client>` picks both the identifier stamped on stored
 memories **and** the config file that gets written: `claude-code` →
