@@ -55,7 +55,7 @@ describe('CommandPalette', () => {
     });
     vi.mocked(api.codeSearch).mockResolvedValue({
       hits: [],
-      suggestions: [{ name: 'createServerManager', kind: 'function', path: 'lib/servers/manager.ts', line: 140, area: 'servers' }],
+      suggestions: [{ name: 'createServerManager', kind: 'symbol', path: 'lib/servers/manager.ts', line: 140, area: 'servers' }],
     });
     render(<Host />);
     const input = open();

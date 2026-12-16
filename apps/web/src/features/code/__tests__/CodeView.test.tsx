@@ -138,7 +138,7 @@ describe('Code overview', () => {
   });
 
   it('marks the areas a search found, steps the rest back, and opens the best match on Enter', async () => {
-    vi.mocked(api.codeSearch).mockResolvedValue({ hits: [{ name: 'setApprovalMode', kind: 'method', path: PATH, line: 438, area: 'dev-agent' }], suggestions: [] });
+    vi.mocked(api.codeSearch).mockResolvedValue({ hits: [{ name: 'setApprovalMode', kind: 'symbol', path: PATH, line: 438, area: 'dev-agent' }], suggestions: [] });
     render(<CodeView />);
     const table = await screen.findByRole('table');
     const field = screen.getByRole('searchbox', { name: 'Search code' });
@@ -174,7 +174,7 @@ describe('Code overview', () => {
   it('offers near names on a miss, and Escape clears the search', async () => {
     vi.mocked(api.codeSearch).mockResolvedValue({
       hits: [],
-      suggestions: [{ name: 'serve', kind: 'function', path: 'lib/dev-agent/http.ts', line: 215, area: 'dev-agent' }],
+      suggestions: [{ name: 'serve', kind: 'symbol', path: 'lib/dev-agent/http.ts', line: 215, area: 'dev-agent' }],
     });
     render(<CodeView />);
     await screen.findByRole('table');

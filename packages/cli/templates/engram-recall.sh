@@ -63,12 +63,15 @@ case "$PROMPT" in /*|!*) exit 0 ;; esac
 # user's prompt; their wrapper (sender names, paths) skews similarity too.
 # The host may put a preamble line before the opening tag on its own line.
 WRAPPER='<(cross-session-message|agent-message|task-notification)([[:blank:]][^>]*)?>'
-[[ "$PROMPT" =~ ^[[:space:]]*$WRAPPER ]] && exit 0
-AFTER_PREAMBLE="${PROMPT#*$'\n'}"
+# Only the start matters, and bash needs seconds to look for a newline in a long prompt without one.
+START="${PROMPT:0:2000}"
+[[ "$START" =~ ^[[:space:]]*$WRAPPER ]] && exit 0
+AFTER_PREAMBLE="${START#*$'\n'}"
 [[ "${AFTER_PREAMBLE%%$'\n'*}" =~ ^[[:space:]]*$WRAPPER[[:space:]]*$ ]] && exit 0
 
+# Counting is for the short-prompt rule below; the first 4000 characters settle it.
 read -r WORDS TECH < <(jq -r '.prompt as $q |
-  [([$q | scan("[\\p{L}\\p{N}]+")] | length), ($q | test("[/._`\\p{N}]"))] | @tsv' <<<"$INPUT") || exit 0
+  [([$q[:4000] | scan("[\\p{L}\\p{N}]+")] | length), ($q | test("[/._`\\p{N}]"))] | @tsv' <<<"$INPUT") || exit 0
 
 # Log once even on a failed search. Keep all logging independent of hook output.
 log_recall() {

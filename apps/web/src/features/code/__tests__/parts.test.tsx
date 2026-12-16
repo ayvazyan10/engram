@@ -105,7 +105,7 @@ describe('file helpers', () => {
 
   it('says what the search found', () => {
     expect(searchNote(null, null)).toMatch(/^Each area is one folder name/);
-    const hit = { name: 'serve', kind: 'function', path: 'lib/a.ts', line: 3, area: 'a' };
+    const hit = { name: 'serve', kind: 'symbol', path: 'lib/a.ts', line: 3, area: 'a' };
     expect(searchNote({ q: 'serve', hits: [hit], suggestions: [] }, new Map([['a', 1]]))).toBe('1 match in 1 area. Areas without one step back.');
     expect(searchNote({ q: 'nope', hits: [], suggestions: [hit] }, new Map())).toBe('Nothing is named nope. The near names share its parts.');
     expect(searchNote({ q: 'nope', hits: [], suggestions: [] }, new Map())).toBe('Nothing is named nope.');
