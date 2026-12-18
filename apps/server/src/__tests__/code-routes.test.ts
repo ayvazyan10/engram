@@ -421,6 +421,21 @@ describe('code hints', () => {
     return result.json().text;
   }
 
+  it('answers a search hint during a write lock on the map', async () => {
+    const writer = await index({ [engine]: source });
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    writer.db.exec('BEGIN IMMEDIATE');
+    try {
+      const started = performance.now();
+      expect(await search('computeTotal')).toBe(`Code map: computeTotal is at ${engine}:1-1`);
+      expect(performance.now() - started).toBeLessThan(1000);
+      expect(quiet).toHaveBeenCalledWith('[engram-server] code hint usage log failed:', expect.any(Error));
+    } finally {
+      writer.db.exec('ROLLBACK');
+    }
+    expect((await read('overview?ns=work')).areas).toHaveLength(1);
+  });
+
   it('reads the hint definition and callers on the same snapshot', async () => {
     const { codeHint } = await import('../lib/code/hint.js');
     const reader = await index({ [engine]: source + '\nfunction firstCaller() { computeTotal(); }' });
@@ -490,6 +505,17 @@ describe('code hints', () => {
     ]);
   });
 
+  it('shows a prompt place once per session', async () => {
+    await index({ [engine]: source, [panel]: '' });
+    const first = { session: 'one' };
+    expect((await hint('computeTotal', first)).json().text).toContain(engine);
+    expect((await hint('computeTotal and panel.ts', first)).json().text).toBe(
+      `Code map, places for this prompt:\n- ${panel}`);
+    expect((await hint('computeTotal', first)).json().text).toBeNull();
+    expect((await hint('computeTotal', { session: 'two' })).json().text).toContain(engine);
+    expect((await hint('computeTotal')).json().text).toContain(engine);
+  });
+
   it('checks current definitions, link priority, visibility, full IDs and the two-place memory cap', async () => {
     const db = await index({ [engine]: source, [panel]: 'function showPanel() {}', [page]: '', 'old.ts': '' });
     const id = '12345678-1234-4234-8234-123456789012';
@@ -522,7 +548,7 @@ describe('code hints', () => {
     for (const id of ['hidden', 'archived', '12345678-live']) db.addMemoryRefs(id, ns, [{ path: engine, symbol: 'computeTotal' }]);
     memory('file');
     db.addMemoryRefs('file', ns, [{ path: engine }]);
-    const line = `Code map: computeTotal is at ${engine}:1-1, 4 callers: local (${engine}:2), alpha (${panel}:2), beta (${panel}:3), +1`;
+    const line = `Code map: computeTotal is at ${engine}:1-1, 4 callers: local (${engine}:2), alpha (${panel}:2), beta (${panel}:3), +1 more: code_map who_calls computeTotal`;
     expect(await search("rg -n -g '*.ts' '\\bcomputeTotal\\b' . | head", 'one')).toBe(line + '\n  memory 12345678: Round the result.');
     expect(await search('git grep -n computeTotal', 'one')).toBeNull();
     db.removeMemoryRefs('12345678-live');

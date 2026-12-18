@@ -105,6 +105,7 @@ describe('before indexing', () => {
   it('lists code_map and the code_refs field on store_memory', async () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name)).toContain('code_map');
+    expect(tools.find((t) => t.name === 'code_map')?._meta).toBeUndefined();
     expect(tools.map((t) => t.name)).not.toContain('code_map_setup');
     const store = tools.find((t) => t.name === 'store_memory');
     expect(Object.keys(store?.inputSchema.properties ?? {})).toContain('code_refs');
@@ -140,7 +141,8 @@ describe('indexed repository', () => {
       await server.connect(b);
       await other.connect(a);
       const instructions = other.getInstructions()!;
-      expect(instructions.split('\n')[1]).toBe('- This repository has a code map (2 files, 2 symbols). For where a name is defined, who calls it, what a change may affect, or what a file or folder holds, use the code_map tool before grep; answers carry the linked memories. Grep stays right for plain text. If code_map is not in your tool list, load it with tool search.');
+      expect(instructions.slice(0, 247)).toContain('This repo has a code map: before you change a function, type or export, ask code_map who_calls or impact.');
+      expect(instructions).toContain('- This repository has a code map (2 files, 2 symbols). For where a name is defined, who calls it, what a change may affect, or what a file or folder holds, use the code_map tool before grep; answers carry the linked memories. Grep stays right for plain text. If code_map is not in your tool list, load it with tool search.');
       expect((await other.listTools()).tools.map((t) => t.name)).not.toContain('code_map_setup');
       expect(instructions).toContain(notice);
       expect(instructions.length).toBeLessThan(2048);
@@ -673,6 +675,18 @@ describe('code map offer', () => {
     fs.writeFileSync(path.join(project, 'codemap.db'), 'corrupt');
     expect(await connect()).toBeUndefined();
     expect(session.getInstructions()).not.toContain('code map');
+  });
+
+  it('marks code_map always-load only for an indexed project', async () => {
+    expect(await connect()).toBeDefined();
+    expect(session.getInstructions()).not.toContain('ask code_map who_calls or impact.');
+    expect((await session.listTools()).tools.find((t) => t.name === 'code_map')?._meta).toBeUndefined();
+    await session.close();
+    await server.close();
+
+    await getCodeMap().index({ root: project, namespace: project, files: ['file 0.ts'] });
+    expect(await connect()).toBeUndefined();
+    expect((await session.listTools()).tools.find((t) => t.name === 'code_map')?._meta).toEqual({ 'anthropic/alwaysLoad': true });
   });
 
   it('accepts yes and immediately answers code_map in the same session', async () => {

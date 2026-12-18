@@ -138,7 +138,7 @@ function searchLine(map: CodeMap, name: string, rows: Definition[]) {
   const listed = sure.length ? sure : callers;
   if (listed.length) {
     const first = listed.slice(0, 3).map((c) => `${c.name} (${c.path}${c.start ? ':' + c.start : ''})`);
-    if (listed.length > 3) first.push('+' + (listed.length - 3));
+    if (listed.length > 3) first.push(`+${listed.length - 3} more: code_map who_calls ${name}`);
     line += `, ${listed.length} ${sure.length ? '' : 'possible '}caller${listed.length === 1 ? '' : 's'}: ${first.join(', ')}`;
   }
   return line;
@@ -156,7 +156,17 @@ export async function codeHint(map: CodeMap, body: Hint, shown: Set<string>) {
     return new Set(rows.map((r) => r.path)).size > 2 ? [] : rows;
   }
 
-  const lines = source === 'prompt' ? map.db.transaction(() => promptPlaces(map, body, definitions))() : [];
+  function firstInSession(key: string) {
+    if (!session) return true;
+    if (shown.has(key)) return false;
+    if (shown.size >= 4096) shown.delete(shown.values().next().value!);
+    shown.add(key);
+    return true;
+  }
+
+  const lines = source === 'prompt'
+    ? map.db.transaction(() => promptPlaces(map, body, definitions))().filter((line) => firstInSession(JSON.stringify([session, line])))
+    : [];
   if (source === 'search') {
     const names = new Set<string>();
     for (const part of patterns(text).flatMap((p) => p.split(/\\?\|/))) {
@@ -173,11 +183,7 @@ export async function codeHint(map: CodeMap, body: Hint, shown: Set<string>) {
       if (!match) continue;
       const { memories: [memory] } = await linkedMemories(map, brain, ns, match.targets, 1, false);
       if (memory && !memory.file) match.line += `\n  memory ${memory.id.slice(0, 8)}: ${memory.content}`;
-      if (session) {
-        if (shown.has(key)) continue;
-        if (shown.size >= 4096) shown.delete(shown.values().next().value!);
-        shown.add(key);
-      }
+      if (!firstInSession(key)) continue;
       names.add(name);
       lines.push(match.line);
       if (lines.length === 2) break;
@@ -185,7 +191,11 @@ export async function codeHint(map: CodeMap, body: Hint, shown: Set<string>) {
   }
   if (!lines.length) return null;
   // Prompts and shell commands can contain secrets. Only count the places shown.
-  map.logUsage({ namespace: ns, op: 'hint', query: '', client: 'hook:' + source,
-    hit: true, resultCount: lines.length, latencyMs: performance.now() - started });
+  try {
+    map.logUsage({ namespace: ns, op: 'hint', query: '', client: 'hook:' + source,
+      hit: true, resultCount: lines.length, latencyMs: performance.now() - started });
+  } catch (err: unknown) {
+    console.error('[engram-server] code hint usage log failed:', err);
+  }
   return (source === 'prompt' ? 'Code map, places for this prompt:\n' : '') + lines.join('\n');
 }

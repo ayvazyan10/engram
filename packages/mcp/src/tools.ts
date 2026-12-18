@@ -24,12 +24,12 @@ export function registerTools(
   server: McpServer,
   brain: NeuralBrain,
   ensureInitialized: () => Promise<void>,
-  syncEngine?: Pick<SyncEngine, 'notifyWrite'>,
+  options?: Pick<SyncEngine, 'notifyWrite'> & { codeMapIndexed?: boolean },
   maintenance: Maintenance = brain,
 ): void {
   const clientSource = (): string =>
     process.env['ENGRAM_SOURCE'] || server.server.getClientVersion()?.name || 'mcp-client';
-  const context: ToolContext = { server, brain, ensureInitialized, syncEngine, clientSource };
+  const context: ToolContext = { server, brain, ensureInitialized, syncEngine: options, clientSource };
   registerMemoryTools(context);
   registerForget(context);
   registerListTags(context);
@@ -41,7 +41,7 @@ export function registerTools(
   registerRequestReflection(context);
   registerStoreReflection(context);
   registerGetReflections(context);
-  if (codeMapEnabled()) registerCodeMap(context);
+  if (codeMapEnabled()) registerCodeMap(context, options?.codeMapIndexed);
   if (process.env['ENGRAM_ADMIN_TOOLS'] === '1') {
     registerMemoryStats(context);
     registerDecaySweep(context, maintenance);

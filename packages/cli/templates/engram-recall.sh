@@ -27,6 +27,7 @@ command -v jq >/dev/null || exit 0
 
 set -o pipefail
 INPUT=$(cat) || exit 0
+INPUT=$(jq -c 'if (.prompt|type)=="string" then .prompt |= gsub("<system-reminder>[\\s\\S]*?</system-reminder>"; "") else . end' <<<"$INPUT") || exit 0
 CWD=$(printf '%s' "$INPUT" | jq -r '.cwd | if . == null then "" elif type == "string" then . else error("invalid cwd") end') || exit 0
 case "$NAMESPACE_MODE" in
   project)
@@ -161,7 +162,9 @@ RESULT=$(printf '%s' "$RES" | jq -c --argjson min "$MIN_SIM" --argjson gap "$GAP
 
 HINT=""
 if [ -n "$PROJECT" ]; then
-  if BODY=$(printf '%s\n%s\n' "$INPUT" "$RESULT" | jq -cs --arg ns "$PROJECT" '{ $ns, source:"prompt", text:.[0].prompt[:20000], memoryIds:.[1].memoryIds }') &&
+  if BODY=$(printf '%s\n%s\n' "$INPUT" "$RESULT" | jq -cs --arg ns "$PROJECT" '
+      { $ns, source:"prompt", text:.[0].prompt[:20000], memoryIds:.[1].memoryIds }
+      + (if (.[0].session_id | type) == "string" then {session:.[0].session_id} else {} end)') &&
       RESPONSE=$(curl -fsS --max-time 1 -X POST "${ENGRAM_API}/api/code/hint" \
         -H "Content-Type: application/json" -H @- -d @/dev/fd/3 3<<<"$BODY" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}"); then
     HINT=$(jq -ers 'if length == 1 then .[0].text | strings | select(length > 0) else empty end' <<<"$RESPONSE") || HINT=""

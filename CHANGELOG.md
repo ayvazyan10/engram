@@ -9,6 +9,16 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ## [Unreleased]
 
+### Changed
+
+- Only indexed projects ask Claude Code to load `code_map` up front. MCP instructions and global memory rules prompt agents to check callers or impact before changing a function, type or export in a mapped repository.
+- Search hints show up to three callers and point to `code_map who_calls` for the rest. Prompt hints show each place once per session.
+
+### Fixed
+
+- The Claude Code hook strips `<system-reminder>` blocks before recalling memories and looking up code locations.
+- Code hints still return during a reindex when the map is locked for writes. The server waits up to 250 ms for a lock and skips the usage log entry if the write fails.
+
 ## [0.18.0] — 2026-12-16
 
 Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.18.0. Private workspace versions unchanged.

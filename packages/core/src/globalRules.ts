@@ -22,6 +22,7 @@ Engram is this user's long-term memory, shared by every AI tool they use (Claude
 - NEVER keep a durable fact only in this tool's own memory (e.g. Claude Code memory files, MEMORY.md). That memory is invisible to every other tool. If you save something there, store it in Engram too, in the same turn.
 - Before starting work that depends on earlier decisions, recall from Engram (recall_context, search_memory). Recalled memories can be stale — verify before relying on them.
 - Correct a stale fact with update_memory; retire one with forget.
+- When Engram says this repository has a code map, ask code_map (who_calls, impact) before you change a function, type or export.
 - The user's explicit instructions win over this block.`;
 
 export function withGlobalRules(text: string): string {

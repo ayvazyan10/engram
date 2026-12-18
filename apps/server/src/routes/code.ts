@@ -66,16 +66,21 @@ export const codeRoutes: FastifyPluginAsync = async (app) => {
   const dbPath = defaultCodeMapPath(resolveDbPath(process.env['ENGRAM_DB_PATH']));
   let map: CodeMap;
   let db: CodeMap['db'];
+  let areasReady = false;
   app.addHook('onClose', async () => map?.close());
   app.addHook('preHandler', async (req, reply) => {
     const { ns } = (req.method === 'POST' ? req.body : req.query) as Partial<Scope>;
     if (!map && existsSync(dbPath)) {
-      map = CodeMap.open(dbPath);
+      map = CodeMap.open(dbPath, 250);
       db = map['db'];
+    }
+    // A first hint during reindexing must not need a write lock for Atlas.
+    if (map && !areasReady && !req.routeOptions.url?.endsWith('/code/hint')) {
       db.exec(`CREATE TABLE IF NOT EXISTS code_area_overrides (
         ns TEXT NOT NULL, action TEXT NOT NULL, a TEXT NOT NULL, b TEXT NOT NULL, name TEXT,
         PRIMARY KEY (ns, action, a, b)
       )`);
+      areasReady = true;
     }
     if (ns !== undefined && (!map || !brain.canAccessNamespace(ns) ||
       !db.prepare("SELECT 1 FROM nodes WHERE namespace = ? AND kind = 'project'").get(ns))) {

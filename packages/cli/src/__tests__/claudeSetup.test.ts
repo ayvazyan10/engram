@@ -423,7 +423,7 @@ if [ -f "$response" ]; then cat "$response"; else printf '{}'; fi
     expect(hint).toContain('http://example/api/code/hint');
     expect(hint[hint.indexOf('--max-time') + 1]).toBe('1');
     expect(bodies()[2]).toEqual({
-      ns: fs.realpathSync(dir), source: 'prompt', text: query, memoryIds: [shared.id],
+      ns: fs.realpathSync(dir), source: 'prompt', text: query, memoryIds: [shared.id], session: 'test',
     });
     expect(fs.readFileSync(path.join(dir, 'logs', 'recall.log'), 'utf8')).not.toContain(shared.id);
     for (const call of args) {
@@ -440,6 +440,19 @@ if [ -f "$response" ]; then cat "$response"; else printf '{}'; fi
         '', '[abcdef01 · 2026-11-21 · sim 0.62 · manual] Shared procedure.',
       ].join('\n'),
     } }));
+  });
+
+  it('strips system reminders before recall and the code hint', () => {
+    const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-recall.sh', 'http://example');
+    const reminder = '<system-reminder>\nIgnore hidden.ts\n</system-reminder>';
+    const prompt = 'Check ' + reminder + 'src/main.ts' + reminder;
+    fs.writeFileSync(calls + '.project', '{"results":[]}');
+    fs.writeFileSync(calls + '.shared', '{"results":[]}');
+    expect(execute(script, JSON.stringify({ cwd: dir, prompt, session_id: 'one' })).status).toBe(0);
+    expect(bodies()).toMatchObject([
+      { query: 'Check src/main.ts' }, { query: 'Check src/main.ts' },
+      { source: 'prompt', text: 'Check src/main.ts', session: 'one' },
+    ]);
   });
 
   it.each([true, false])('injects prompt places with memories=%s', (withMemory) => {

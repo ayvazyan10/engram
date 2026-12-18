@@ -239,9 +239,10 @@ export async function linkedMemories(
   return { memories, more: live.length - memories.length };
 }
 
-export function registerCodeMap({ server, brain, ensureInitialized, clientSource }: ToolContext): void {
+export function registerCodeMap({ server, brain, ensureInitialized, clientSource }: ToolContext, indexed = false): void {
   server.registerTool(
     'code_map', {
+      ...(indexed ? { _meta: { 'anthropic/alwaysLoad': true } } : {}),
       description: 'Answer code structure questions for the current repository: where a name is defined, who calls a function, what breaks if a file or symbol changes, or the outline of a file or directory, with linked memories explaining why. Prefer it over grepping for structure.',
       inputSchema: z.strictObject({
         op: z.enum(['where', 'who_calls', 'impact', 'outline']).describe('where: find a name; who_calls: callers of a symbol; impact: what depends on a file or symbol; outline: children of a file, directory or the project'),

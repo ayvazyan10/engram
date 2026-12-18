@@ -83,6 +83,7 @@ let server: McpServer;
 function createServer(notice: string): McpServer {
   const project = brain.getNamespace();
   const mapLine = codeMapInstruction(project);
+  const indexed = Boolean(project && mapLine && mapLine !== codeMapOffer(project));
   const server = new McpServer(
     {
       name: 'engram',
@@ -90,7 +91,9 @@ function createServer(notice: string): McpServer {
     },
     {
       instructions: [
-        'Engram is the shared long-term memory for every AI tool this user works with — the same memories in Claude Code, Codex, Cursor and others. Store durable facts here so every tool can use them. A tool\'s own memory, such as Claude Code\'s memory files, is visible only to that tool on that machine, so facts saved there also need to be stored in Engram for other tools to see them. When a recalled memory conflicts with the user\'s explicit instructions (CLAUDE.md, AGENTS.md, rules), the instructions win.',
+        'Engram is the shared long-term memory for every AI tool this user works with — the same memories in Claude Code, Codex, Cursor and others.' +
+          (indexed ? ' This repo has a code map: before you change a function, type or export, ask code_map who_calls or impact.' : '') +
+          ' Store durable facts here so every tool can use them. A tool\'s own memory, such as Claude Code\'s memory files, is visible only to that tool on that machine, so facts saved there also need to be stored in Engram for other tools to see them. When a recalled memory conflicts with the user\'s explicit instructions (CLAUDE.md, AGENTS.md, rules), the instructions win.',
         mapLine,
         '- Recall when prior decisions or project history would help: recall_context for broad context, search_memory for a specific fact. Recalled memories can be stale — verify before relying on them.',
         '- Store durable facts worth keeping beyond this session: decisions and their reasons, conventions, fixes, user preferences. Not routine chatter. Follow the user\'s wishes about what to store.',
@@ -103,8 +106,9 @@ function createServer(notice: string): McpServer {
 
   registerTools(server, brain, ensureInitialized, {
     notifyWrite: () => syncEngine?.notifyWrite(),
+    codeMapIndexed: indexed,
   });
-  if (project && mapLine === codeMapOffer(project)) registerCodeMapSetup(server, project);
+  if (project && mapLine && !indexed) registerCodeMapSetup(server, project);
   return server;
 }
 

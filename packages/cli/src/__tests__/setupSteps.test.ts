@@ -560,7 +560,11 @@ describe('setup command', () => {
       }
       const rules = path.join(claudeDir, 'CLAUDE.md');
       if (flags.some(flag => flag === '--no-global-rules')) expect(fs.existsSync(rules)).toBe(false);
-      else expect(fs.readFileSync(rules, 'utf8')).toContain('<!-- engram:start -->');
+      else {
+        const text = fs.readFileSync(rules, 'utf8');
+        expect(text).toContain('<!-- engram:start -->');
+        expect(text).toContain('- When Engram says this repository has a code map, ask code_map (who_calls, impact) before you change a function, type or export.');
+      }
       if (enabled) {
         expect(fs.existsSync(path.join(home, '.claude.json'))).toBe(false);
         expect(stdout.match(/Engram plugin is active/g)).toHaveLength(1);
