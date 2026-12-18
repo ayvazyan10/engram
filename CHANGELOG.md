@@ -9,6 +9,10 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ## [Unreleased]
 
+## [0.18.1] — 2026-12-18
+
+Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.18.1. Private workspace versions unchanged.
+
 ### Changed
 
 - Only indexed projects ask Claude Code to load `code_map` up front. MCP instructions and global memory rules prompt agents to check callers or impact before changing a function, type or export in a mapped repository.
