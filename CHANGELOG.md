@@ -9,6 +9,10 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ## [Unreleased]
 
+## [0.19.1] — 2026-12-20
+
+Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.19.1. Private workspace versions unchanged.
+
 ### Fixed
 
 - MCP over HTTP (`/mcp`) no longer returns internal error text, such as database messages, to the client. The details go to the server log again. Errors the caller can fix still come through. Broken since 0.16.0.
