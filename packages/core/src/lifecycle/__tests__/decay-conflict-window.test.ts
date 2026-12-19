@@ -176,8 +176,8 @@ describe('decay sweep — conflict window', () => {
 
   it('stamps updated_at behind a content edit made moments earlier', async () => {
     const { memory } = await brain.store({
-      content: 'A fact that is about to go stale on this device',
-      type: 'semantic',
+      content: 'An event that is about to go stale on this device',
+      type: 'episodic',
       importance: 0.5,
     });
 
@@ -203,8 +203,8 @@ describe('decay sweep — conflict window', () => {
 
   it('still advances the checkpoint, so decay stays linear', async () => {
     const { memory } = await brain.store({
-      content: 'A durable fact that should decay slowly',
-      type: 'semantic',
+      content: 'An event that should decay slowly',
+      type: 'episodic',
       importance: 0.7,
     });
 
@@ -231,8 +231,8 @@ describe('decay sweep — conflict window', () => {
 
   it('leaves a row alone when its checkpoint is inside the window', async () => {
     const { memory } = await brain.store({
-      content: 'A fact edited a moment ago somewhere in the fleet',
-      type: 'semantic',
+      content: 'An event edited a moment ago somewhere in the fleet',
+      type: 'episodic',
       importance: 0.5,
     });
 

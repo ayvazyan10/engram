@@ -71,7 +71,7 @@ describe('DecayPolicy', () => {
     expect(DEFAULT_DECAY_POLICY.importanceFloor).toBe(0.05);
     expect(DEFAULT_DECAY_POLICY.consolidation.enabled).toBe(true);
     expect(DEFAULT_DECAY_POLICY.consolidation.minClusterSize).toBe(3);
-    expect(DEFAULT_DECAY_POLICY.protectionRules.length).toBe(5);
+    expect(DEFAULT_DECAY_POLICY.protectionRules.length).toBe(6);
   });
 
   it('merges partial policy with defaults', () => {
@@ -112,6 +112,19 @@ describe('Default Protection Rules', () => {
     expect(rule.predicate(semantic)).toBe(true);
     expect(rule.predicate(lowSemantic)).toBe(false);
     expect(rule.predicate(episodic)).toBe(false); // wrong type
+  });
+
+  it('protects facts and workflows from every client, but not events or derived summaries', () => {
+    const engine = new DecayEngine(DEFAULT_DECAY_POLICY);
+    const memory = (type: string, source: string | null) =>
+      ({ type, source, importance: 0.3, confidence: 0.5, lastAccessedAt: null, tags: '[]' }) as any;
+    for (const source of ['codex', 'cursor', 'windsurf', 'some-new-ai', null]) {
+      expect(engine.isProtected(memory('semantic', source))).toBe(true);
+      expect(engine.isProtected(memory('procedural', source))).toBe(true);
+      expect(engine.isProtected(memory('episodic', source))).toBe(false);
+    }
+    expect(engine.isProtected(memory('semantic', 'consolidation'))).toBe(false);
+    expect(engine.isProtected(memory('semantic', 'reflection'))).toBe(false);
   });
 
   it('protects high-confidence procedural memories', () => {

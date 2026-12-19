@@ -16,7 +16,8 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ### Changed
 
-- MCP-only installs now archive stale memories automatically, once an hour by default. Set `ENGRAM_DECAY_INTERVAL=0` to turn off automatic sweeps. If you have a saved decay policy, set its `decayIntervalMs` to `0` instead.
+- MCP-only installs now archive stale events and automatic summaries, once an hour by default. Set `ENGRAM_DECAY_INTERVAL=0` to turn off automatic sweeps. If you have a saved decay policy, set its `decayIntervalMs` to `0` instead.
+- Decay no longer ages out facts and workflows, whichever AI stored them. Before, only memories from Claude Code, Ollama and REST were exempt, so an unused fact from Codex, Cursor or another client was archived after about two weeks.
 - Clients that connect over HTTP (`/mcp`) now receive the same server instructions as stdio clients, without the code map and update lines.
 
 ## [0.18.1] — 2026-12-18

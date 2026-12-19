@@ -56,6 +56,13 @@ export const DEFAULT_PROTECTION_RULES: ProtectionRule[] = [
     },
   },
   {
+    // A fact or a workflow does not expire, whichever AI stored it. Only events
+    // and the summaries Engram derives by itself fade with time.
+    name: 'durable-fact',
+    predicate: (m) => (m.type === 'semantic' || m.type === 'procedural')
+      && m.source !== 'consolidation' && m.source !== 'reflection',
+  },
+  {
     name: 'ai-client-source',
     predicate: (m) => {
       const src = m.source ?? '';

@@ -77,11 +77,11 @@ describe('decay sweep — device attribution', () => {
   });
 
   it('claims a peer-written row when it decays its importance', async () => {
-    // Importance 0.5 keeps it under the high-importance-semantic rule, source
-    // 'test' is not an AI client, and no tag pins it — so nothing protects it.
+    // Facts do not decay, so this is an event. Source 'test' is not an AI
+    // client and no tag pins it — so nothing protects it.
     const { memory } = await brain.store({
-      content: 'A fact that arrived from another device and is now going stale',
-      type: 'semantic',
+      content: 'An event that arrived from another device and is now going stale',
+      type: 'episodic',
       importance: 0.5,
     });
 

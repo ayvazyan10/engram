@@ -66,11 +66,10 @@ describe('decay linearity', () => {
     const brain = new NeuralBrain({ dbPath });
     await brain.initialize();
 
-    // Importance must stay under 0.8: the default 'high-importance-semantic'
-    // protection rule would otherwise skip this memory entirely.
+    // An event: the default 'durable-fact' protection rule skips facts entirely.
     const { memory } = await brain.store({
-      content: 'A durable fact that should decay slowly',
-      type: 'semantic',
+      content: 'An event that should decay slowly',
+      type: 'episodic',
       source: 'unit-test',
       importance: 0.7,
     });

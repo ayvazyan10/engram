@@ -283,6 +283,7 @@ describe('nightly run', () => {
       command: 'node', args: [server], env: {
         ENGRAM_DB_PATH: config.dbPath, ENGRAM_SOURCE: 'claude-code', ENGRAM_NAMESPACE_MODE: 'filter',
         ENGRAM_NAMESPACE: 'busy', ENGRAM_GLOBAL_RULES: '0', ENGRAM_CODEMAP: '0', ENGRAM_ADMIN_TOOLS: '0',
+        ENGRAM_DECAY_INTERVAL: '0',
       },
     } } });
     expect(args[1]).toContain('WITHOUT a strategy');
@@ -312,7 +313,7 @@ describe('nightly run', () => {
       '-c', 'web_search="disabled"', '-c', 'approval_policy="never"',
       '-c', 'mcp_servers.engram.command="node"', '-c', `mcp_servers.engram.args=${JSON.stringify([server])}`,
       '-c', `mcp_servers.engram.env={ENGRAM_DB_PATH=${JSON.stringify(config.dbPath)},ENGRAM_SOURCE="codex",`
-        + 'ENGRAM_NAMESPACE_MODE="filter",ENGRAM_NAMESPACE="a\\"b",ENGRAM_GLOBAL_RULES="0",ENGRAM_CODEMAP="0",ENGRAM_ADMIN_TOOLS="0"}',
+        + 'ENGRAM_NAMESPACE_MODE="filter",ENGRAM_NAMESPACE="a\\"b",ENGRAM_GLOBAL_RULES="0",ENGRAM_CODEMAP="0",ENGRAM_ADMIN_TOOLS="0",ENGRAM_DECAY_INTERVAL="0"}',
       '-c', `mcp_servers.engram.enabled_tools=${JSON.stringify(allowed)}`,
       '-c', 'mcp_servers.engram.default_tools_approval_mode="approve"', expect.any(String),
     ]);

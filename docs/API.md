@@ -837,7 +837,7 @@ Retrieve the current decay policy configuration.
     "enabled": true, "minClusterSize": 3,
     "similarityThreshold": 0.6, "minEpisodicAgeMs": 86400000
   },
-  "protectionRuleCount": 5
+  "protectionRuleCount": 6
 }
 ```
 

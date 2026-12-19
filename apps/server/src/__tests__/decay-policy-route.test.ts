@@ -66,7 +66,7 @@ describe('PUT /api/decay/policy — protectionRules', () => {
     expect(res.statusCode).toBe(400);
 
     const after = await getPolicy();
-    expect(after.json().protectionRuleCount).toBe(5);
+    expect(after.json().protectionRuleCount).toBe(6);
   });
 
   it('rejects a rule with no predicate and leaves the sweep runnable', async () => {
@@ -74,7 +74,7 @@ describe('PUT /api/decay/policy — protectionRules', () => {
     expect(res.statusCode).toBe(400);
 
     const after = await getPolicy();
-    expect(after.json().protectionRuleCount).toBe(5);
+    expect(after.json().protectionRuleCount).toBe(6);
     await expectSweepStillWorks();
   });
 
@@ -139,7 +139,7 @@ describe('PUT /api/decay/policy — accepted updates', () => {
     expect(res.statusCode).toBe(200);
     expect(res.json().batchSize).toBe(50);
     expect(res.json().archiveThreshold).toBe(0.2);
-    expect(res.json().protectionRuleCount).toBe(5);
+    expect(res.json().protectionRuleCount).toBe(6);
     await expectSweepStillWorks();
   });
 });

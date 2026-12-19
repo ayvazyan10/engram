@@ -232,6 +232,8 @@ function agentArgs(config: EngramConfig, agent: Agent, scope: Scope, sunday: boo
   Object.assign(server.env, {
     ENGRAM_NAMESPACE_MODE: scope.mode, ENGRAM_NAMESPACE: scope.namespace ?? '',
     ENGRAM_GLOBAL_RULES: '0', ENGRAM_CODEMAP: '0', ENGRAM_ADMIN_TOOLS: '0',
+    // A sweep must not archive memories while the agent is judging them.
+    ENGRAM_DECAY_INTERVAL: '0',
   });
   const tools = [
     'get_contradiction_tasks', 'complete_contradiction_check', 'get_distill_tasks', 'complete_distill', 'search_memory',

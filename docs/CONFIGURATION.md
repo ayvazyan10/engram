@@ -457,6 +457,7 @@ Certain memories are shielded from decay and archival:
 | `high-confidence-procedural` | Procedural memories with confidence >= 0.9 |
 | `recently-accessed` | Any memory accessed within the last 24 hours |
 | `pinned-or-protected` | Memories tagged `pinned` or `protected` |
+| `durable-fact` | Semantic and procedural memories from any client. Summaries Engram creates itself (`consolidation`, `reflection`) are not covered |
 | `ai-client-source` | Source is `claude-code`, `ollama` or `rest-api` |
 
 Protection rules are evaluated during each sweep. Protected memories skip the decay calculation entirely. Memories tagged `pending-distill` are also protected, even with custom protection rules.
