@@ -104,6 +104,23 @@ describe('Streamable HTTP MCP', () => {
     expect(rest.json().content).toBe(content);
   });
 
+  it('hides internal failures but passes on errors the caller can fix', async () => {
+    const server = await startApp();
+    const failure = async (name: string, args: Record<string, unknown>) => {
+      const response = await server.inject({
+        method: 'POST', url: '/mcp', headers,
+        payload: { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: args } },
+      });
+      expect(response.json().result.isError).toBe(true);
+      return response.json().result.content[0].text as string;
+    };
+    vi.spyOn(brain!, 'getTags').mockRejectedValue(new Error('no such table: private_internal_name'));
+    expect(await failure('list_tags', {})).toBe('Tool failed. See the server log for details.');
+    expect(await failure('update_memory', { id: '12345678' })).toBe('Provide at least one of content, importance, tags, or concept.');
+    expect(await failure('complete_distill', { id: 'missing', facts: [] })).toBe('Pending session not found in your scope');
+    expect(await failure('search_memory', { query: 5 })).toContain('Input validation error');
+  });
+
   it('gates canonical and encoded paths with the existing API key check', async () => {
     const key = 'mcp-http-test-secret';
     vi.stubEnv('ENGRAM_API_KEY', key);
