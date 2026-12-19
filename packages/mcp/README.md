@@ -1,6 +1,6 @@
 # @engram-ai-memory/mcp
 
-MCP Server — connects [Engram](https://github.com/ayvazyan10/engram) brain to any AI client (Claude Code, Cursor, Windsurf, Cline, and any MCP-compatible client). 15 tools are visible by default; 11 admin tools are shown with `ENGRAM_ADMIN_TOOLS=1`. Tools cover memory management, search, recall, decay, contradictions, tags, webhooks, reflection, distillation, and more.
+MCP Server — connects [Engram](https://github.com/ayvazyan10/engram) brain to any AI client (Claude Code, Cursor, Windsurf, Cline, and any MCP-compatible client). The server provides 15 base tools plus optional admin and code-map tools. Tools cover memory management, search, recall, decay, contradictions, tags, webhooks, reflection, distillation, and more.
 
 ## Install
 
@@ -12,11 +12,11 @@ npm install -g @engram-ai-memory/mcp
 
 The stdio server is `engram-mcp` (also available as `mcp`). The Claude Code plugin uses `engram-session-start` for recall, `engram-store-session` for summaries, and `engram-store-memory-file` to mirror a project memory file from its path. All three use the local database directly.
 
-### Smithery (1-click — recommended for Claude Desktop)
+### Smithery
 
 [![Install on Smithery](https://smithery.ai/badge/ayvazyan10/engram)](https://smithery.ai/skills/ayvazyan10/engram)
 
-[smithery.ai/skills/ayvazyan10/engram](https://smithery.ai/skills/ayvazyan10/engram) — installs and configures automatically.
+The Smithery launcher runs `npx -y -p @engram-ai-memory/mcp@latest engram-mcp` and defaults to `namespaceMode: none`. Choose `filter` with a namespace to scope the connection. For [manual Claude Desktop setup](https://github.com/ayvazyan10/engram/blob/master/docs/INTEGRATIONS.md#claude-desktop), install Node.js 22+ and configure `claude_desktop_config.json`.
 
 ## Setup
 
@@ -31,7 +31,11 @@ For stdio, add the block below to the config file your client reads. For Streama
 
 `engram setup --source cursor` (or `--source claude-code` or `--source windsurf`) writes the user-level entry. `--source codex` writes `~/.codex/config.toml` and `--source opencode` writes `~/.config/opencode/opencode.json` in their native formats.
 
-After connecting, the stdio server refreshes the global memory rules for the client named by `ENGRAM_SOURCE`. Set `ENGRAM_GLOBAL_RULES=0` in the server environment to opt out. CLI setup also installs a marked block in supported clients' global instruction files. `engram update` refreshes it. Both commands accept `--no-global-rules`. Local CLI setup for Claude Code includes a PostToolUse hook that mirrors project memory Markdown files (excluding `MEMORY.md`) and a SessionEnd hook that captures `/clear` and skips `resume`. The plugin also mirrors memory files and captures session ends. See [CLI integration details](https://github.com/ayvazyan10/engram/blob/master/docs/INTEGRATIONS.md#setup).
+After connecting, the stdio server refreshes the global memory rules for the client named by `ENGRAM_SOURCE`. Set `ENGRAM_GLOBAL_RULES=0` in the server environment to opt out. CLI setup also installs a marked block in supported clients' global instruction files. `engram update` refreshes it. Both commands accept `--no-global-rules`.
+
+Local CLI setup for Claude Code installs [five scripts across four events](https://github.com/ayvazyan10/engram/blob/master/docs/INTEGRATIONS.md#auto-store-conversations-optional). SessionStart reads SQLite directly. UserPromptSubmit recalls memories. PostToolUse mirrors project memory Markdown edits (excluding `MEMORY.md`) and runs `engram-code-hint.sh` (5 s) for Grep and eligible Bash searches. SessionEnd captures `/clear` and skips `resume`. The four REST scripts need `jq`, `curl` and the running API and respect `ENGRAM_API` and `ENGRAM_API_KEY`. The plugin has three hooks. Setup with `--npx` installs none.
+
+This manual example uses Claude Code. Change `ENGRAM_SOURCE` for other clients.
 
 ```json
 {
@@ -50,7 +54,7 @@ After connecting, the stdio server refreshes the global memory rules for the cli
 
 Set `ENGRAM_SOURCE` to identify your AI client, for example `claude-code`, `codex`, `opencode`, `cursor`, `windsurf` or `cline`.
 
-Restart your AI client. 15 tools appear by default; 11 admin tools are shown with `ENGRAM_ADMIN_TOOLS=1`.
+Restart your AI client. Both transports have 15 base tools. `ENGRAM_ADMIN_TOOLS=1` adds 11. Independently, `ENGRAM_CODEMAP=1` adds `code_map` for 16 tools or 27 with admin tools. With that flag, eligible stdio projects also expose `code_map_setup` until the indexing offer is successfully answered.
 
 ## Tools
 
@@ -65,8 +69,15 @@ Restart your AI client. 15 tools appear by default; 11 admin tools are shown wit
 | **Plugins** | `plugin_list` |
 | **Reflection** | `request_reflection`, `store_reflection`, `get_reflections` |
 | **Distillation** | `get_distill_tasks`, `complete_distill` |
+| **[Code map](https://github.com/ayvazyan10/engram/blob/master/docs/CONFIGURATION.md#code-map)** | `code_map`, conditional `code_map_setup` |
+
+With `ENGRAM_CODEMAP=1`, `store_memory` accepts up to 20 `code_refs` with a repository-relative `path` and optional `symbol`. Check `codeRefsError` before retrying. A memory can be saved even if linking fails. Pass `{"answer":"yes"}` to `code_map_setup` only with explicit permission to index and try to install a post-commit hook. `{"answer":"no"}` records a refusal. See the [MCP code-map reference](https://github.com/ayvazyan10/engram/blob/master/docs/API.md#mcp-code-map).
+
+`search_memory` accepts `topK` or its alias `limit` (integers 1–50, default 10). `topK` wins if both are supplied. The default cosine threshold is 0.45. Hybrid keyword matches may score lower. Search and recall skip `auto-stored` summaries by default. Pass `tags: ["auto-stored"]` to request them. An explicit `sources` filter also lifts the exclusion in `recall_context`. `search_memory` rejects `sources`.
 
 ## Recommended Workflow
+
+When Engram announces a code map, check callers or impact before changing a function, type or export. Try `code_map({"op":"who_calls","query":"validateToken","path":"src/auth.ts"})` or `code_map({"op":"impact","query":"src/auth.ts"})`. Use `where` to locate definitions and `outline` to inspect a file or directory. Save a session handover only when it contains durable information.
 
 ```
 When earlier decisions matter → recall_context({ query: taskDescription })
@@ -82,8 +93,9 @@ When a stored fact changes    → update_memory({ id: memoryId, content: correct
 | `ENGRAM_NAMESPACE_MODE` | `project` | Scope to the main git root or current directory. Outside git, home and filesystem roots use global scope, as does a deleted working directory. Also accepts `none`, `filter`, `isolated` |
 | `ENGRAM_NAMESPACE` | — | Overrides project detection, selects a namespace in `filter`, and is required in `isolated` |
 | `ENGRAM_SOURCE` | reported MCP client name, then `mcp-client` | Default source for tool calls |
-| `ENGRAM_EMBEDDING_MODEL` | automatic | New stores use `Xenova/paraphrase-multilingual-MiniLM-L12-v2`. An existing store keeps its model unless overridden. Run `re_embed` to convert stored vectors |
+| `ENGRAM_EMBEDDING_MODEL` | automatic | New stores use `Xenova/paraphrase-multilingual-MiniLM-L12-v2`. Existing stores prefer the most common live vector label, falling back to `Xenova/all-MiniLM-L6-v2` if all are unlabelled. An explicit model takes effect at startup. Run `re_embed` to convert stored vectors |
 | `ENGRAM_HYBRID_SEARCH` | off | Set to `1` or `true` to include BM25 keyword matches in search and recall |
+| `ENGRAM_CODEMAP` | `1` in fresh CLI setup, otherwise off | Set to `1` to expose `code_map`, `store_memory.code_refs` and eligible stdio indexing offers |
 | `ENGRAM_ADMIN_TOOLS` | off | Set to `1` to expose admin tools |
 | `ENGRAM_GLOBAL_RULES` | enabled | Set to `0` to skip global instruction updates |
 | `ENGRAM_SYNC_URL` | — | PostgreSQL connection string for multi-device sync. Unset = no sync engine is constructed |
@@ -97,7 +109,7 @@ Sync mode, interval and passphrase are checked at startup. An invalid mode or in
 
 - [GitHub](https://github.com/ayvazyan10/engram)
 - [MCP Tools Reference](https://github.com/ayvazyan10/engram/blob/master/docs/INTEGRATIONS.md)
-- [Website](https://engram.am)
+- [Website](https://engram.ayvazyan.pro)
 
 ## License
 

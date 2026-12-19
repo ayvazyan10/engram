@@ -42,13 +42,14 @@ Most AI tools forget what happened in earlier sessions. Engram stores what your 
 | **Hybrid Search** | Opt in to combine vector similarity with SQLite FTS5 keyword matches in search and recall |
 | **Memory Decay & GC** | Ebbinghaus forgetting curve, auto-archive stale memories, episodic→semantic consolidation |
 | **Memory Reflection** | AI-driven insight engine — the AI connected over MCP reasons over your memories to surface patterns, knowledge gaps, trends, and contradictions. Engram needs no separate LLM or API key for reflection. |
-| **Atlas dashboard** | Map, Recall, Review, Timeline, Insights and Settings; light/dark and ⌘K command palette |
-| **Optional Namespaces** | Stdio MCP scopes to the current project by default. Choose unscoped access, filtering or strict isolation |
+| **Atlas dashboard** | Map, Recall, Code, Review, Timeline, Insights and Settings with light/dark themes and a ⌘K command palette |
+| **Optional Namespaces** | Stdio MCP scopes to the current project by default. Choose unscoped access, filtering or a fixed local namespace |
 | **Contradiction Detection** | Heuristics nominate candidates; the connected AI verifies them before using 5 resolution strategies (`keep_newest`, `keep_oldest`, `keep_important`, `keep_both`, `manual`) |
 | **Embedding Upgradability** | Swap embedding models, store model ID alongside vectors, batch re-embedding pipeline |
 | **Streaming Recall** | SSE delivers selected search matches first, graph neighbors next, then the assembled context |
-| **Index Persistence** | Save/load vector index to disk for fast startup (27-37x speedup) |
-| **CLI Tool** | `engram store/search/recall/stats/forget/export/import/reflections/cloud` from the terminal |
+| **Index Persistence** | Reuse compatible cached vectors at startup (see [historical measurements](#performance)) |
+| **[Code map](docs/CONFIGURATION.md#code-map)** | Find definitions, inspect callers and trace the impact of a change alongside linked memories |
+| **CLI Tool** | `engram store/search/recall/stats/forget/export/import/reflections/cloud/map` from the terminal |
 | **Import/Export** | Export live memories as JSON or NDJSON via the CLI. Import those records or memory files from Markdown, ChatGPT and Claude. Matching records can merge |
 | **Webhooks** | Subscribe external systems to memory events (stored, forgotten, decayed, consolidated, contradiction, reflected) |
 | **Tagging & Collections** | Tag cloud, filter by tag, prefix-based collections (e.g. `project:alpha`) |
@@ -66,7 +67,7 @@ When a connected AI requests context, Engram:
 1. **Embeds** the query locally (384 dimensions with the default model)
 2. **Searches** its vector index for similar past memories
 3. **Expands** via the knowledge graph to retrieve related concepts
-4. **Scores** candidates by semantic similarity + recency + importance + access frequency
+4. **Scores** candidates by retrieval relevance (45%), recency since creation (25%), stored importance (20%) and access frequency (10%)
 5. **Selects** memories for the token budget and formats them by type
 6. **Returns** the assembled context to the client and, by default, records the recall
 
@@ -81,7 +82,7 @@ When the client stores a memory, Engram checks for possible contradictions. `sto
 | **Episodic** | Events, conversations, timestamped interactions | *"User asked about deployment on 2026-03-15"* |
 | **Semantic** | Facts, knowledge, concepts + knowledge graph | `concept: TypeScript` → *"typed superset of JavaScript"* |
 | **Procedural** | Patterns, skills, trigger→action rules | *"When user asks about DB migrations → use drizzle-kit generate"* |
-| **Working** | Dynamically assembled context for a query | *(assembled at query time, not stored)* |
+| **Working** | Dynamically assembled context for a query | Assembled on demand. By default recall logs the query, its embedding and selected IDs, scores and types. |
 
 ---
 
@@ -97,7 +98,7 @@ CLI            ──REST─────────→ ┘
 
 | Integration | Method | How |
 |---|---|---|
-| **Claude Code** | MCP (15 tools visible by default; 11 admin tools shown with `ENGRAM_ADMIN_TOOLS=1`) | `store_memory`, `recall_context`, `request_reflection`, … |
+| **Claude Code** | MCP (15 base tools plus optional admin and code-map tools) | `store_memory`, `recall_context`, `request_reflection`, … |
 | **MCP over HTTP** | Streamable HTTP on the running API server | Connect to `http://localhost:4901/mcp` |
 | **Claude Desktop** | MCP | [Smithery](https://smithery.ai/skills/ayvazyan10/engram) or [`claude_desktop_config.json`](docs/INTEGRATIONS.md#claude-desktop) |
 | **Ollama / OpenAI-compatible APIs** | Memory proxy | Point the client at `:11435` and set `ENGRAM_UPSTREAM` for a different upstream |
@@ -122,7 +123,7 @@ engram setup
 engram start
 ```
 
-The first command configures Cursor. Substitute your client’s `--source` value below, then restart the client. With the server running, open http://localhost:4901 for the dashboard, `/docs` for Swagger UI.
+The first command configures Cursor. Substitute the `--source` value for your client. To switch Cursor to the local build, rerun `engram setup --source cursor`. Bare `engram setup` prints a manual snippet and can auto-register detected Claude Code. Check the setup summary for skipped steps before restarting the client. With the server running, open http://localhost:4901 for the dashboard, `/docs` for Swagger UI.
 
 ### CLI commands
 
@@ -149,12 +150,26 @@ engram cloud status          # Sync state, last sync, pending pushes
 engram cloud sync            # Run one push + pull now
 engram cloud sync --re-embed # Sync this device’s edits and convert cloud vectors to its model
 engram cloud migrate-model <source> <target> # Switch the shared model after stopping sync on all devices
-engram cloud encrypt         # Turn on end-to-end encryption (reads ENGRAM_SYNC_ENCRYPTION_KEY or prompts when omitted)
+engram cloud encrypt         # Initialize sync encryption metadata, then set ENGRAM_SYNC_ENCRYPTION_KEY on every device
 engram cloud devices         # This device's sync identity
 engram cloud disconnect      # Remove sync settings for future launches
 ```
 
-`engram setup` enables the [code map](docs/CONFIGURATION.md#code-map) tools by default and preserves each client's existing setting. In eligible git projects, your agent asks once before indexing and installing a post-commit hook. Engram remembers a no. Run `engram map on` or `engram map off` to change your answer.
+`engram cloud encrypt` never prints the passphrase. Set `ENGRAM_SYNC_ENCRYPTION_KEY` for every syncing process, including on the first device. Existing plaintext rows stay plaintext. See [Cloud Sync](docs/CLOUD-SYNC.md#8-end-to-end-encryption).
+
+Setup enables [code map](docs/CONFIGURATION.md#code-map) tools in fresh MCP entries and preserves an existing `ENGRAM_CODEMAP` setting unless you pass `--no-code-map`. Setup does no indexing. An npx entry can query an index, but the in-chat indexing offer and startup refresh require the compiled CLI beside the MCP package. In eligible local projects the agent asks before indexing and attempting to install a post-commit hook.
+
+```bash
+engram map on                      # Index this repository and try to install the hook
+engram map index                   # Refresh without installing a hook
+engram map index --files src/a.ts  # Refresh a changed or deleted path
+engram map stats                   # Show operation and hint counts
+engram map hook install            # Install the post-commit refresh
+engram map hook uninstall          # Remove Engram’s post-commit block
+engram map off                     # Remember a refusal and try to remove the hook
+```
+
+`engram map off` suppresses offers, startup refresh and hints. The existing index remains queryable. `--no-code-map` only disables tools in the MCP entries setup writes. REST routes and Claude scripts remain available.
 
 `engram setup --source <client>` picks both the identifier stamped on stored
 memories **and** the config file that gets written: `claude-code` →
@@ -220,7 +235,7 @@ npm i -g @engram-ai-memory/cli
 engram store "User prefers TypeScript" --type semantic --importance 0.8
 
 # Search
-engram search "TypeScript" --top 5
+engram search "TypeScript" --top 5 --threshold 0.45 --json
 
 # Recall context (pipeable)
 engram recall "what languages does the user prefer?" --raw
@@ -230,6 +245,7 @@ engram stats
 
 # Export/import
 engram export > backup.json
+engram import --dry-run < backup.json  # Preview locally
 engram import < backup.json
 
 # Forget
@@ -239,6 +255,10 @@ engram forget a1b2c3d4-1111-4000-8000-000000000001  # Use the full ID from searc
 engram reflect-status                   # show whether a reflection cycle is due
 engram reflections --type pattern       # list stored pattern insights
 ```
+
+Search defaults to 10 hits and a cosine threshold of 0.45. Hybrid keyword matches can score lower. Search and recall normally omit records tagged `auto-stored`. To find raw summaries via MCP, use `search_memory({"query":"deployment","tags":["auto-stored"]})`.
+
+Export copies active records visible to the running server. Import can merge matching records and assigns new IDs and timestamps to new records. It does not restore the original graph or code index.
 
 ### Reflection needs no LLM configuration
 
@@ -262,6 +282,8 @@ Add the config below to the file your client reads:
 | Windsurf | `~/.codeium/windsurf/mcp_config.json` |
 
 `engram setup --source <client>` writes the supported user-level config. Codex CLI and OpenCode use their [native config formats](docs/INTEGRATIONS.md#codex-cli). For a manual integration, use the format and location expected by your client.
+
+Both examples below are for **Claude Code**. Set `ENGRAM_SOURCE` to `cursor` for Cursor, `windsurf` for Windsurf, or your own client’s identifier. An explicit value overrides detection and can affect decay protection.
 
 ```json
 {
@@ -297,7 +319,7 @@ If you installed with a local clone and build, you can point to the local build 
 }
 ```
 
-Restart your AI client. **15 tools** are visible by default; **11 admin tools** are shown with `ENGRAM_ADMIN_TOOLS=1`:
+Restart your AI client. MCP provides **15 base tools**. `ENGRAM_ADMIN_TOOLS=1` adds 11. Independently, `ENGRAM_CODEMAP=1` adds `code_map` for a total of 16 or 27. With that flag, eligible stdio projects also expose `code_map_setup` until the indexing offer is successfully answered.
 
 | Category | Tools |
 |---|---|
@@ -310,10 +332,20 @@ Restart your AI client. **15 tools** are visible by default; **11 admin tools** 
 | **Tags** | `list_tags`, `tag_memory` |
 | **Webhooks** | `webhook_subscribe`, `webhook_list` |
 | **Plugins** | `plugin_list` |
+| **[Code map](docs/API.md#mcp-code-map)** | `code_map`, conditional `code_map_setup` |
+
+With `ENGRAM_CODEMAP=1`, `store_memory` accepts up to 20 `code_refs` with a repository-relative `path` and optional `symbol`. Check `codeRefsError` before retrying. A saved memory can still have missing links.
 
 ### Auto-store conversations (optional)
 
-With Claude Code detected and its Engram plugin inactive, local `engram setup` installs four hooks. SessionStart shows a short digest from the exact project: up to three pinned memories, the newest handover from the last seven days (up to about 1500 characters) and one line each for up to five decisions of importance ≥0.8 from the last seven days, plus available update or stale-server notices. The other three hooks require `jq`, `curl` and the running REST server. UserPromptSubmit injects up to three filtered search results with a minimum similarity of 0.5 by default (adjust with `ENGRAM_RECALL_MIN_SIM`). PostToolUse mirrors Claude Code's project memory Markdown files after Write, Edit or MultiEdit, excluding the `MEMORY.md` index. Editing a file updates its existing Engram memory. SessionEnd saves a summary at importance 0.3, including on `/clear`, and skips `resume`. The plugin provides SessionStart, PostToolUse and SessionEnd.
+With Claude Code detected and its Engram plugin inactive, local `engram setup` installs [five scripts across four events](docs/INTEGRATIONS.md#auto-store-conversations-optional). The plugin provides SessionStart, PostToolUse and SessionEnd. Setup with `--npx` installs no hooks.
+
+- SessionStart reads SQLite directly. It can show up to three pinned memories, one handover and five decisions of importance ≥0.8. Unpinned entries must be from the past seven days. On the latest eligible UTC day, a non-mirrored handover wins a tie with a file mirror. The digest skips repeated IDs and text. Without a project, version notices can still appear.
+- UserPromptSubmit injects up to three distinct eligible memories scoring at least 0.55 (`ENGRAM_RECALL_MIN_SIM`) and within 0.05 of the best qualifying match (`ENGRAM_RECALL_MAX_GAP`) by default. Both accept numbers from 0 to 1. Invalid values skip recall.
+- PostToolUse mirrors project memory Markdown files after Write, Edit or MultiEdit, excluding `MEMORY.md`. Edits update the existing memory. A second script, `engram-code-hint.sh` (5 s), submits Grep patterns and eligible Bash searches to `POST /api/code/hint`.
+- SessionEnd saves a summary at importance 0.3, including on `/clear`, and skips `resume`.
+
+Prompt recall, mirroring, code hints and session capture require `jq`, `curl` and the running API. They respect `ENGRAM_API` and `ENGRAM_API_KEY` when set.
 
 The hooks honour the configured namespace mode. In `project` mode, worktrees share the main repository's absolute root. Outside Git, the namespace is the current working directory, with global storage at filesystem roots and the user's home. In project mode, prompt recall also searches shared semantic and procedural memories. `engram update` refreshes the existing Claude MCP entry and installed hooks.
 
@@ -357,7 +389,7 @@ Stored sessions are tagged `pending-distill`. The AI connected to Engram calls `
 
 [![Install on Smithery](https://smithery.ai/badge/ayvazyan10/engram)](https://smithery.ai/skills/ayvazyan10/engram)
 
-Go to [smithery.ai/skills/ayvazyan10/engram](https://smithery.ai/skills/ayvazyan10/engram), click **Install**, optionally set your database path and namespace, and Smithery configures Claude Desktop automatically. Smithery defaults to `none` for namespace mode. Choose `filter` with a namespace to scope the connection.
+The Smithery launcher runs `npx -y -p @engram-ai-memory/mcp@latest engram-mcp` and defaults to `namespaceMode: none`. Choose `filter` with a namespace to scope the connection. For manual setup, install Node.js 22+ and use the [Claude Desktop JSON example](docs/INTEGRATIONS.md#claude-desktop).
 
 ---
 
@@ -365,11 +397,11 @@ Go to [smithery.ai/skills/ayvazyan10/engram](https://smithery.ai/skills/ayvazyan
 
 | Package | Description | npm |
 |---|---|---|
-| `@engram-ai-memory/core` | The Brain — memory engine, embeddings, graph, retrieval, decay, reflection | [![npm](https://img.shields.io/npm/v/@engram-ai-memory/core?color=6366f1)](https://npmjs.com/package/@engram-ai-memory/core) |
-| `@engram-ai-memory/mcp` | MCP Server for Claude Code and MCP-compatible clients — 15 tools visible by default; 11 admin tools shown with `ENGRAM_ADMIN_TOOLS=1` | [![npm](https://img.shields.io/npm/v/@engram-ai-memory/mcp?color=6366f1)](https://npmjs.com/package/@engram-ai-memory/mcp) |
-| `@engram-ai-memory/cli` | CLI — store, search, recall, reflections, stats, export, import from the terminal | [![npm](https://img.shields.io/npm/v/@engram-ai-memory/cli?color=6366f1)](https://npmjs.com/package/@engram-ai-memory/cli) |
-| `@engram-ai-memory/server` | Fastify REST API + Socket.io WebSocket (62 REST method/path pairs under `/api`) | — |
-| `@engram-ai-memory/web` | Atlas dashboard — Map, Recall, Review, Timeline, Insights, Settings | — |
+| `@engram-ai-memory/core` | The Brain — memory engine, embeddings, graph, retrieval, decay, reflection and code maps | [![npm](https://img.shields.io/npm/v/@engram-ai-memory/core?color=6366f1)](https://npmjs.com/package/@engram-ai-memory/core) |
+| `@engram-ai-memory/mcp` | MCP server with 15 base tools, 11 optional admin tools and optional code-map tools | [![npm](https://img.shields.io/npm/v/@engram-ai-memory/mcp?color=6366f1)](https://npmjs.com/package/@engram-ai-memory/mcp) |
+| `@engram-ai-memory/cli` | CLI — store, search, recall, reflections, stats, export, import and code maps | [![npm](https://img.shields.io/npm/v/@engram-ai-memory/cli?color=6366f1)](https://npmjs.com/package/@engram-ai-memory/cli) |
+| `@engram-ai-memory/server` | Fastify REST API + Socket.io WebSocket (70 REST method/path pairs under `/api`) | — |
+| `@engram-ai-memory/web` | Atlas dashboard — Map, Recall, Code, Review, Timeline, Insights and Settings | — |
 | `@engram-ai-memory/vis` | Force-directed layout + animation helpers | [![npm](https://img.shields.io/npm/v/@engram-ai-memory/vis?color=6366f1)](https://npmjs.com/package/@engram-ai-memory/vis) |
 | `@engram-ai-memory/adapter-ollama` | Transparent Ollama memory proxy (:11435) | — |
 
@@ -386,9 +418,10 @@ Go to [smithery.ai/skills/ayvazyan10/engram](https://smithery.ai/skills/ayvazyan
 | `ENGRAM_NAMESPACE_MODE` | `project` (stdio MCP and CLI setup) | Direct REST startup accepts `none` (default), `filter` (default with `ENGRAM_NAMESPACE`), or `isolated` |
 | `ENGRAM_NAMESPACE` | *(none)* | Namespace value used when mode is `filter` or `isolated`; overrides `project` detection |
 | `ENGRAM_INDEX_PATH` | `{dbPath}.index` when a DB path is configured | Vector index path. Isolated mode appends a namespace hash |
-| `ENGRAM_EMBEDDING_MODEL` | *(automatic)* | New databases use `Xenova/paraphrase-multilingual-MiniLM-L12-v2` (384-dim, ~118 MB quantized, multilingual); existing databases keep their stored model unless overridden. Run `re_embed` to convert existing vectors. |
+| `ENGRAM_EMBEDDING_MODEL` | *(automatic)* | New databases use `Xenova/paraphrase-multilingual-MiniLM-L12-v2` (384-dim, ~118 MB quantized, multilingual). Existing stores prefer the most common model label among live vectors or `Xenova/all-MiniLM-L6-v2` if all are unlabelled. Run `re_embed` to convert existing vectors. |
 | `ENGRAM_HYBRID_SEARCH` | off | Set to `1` or `true` to combine vector and BM25 keyword rankings |
 | `ENGRAM_DEDUP_THRESHOLD` | `0.97` | Minimum cosine similarity for merging compatible memories of the same type and namespace |
+| `ENGRAM_CODEMAP` | `1` in fresh CLI setup, otherwise off | Enable [code-map tools](docs/CONFIGURATION.md#code-map) and `store_memory.code_refs` with `1` |
 | `ENGRAM_ADMIN_TOOLS` | off | Set to `1` to show the 11 admin MCP tools |
 | `ENGRAM_GLOBAL_RULES` | enabled | Set to `0` to skip writes to supported clients’ global instruction files |
 | `ENGRAM_DECAY_INTERVAL` | `3600000` | Auto-decay sweep interval (ms) |
@@ -406,12 +439,14 @@ Go to [smithery.ai/skills/ayvazyan10/engram](https://smithery.ai/skills/ayvazyan
 | `ENGRAM_SYNC_ENCRYPTION_KEY` | *(none)* | Passphrase for E2E encryption of synced data. Required for an encrypted target. An unencrypted target stores plaintext fields. See [Cloud Sync](docs/CLOUD-SYNC.md#8-end-to-end-encryption). |
 | `OLLAMA_PROXY_PORT` | `11435` | Ollama proxy listen port |
 | `ENGRAM_UPSTREAM` | `http://localhost:11434` | Proxy upstream URL. Overrides the legacy `OLLAMA_TARGET` |
-| `ENGRAM_API` | `http://localhost:4901` (proxy) | Engram API used by the proxy for recall and storage |
+| `ENGRAM_API` | `http://localhost:4901` (proxy) | Engram API used by the proxy and local REST hooks. Hooks default to the configured server URL |
 | `ENGRAM_PROXY_HOST` | `127.0.0.1` | Ollama proxy bind address — **loopback only by default**. The proxy has no authentication, so a wider bind hands any peer on the network an endpoint that drives your GPU. |
 | `ENGRAM_MAX_BODY_BYTES` | `10485760` | Ceiling on a proxied request body; over it the proxy answers `413`. |
 | `ENGRAM_TOOL_RETRY` | `true` | Retry once when a model answers a tool-enabled user message in prose without calling a tool (proxy) |
 
-In `project` mode, inside a git repository stdio MCP scopes to the main repository's absolute top-level path, shared by its worktrees, and reads that project's memories plus global ones; outside a repository it uses `filter` scoped to the resolved current working directory, except at a filesystem root (`/` or a Windows drive root) or exactly the user's home directory, where the default is global memories only. Stdio MCP also falls back to global scope if its working directory has been deleted. `filter` scopes to `ENGRAM_NAMESPACE`, and `isolated` together with `ENGRAM_NAMESPACE` is a fixed boundary that rejects overrides and cross-namespace queries. `engram start` maps its `project` setting to `none` for the REST server and dashboard, so they see every project. Memories with a NULL namespace are global.
+In `project` mode, inside a git repository stdio MCP scopes to the main repository's absolute top-level path, shared by its worktrees, and reads that project's memories plus global ones; outside a repository it uses `filter` scoped to the resolved current working directory, except at a filesystem root (`/` or a Windows drive root) or exactly the user's home directory, where the default is global memories only. Stdio MCP also falls back to global scope if its working directory has been deleted. `filter` scopes to `ENGRAM_NAMESPACE`, and `isolated` together with `ENGRAM_NAMESPACE` sets a fixed local namespace that rejects overrides and cross-namespace queries. `engram start` maps its `project` setting to `none` for the REST server and dashboard, so they see every project. Memories with a NULL namespace are global.
+
+[Sync](docs/CLOUD-SYNC.md#9-namespace--tenant-isolation) replicates rows across namespaces to PostgreSQL and participating devices. Give separate tenants separate databases and credentials.
 
 This is a summary. [docs/CONFIGURATION.md](docs/CONFIGURATION.md) has the full list, including everything under [Security](docs/CONFIGURATION.md#security). Note that `engram start` derives the server's environment from `~/.engram/config.json`, so shell variables it manages are overridden — see the [CLI section](docs/CONFIGURATION.md#cli-packagescli).
 
@@ -443,7 +478,9 @@ ENGRAM_DB_PATH="$PWD/packages/core/engram.db" node apps/server/dist/index.js
 # → http://localhost:4901
 ```
 
-**Atlas views:** Map · Recall · Review · Timeline · Insights · Settings
+**Atlas views** · Map · Recall · Code · Review · Timeline · Insights · Settings
+
+Open **Code** at `#/code` to choose an indexed project, explore areas and their imports, inspect file outlines, search for definitions and see callers, impact and linked memories. You can rename, merge, keep apart or reset areas.
 
 Explore memories on a map with named regions, Meaning / Faults / Time lenses and search pins. Its switcher adds four lazily loaded views at URLs such as `#/?view=sky`: **Sky**, a WebGL night sky arranged by meaning and age; **Landscape**, retention terrain with a Now / +7 / +30 / +90-day decay preview; **River**, braided history by region with brush-to-zoom and region following; and **Pulse**, a read-only recall explanation showing ranks, graph pulls, token budget and exclusions. Recall draws the numbered route of what your AI would be told alongside the exact context. Review contradictions, near-duplicates, fading-but-important memories and possible secrets, with Redact for detected secrets. Open any memory to inspect or edit it; archive and memory-sheet contradiction actions offer a six-second Undo. Timeline groups memories by day, Insights holds Numbers and Reflections, and Settings shows connection steps and health. Welcome guides the first connection.
 
@@ -453,13 +490,15 @@ Use light or dark mode (or follow the system), open commands with **⌘K / Ctrl+
 
 ## Performance
 
+The first six figures and the previously reported 27–37× startup speedup are historical and **not reproduced on 0.18.1**. The embedding timing used the older `Xenova/all-MiniLM-L6-v2` model. No benchmark results, machine details or complete settings for these figures are checked in. Latency, throughput and total storage vary with workload and model. The dashboard row lists enforced build limits.
+
 | Metric | Value | Approach |
 |---|---|---|
-| Recall latency (100 memories) | ~18ms p50 | In-memory cosine scan + importance scoring |
+| Recall latency (100 memories) | ~18 ms p50 | In-memory cosine scan + importance scoring |
 | Store throughput | ~120 mem/s | SQLite WAL + auto-linking |
-| Embedding | 8ms/text | Local ONNX (measured with all-MiniLM-L6-v2) |
-| Cold startup (1k memories) | ~1.2s | Full DB scan + index build |
-| Cached startup (1k memories) | ~45ms | Persisted index (27x faster) |
+| Embedding | 8 ms/text | Local ONNX with all-MiniLM-L6-v2 |
+| Cold startup (1k memories) | ~1.2 s | Full DB scan + index build |
+| Cached startup (1k memories) | ~45 ms | Persisted index (~27× for this comparison) |
 | Storage per memory | ~1.3 KB | FP16 halves the embedding bytes compared with FP32 |
 | Dashboard JS budgets | ≤ 200 KB initial / ≤ 125 KB lazy Insights / ≤ 220 KB lazy 3D views (gzip) | Charts load with Insights; three.js loads with Sky / Landscape; `check:bundle` enforces limits |
 
@@ -472,14 +511,15 @@ Embeddings run **locally** using ONNX Runtime. The model weights download on fir
 | Document | Description |
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System design, data flow, component overview |
-| [docs/API.md](docs/API.md) | REST API reference |
+| [docs/API.md](docs/API.md) | REST and MCP reference |
+| [docs/BENCHMARKS.md](docs/BENCHMARKS.md) | LongMemEval retrieval methodology and results status |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Claude Code, Ollama, REST, webhooks, plugins |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Monorepo, build system, contributing |
 | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Environment variables, database, tuning |
 
 Interactive Swagger UI: `http://localhost:4901/docs`
 
-Marketing site & interactive docs: [engram.am](https://engram.am)
+Marketing site & interactive docs: [engram.ayvazyan.pro](https://engram.ayvazyan.pro)
 
 ---
 
@@ -542,10 +582,11 @@ Engram is local-first and privacy-preserving by design:
 - **Local by default.** Engram stores memories in SQLite (`~/.engram/engram.db`). Recalled content is returned to the connected AI client or, with the proxy, sent to the configured upstream.
 - **Cloud sync is opt-in.** Setting `ENGRAM_SYNC_URL` enables replication to your PostgreSQL database. The stdio MCP server and SessionStart hook also check the package version on GitHub’s master branch using a local cache. See [Cloud Sync](docs/CLOUD-SYNC.md).
 - **All embeddings run on-device.** The configured embedding model runs locally via `@xenova/transformers` — no external embedding API calls.
-- **No usage telemetry.** Recall history and the dashboard’s analytics are stored locally.
+- **Local logs.** Recall history and dashboard analytics stay local. The [prompt hook log](docs/CONFIGURATION.md#cli-packagescli) can include project paths, timestamps, word counts, shortened prompt hashes, ID prefixes, scores and injected matches. It omits prompt text. The code map logs usage, including queries or paths. The index, links and usage logs stay local even when memories sync.
+- **Hook requests.** The local Claude Code prompt hook sends eligible prompts to the configured REST API. For code hints the scripts can send prompt text, search patterns or matching shell commands. Disabling sync only stops replication. Client integrations, hooks, the proxy, model downloads, update checks and configured webhooks can still make network requests.
 - **Webhooks are opt-in.** If you configure webhooks, memory events are sent to your chosen URL — fully under your control.
 
-Full privacy policy: **https://engram.am/privacy**
+Full privacy policy: **https://engram.ayvazyan.pro/privacy**
 
 ---
 

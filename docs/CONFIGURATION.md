@@ -18,7 +18,7 @@ The CLI keeps `~/.engram/config.json` by default (see [CLI](#cli-packagescli)). 
 | `ENGRAM_DECAY_INTERVAL` | `3600000` | Decay sweep interval in whole milliseconds. Use 0 to disable or 1000–2147483647 to enable. Negative, fractional or nonnumeric input warns and uses the default. Other out-of-range integers abort startup. |
 | `ENGRAM_DECAY_THRESHOLD` | `0.05` | Retention score below which memories are archived, from 0 to 1. Invalid values warn and use the default. |
 | `ENGRAM_INDEX_PATH` | `{dbPath}.index` with an explicit DB path | Vector cache file. A directly launched REST server with both paths unset uses an in-memory index. |
-| `ENGRAM_EMBEDDING_MODEL` | `Xenova/paraphrase-multilingual-MiniLM-L12-v2` | Embedding model used for vectorization |
+| `ENGRAM_EMBEDDING_MODEL` | automatic | See [model selection](#embedder) for new and existing databases |
 | `ENGRAM_HYBRID_SEARCH` | `false` | Opt in to vector + FTS5 BM25 retrieval fused by RRF with `1` or `true`; explicit `NeuralBrain` config `hybridSearch` overrides the environment |
 | `ENGRAM_DEDUP_THRESHOLD` | `0.97` | Minimum cosine similarity for merging a compatible memory of the same type and namespace on store. Accepts values greater than 0 and at most 1. |
 | `ENGRAM_DATABASE` | *(unset)* | Legacy backend selector. Setting it to `postgresql` aborts startup by design — see [Database](#database) |
@@ -44,6 +44,8 @@ Memories created before namespace support have a NULL namespace. Clients in `pro
 
 ```bash
 engram export -f json > ~/.engram/engram-export.json
+# Restart on the target database and verify dbPath before importing
+engram stats --json
 engram import --dry-run < ~/.engram/engram-export.json
 engram import < ~/.engram/engram-export.json
 ```
@@ -75,17 +77,17 @@ ENGRAM_EMBEDDING_MODEL=Xenova/bge-small-en-v1.5 \
 | `ENGRAM_NAMESPACE` | *(none)* | Namespace for memory isolation; an explicit value wins over `project` detection |
 | `ENGRAM_NAMESPACE_MODE` | `project` | `project`, `none`, `filter` or `isolated` (see [Namespace behavior](#api-server-appsserver)) |
 | `ENGRAM_SOURCE` | MCP client name, then `mcp-client` | Default source for tool writes. A tool can supply its own source. |
-| `ENGRAM_EMBEDDING_MODEL` | `Xenova/paraphrase-multilingual-MiniLM-L12-v2` | Embedding model (must match the API server if sharing a database) |
-| `ENGRAM_ADMIN_TOOLS` | *(unset)* | Set to exactly `1` to expose 11 admin tools in addition to the 15 default tools, including `re_embed`, `index_status` and `decay_policy`. |
+| `ENGRAM_EMBEDDING_MODEL` | automatic | Match the API server’s [model](#embedder) when sharing a database |
+| `ENGRAM_ADMIN_TOOLS` | *(unset)* | Set to exactly `1` to expose 11 admin tools in addition to the 15 base tools, including `re_embed`, `index_status` and `decay_policy`. |
 | `ENGRAM_CODEMAP` | `1` via setup, otherwise unset | Only `1` enables `code_map`, `store_memory.code_refs` and eligible project offers. `engram setup --no-code-map` sets `0`; otherwise a value already in the client's entry wins. See [Code map](#code-map). |
 | `ENGRAM_GLOBAL_RULES` | *(unset)* | Set to `0` to skip the startup refresh of the configured client’s global memory rules. |
 | `ENGRAM_SYNC_URL`, `ENGRAM_SYNC_MODE`, `ENGRAM_SYNC_INTERVAL`, `ENGRAM_SYNC_ENCRYPTION_KEY` | *(see [Cloud Sync](#cloud-sync))* | Both MCP and REST validate the sync mode and interval on startup. |
 
-The standalone MCP server uses stdio. Point it at the REST server’s `ENGRAM_DB_PATH` to share memories. The REST server also serves the same tools over Streamable HTTP at `POST /mcp`, using its own brain and namespace configuration.
+The standalone MCP server uses stdio. Point it at the REST server’s `ENGRAM_DB_PATH` to share memories. The REST server also serves Streamable HTTP at `POST /mcp` with its own brain and namespace settings. Both transports have 15 base tools, 26 with admin tools, or 16 and 27 respectively with `ENGRAM_CODEMAP=1`. With that flag, eligible stdio projects also see `code_map_setup` until the indexing offer is successfully answered.
+
+Put this entry in `~/.claude.json` for user scope. `~/.claude/settings.json` holds hooks. Replace the path with your local build. To enable the code map, add `"ENGRAM_CODEMAP": "1"` to `env`.
 
 ```json
-// ~/.claude.json — NOT ~/.claude/settings.json, which is for Claude Code settings;
-// `engram doctor` warns when an mcpServers entry is found there.
 {
   "mcpServers": {
     "engram": {
@@ -93,9 +95,7 @@ The standalone MCP server uses stdio. Point it at the REST server’s `ENGRAM_DB
       "args": ["/path/to/engram/packages/mcp/dist/server.js"],
       "env": {
         "ENGRAM_DB_PATH": "~/.engram/engram.db",
-        "ENGRAM_SOURCE": "claude-code",
-        "ENGRAM_NAMESPACE": "claude",
-        "ENGRAM_EMBEDDING_MODEL": "Xenova/all-MiniLM-L6-v2"
+        "ENGRAM_SOURCE": "claude-code"
       }
     }
   }
@@ -109,14 +109,19 @@ The standalone MCP server uses stdio. Point it at the REST server’s `ENGRAM_DB
 | Variable | Default | Description |
 |---|---|---|
 | `ENGRAM_HOME` | `~/.engram` | Root of the CLI's own state directory |
-| `ENGRAM_API_KEY` | *(unset)* | Sent with CLI requests to a keyed REST server. |
-| `ENGRAM_RECALL_MIN_SIM` | `0.5` | Claude Code prompt hook installed by the CLI: minimum similarity from 0 to 1. Invalid input skips recall. |
-| `ENGRAM_API` | Configured server URL | Overrides the REST base URL for the installed Claude Code prompt and session-end hooks. |
+| `ENGRAM_API_KEY` | *(unset)* | Sent with CLI and hook requests to a keyed REST server. |
+| `ENGRAM_RECALL_MIN_SIM` | `0.55` | Minimum similarity for the Claude Code prompt hook, from 0 to 1. Invalid values skip recall. |
+| `ENGRAM_RECALL_MAX_GAP` | `0.05` | Maximum gap from the best qualifying match, from 0 to 1. Invalid values skip recall. |
+| `ENGRAM_API` | Configured server URL | Overrides the REST base URL for prompt recall, code hints, memory mirroring and session capture. |
 | `CODEX_HOME` | `~/.codex` | Directory for the managed Codex `AGENTS.md` rules. CLI setup writes the MCP entry to `~/.codex/config.toml`. |
 
-The CLI reads `dbPath` and `indexPath` from `${ENGRAM_HOME}/config.json` and exports them to the server it starts. Its one-shot cloud commands also use the configured database directly.
+The CLI reads `dbPath` and `indexPath` from `${ENGRAM_HOME}/config.json` and exports them to the server it starts. Its one-shot cloud commands also use the configured database directly. `engram map` prefers a nonempty `ENGRAM_DB_PATH` over `dbPath` and uses `ENGRAM_NAMESPACE` or the Git project independently of the CLI’s `namespace` setting.
 
-`engram setup` and `engram update` manage a marked block in supported clients' global instruction files by default. Pass `--no-global-rules` to skip the CLI write. MCP startup also refreshes the rules for its configured `ENGRAM_SOURCE`. Set `ENGRAM_GLOBAL_RULES=0` to disable rule writes by both the CLI and MCP server. Setup records this setting when given the flag. In a local Claude Code setup, PostToolUse mirrors project memory files after edits, and SessionEnd captures summaries on `/clear` and skips `resume`. See [client paths and hook details](INTEGRATIONS.md#setup).
+`engram setup` and `engram update` manage a marked block in supported clients' global instruction files by default. Pass `--no-global-rules` to skip the CLI write. MCP startup also refreshes the rules for its configured `ENGRAM_SOURCE`. Set `ENGRAM_GLOBAL_RULES=0` to disable rule writes by both the CLI and MCP server. Setup records this setting when given the flag. See [client paths and setup options](INTEGRATIONS.md#setup).
+
+Local setup for Claude Code installs [five scripts across four events](INTEGRATIONS.md#auto-store-conversations-optional). SessionStart reads SQLite directly. The other four scripts use `jq`, `curl` and the running REST API. UserPromptSubmit injects up to three distinct memories that meet both thresholds. PostToolUse mirrors project memory Markdown edits and runs a second script for Grep and eligible Bash searches. SessionEnd captures summaries on `/clear` and skips `resume`. Setup with `--npx` installs no hooks. The plugin provides three hooks.
+
+The prompt hook sends eligible prompts to the configured API. For code hints the scripts can also send prompt text, search patterns or matching shell commands to `POST /api/code/hint`. The local code map logs usage, including the query or path for `code_map` calls. The code index, links and usage logs stay local even when the memories themselves sync.
 
 **`${ENGRAM_HOME}` layout**
 
@@ -127,6 +132,7 @@ The CLI reads `dbPath` and `indexPath` from `${ENGRAM_HOME}/config.json` and exp
 | `hooks/` | Claude Code hook scripts installed by local setup |
 | `server.pid` | PID of the detached server started by `engram start` |
 | `logs/server.log` | Detached server output |
+| `logs/recall.log` | Local prompt hook metadata may include the project path, time, word count, shortened prompt hash, candidate ID prefixes, scores and injected matches. The log omits prompt text. Above 5 MiB the hook keeps the last 5,000 lines. |
 | `build.json` | `{ rev, builtAt }` — the git revision a build last **completed** for. `engram update` and `engram doctor` compare it against `HEAD` of the checkout, so `doctor` can report a stale build and `update` can rebuild it |
 | `repo/` | The clone `engram setup` creates (`repoPath`). `engram setup --npx` skips the clone and build |
 
@@ -136,25 +142,33 @@ Read and change configuration with `engram configure show`, `engram configure se
 
 ### Example
 
+Choose an existing writable directory. With a local build, stop the running server before changing the paths. Restart it and check `dbPath` in the stats output.
+
 ```bash
+engram stop  # if the server is running
 engram configure set dbPath /data/engram.db
 engram configure set indexPath /data/engram.db.index
-engram stats
+engram start
+engram stats --json
 ```
 
 ---
 
 ## Code map
 
-A structural index of a git repository (modules, files, symbols, imports and calls), built with tree-sitter and stored in `codemap.db` next to the memory database. Rendering `<Panel />` counts as a call of `Panel`. JS/TS imports resolve by relative path and by `compilerOptions.paths` of the nearest `tsconfig.json` or `jsconfig.json` (`extends` is not followed); a name imported from a package outside the repository is never matched to a project symbol. It is separate from memories: never part of search, recall, the knowledge graph or sync.
+Engram indexes modules, files, symbols, imports and calls in `codemap.db` beside the memory database. It uses tree-sitter for JavaScript and TypeScript (including JSX and TSX), Python and Bash. It also indexes Markdown headings.
 
-`engram setup` sets `ENGRAM_CODEMAP=1` in each MCP entry it configures. `engram setup --no-code-map` sets `0`. Without the flag, setup keeps a value already in that client's entry. Updates and refreshes leave the setting untouched, including when absent.
+Rendering `<Panel />` counts as a call of `Panel`. JS/TS imports resolve by relative path and by `compilerOptions.paths` of the nearest `tsconfig.json` or `jsconfig.json` (`extends` is not followed). A name imported from a package outside the repository never matches a project symbol. The structural index stays separate from memory search, recall, the knowledge graph and sync.
 
-Setup itself does no indexing and installs no git hook. In a local repo install, the agent asks once before its first code search, naming the checkout it would index. The offer requires at least 20 tracked files in supported languages, no map or prior refusal, and the CLI next to the MCP server. Setting `ENGRAM_NAMESPACE` explicitly suppresses the offer. Subagents and headless runs skip the question. The agent passes your answer to `code_map_setup`. A yes indexes the project, attempts to install a post-commit hook and makes `code_map` usable in the same session. A no is remembered by namespace in `codemap.db`.
+`engram setup` sets `ENGRAM_CODEMAP=1` in new MCP entries and preserves any existing value. `engram setup --no-code-map` explicitly sets `0`. Updates and refreshes leave the setting untouched, including when absent.
+
+To re-enable an explicitly disabled entry, set `ENGRAM_CODEMAP` to `1` and restart the client. `--no-code-map` affects only the MCP entries setup writes. The index, REST routes and Claude scripts remain available.
+
+Setup itself does no indexing and installs no Git hook. With `ENGRAM_CODEMAP=1` in a local stdio installation, the agent asks once before its first code search, naming the checkout it would index. The offer requires an automatically scoped Git checkout with at least 20 tracked files in supported languages, no map or prior refusal, and the compiled CLI next to the MCP server. Setting `ENGRAM_NAMESPACE` explicitly suppresses the offer. Subagents and headless runs skip the question. The agent passes your answer to `code_map_setup`. A yes indexes the project, attempts to install a post-commit hook and makes `code_map` usable in the same session. A no is remembered by namespace in `codemap.db`.
 
 ```bash
 engram map on [path]               # index, clear a previous no and try to install the hook
-engram map off [path]              # remember no and remove Engram's hook block, keeping the index
+engram map off [path]              # record a refusal and try to remove the hook block, keeping the index
 engram map index [path]            # index the repo at path (default: cwd), incrementally
 engram map index --files a.ts b.ts # re-index only these files; deleted ones are removed
 engram map hook install [path]     # refresh the entire checkout incrementally after commits
@@ -162,21 +176,33 @@ engram map hook uninstall [path]   # remove that hook block, keeping the rest of
 engram map stats [path]            # code_map usage for the repo
 ```
 
+`engram map off` remembers a refusal and tries to remove the hook. It suppresses offers, automatic session refresh and hints. The retained index can still be queried. Run `engram map on` to clear the refusal.
+
 The index uses the MCP `project` namespace (git repository root or explicit `ENGRAM_NAMESPACE`) and the database directory from `ENGRAM_DB_PATH` or `dbPath`. Linked worktrees of a non-bare repository share the main checkout's map. Running `map index`, `map on` or `map off` from a linked worktree acts on that main checkout.
 
 After a commit the hook starts a background incremental scan of the entire main checkout, including tracked and non-ignored untracked files. It records the absolute paths of Node, the CLI, the memory database and the checkout, plus `ENGRAM_NAMESPACE` if set at install time. It disconnects all three standard streams and never waits for the scan. Reinstall the hook if those paths change or to upgrade an older `--files` hook.
 
 Engram edits only hooks inside the repository's git common directory. An existing `post-commit` must be a regular file with a sh, bash, dash or zsh shebang, optionally through `/usr/bin/env`. Engram appends its marked block and adds execute bits. An earlier exit in the script can prevent the block from running. Shared directories, symlinks to hook files and incompatible scripts stay untouched. In those cases `map hook install` reports an error and `map on` still indexes and explains why it skipped installation.
 
-With `ENGRAM_CODEMAP=1` and a local CLI beside the MCP server, each MCP process starts a detached refresh of the indexed checkout unless you declined the map. This also works without a hook. The session can use the last committed index while the refresh runs.
+With `ENGRAM_CODEMAP=1` and a local CLI beside the MCP server, the stdio server starts a detached refresh of the indexed checkout unless you declined the map. This also works without a hook. The session can use the last committed index while the refresh runs.
 
 Each project stores a fingerprint of the index format, resolved aliases, workspace package names and canonical checkout path. A missing or changed fingerprint forces a complete scan and reparse, even with `--files`. Otherwise the indexer reuses unchanged files. The fingerprint and graph commit together.
 
-With `ENGRAM_CODEMAP=1` the MCP server adds the `code_map` tool (`op`: `where`, `who_calls`, `impact`, `outline`). Only memories visible in the active namespace mode participate in ranking, limits and the remaining count. `store_memory` accepts `code_refs: [{ path, symbol? }]` (repo-relative, up to 20) to make that link, and `forget` removes the links of archived memories.
+With `ENGRAM_CODEMAP=1` the MCP server adds the `code_map` tool (`op`: `where`, `who_calls`, `impact`, `outline`). Only memories visible in the active namespace mode participate in ranking, limits and the remaining count. `store_memory` accepts `code_refs: [{ path, symbol? }]` (repo-relative, up to 20) to make that link. Check `codeRefsError` before retrying. Linking can fail after the memory is saved. `forget` removes the links of archived memories. See [MCP arguments and examples](API.md#mcp-code-map).
 
-In an indexed project, MCP instructions announce the map and its size when `ENGRAM_CODEMAP=1`. A remembered no suppresses both the announcement and code hints until `engram map on`. Claude Code hooks use the local server’s `POST /api/code/hint` to add up to three places from the prompt and recalled memories, even when no memory passes the gate. After Grep or a shell search, they show up to two distinctive names with callers and a linked memory, once per name per agent session. `engram map stats` counts hints separately from tool calls.
+When Engram announces a code map, check callers or impact before changing a function, type or export. For example, use `code_map({"op":"who_calls","query":"validateToken","path":"src/auth.ts"})` or `code_map({"op":"impact","query":"src/auth.ts"})`.
 
-Links are also inferred from memory text, without an LLM: a repo path of an indexed file (relative, absolute, or prefixed with the repository folder name; a bare file name never links), a symbol written after that path (`path:symbol`, `path#symbol`) that the file defines, and a name of at least six characters written as code (`` `name` `` or `name(`) that is defined exactly once outside tests. `engram map index` rescans the project's memories, those stored under the repository folder name and global ones (global ones by paths of two or more segments only) and replaces the previous inferred links, printing `Linked N memories (M refs)`; `store_memory` infers links for a new memory stored without `code_refs`. In `code_map` answers each memory carries `inferred: true|false`, explicit links first, and an explicit link always wins over an inferred one. Answers list 3 memories by default (`memory_limit` 0–10; explicit first, then newest) as previews of up to 160 characters, with `moreMemories` counting the rest. Nodes carry no `id` and no `lang` (the file extension gives it), and `stale` only when true; directory outlines give each file a `symbols` count, and a `where` miss returns up to five `suggestions` of near names.
+In an indexed project, MCP instructions announce the map and its size when `ENGRAM_CODEMAP=1`. A remembered no suppresses both the announcement and code hints until `engram map on`. Claude Code hooks use the configured server’s `POST /api/code/hint` to add up to three places from the prompt and recalled memories, even when no memory passes the gate. After Grep or a shell search, they show up to two distinctive names with callers and a linked memory, with repeated names suppressed when a session ID is available. `engram map stats` counts hints separately from tool calls.
+
+Engram also infers links from memory text without an LLM. `engram map index` refreshes inferred links for project memories, memories under the repository folder name and global memories. `store_memory` can infer links when `code_refs` is omitted.
+
+- Project memories can name an indexed file by relative or absolute path, or prefix it with the repository folder name. Bare filenames work only for indexed root `.md`, `.sh` or `.bash` files. Global memories require a path with at least two segments.
+- A project memory can cite a symbol defined in a file with `path:symbol` or `path#symbol`. A line reference such as `src/auth.ts:42` can link to the enclosing symbol.
+- A standalone code name in backticks or followed by `(` must be unique outside tests, at least six characters long and non-generic. Engram ignores plain lowercase words in backticks.
+
+For symbol queries, matching symbol references rank ahead of file-level matches. Within each group, explicit references precede inferred ones, then newer memories come first. An explicit reference replaces an inferred one for the same target. Each memory reports `inferred`. By default `code_map` returns three previews of up to 160 characters. `memory_limit` accepts 0–10, with 0 skipping memory lookup. `moreMemories` counts additional matches. Previews keep the description from the legacy two-line `[slug] description` / `(file memory, last edited …)` header. Current Markdown mirrors can show raw YAML.
+
+Nodes omit `id` and `lang` and include `stale` only when true. Directory outlines give each file a `symbols` count. A `where` miss returns up to five `suggestions` of near names.
 
 ---
 
@@ -347,18 +373,18 @@ PostgreSQL instance. See [Cloud Sync](CLOUD-SYNC.md) for setup instructions.
 
 ## Embedder
 
-The embedder runs locally via ONNX Runtime — no GPU, no external API calls. The model downloads automatically on the first embed call (~118 MB quantized).
+Embedding inference runs locally via ONNX Runtime on the CPU. Uncached weights download on first use (about 118 MB quantized for the new-database default).
 
 | Setting | Value | Notes |
 |---|---|---|
-| Model | `Xenova/paraphrase-multilingual-MiniLM-L12-v2` | 384-dim, multilingual |
+| New database model | `Xenova/paraphrase-multilingual-MiniLM-L12-v2` | 384-dim, multilingual |
 | Runtime | ONNX Runtime via `@xenova/transformers` | Runs in Node.js, no GPU required |
 | Cache dir | `.cache` inside the `@xenova/transformers` package | Reused after the first download |
-| Quantization | Quantized ONNX weights, FP16 stored | 2x storage compression |
+| Quantization | Quantized ONNX weights, FP16 stored | FP16 halves the vector bytes compared with FP32 |
 
 ### `ENGRAM_EMBEDDING_MODEL`
 
-Set this variable for directly launched MCP, REST and one-shot CLI sync. For `engram start`, set the CLI’s `embeddingModel`. Without an explicit model the brain prefers the most common labelled model among live embeddings, or `Xenova/all-MiniLM-L6-v2` for a store with only unlabelled vectors. Unlabelled and other-model vectors stay out of vector search until repaired.
+Set this variable for directly launched MCP, REST and one-shot CLI sync. For `engram start`, set the CLI’s `embeddingModel`. An explicit model takes effect at startup. Run `re_embed` to convert existing vectors. With automatic selection, new databases use the multilingual model above. Existing stores prefer the most common labelled model among live embeddings, or `Xenova/all-MiniLM-L6-v2` for a store with only unlabelled vectors. Unlabelled and other-model vectors stay out of vector search until repaired.
 
 ### Supported models
 
@@ -647,15 +673,17 @@ Returns `loadedFrom` (`disk` or `database`), entry count, incremental count, and
 For batch imports, use the batch endpoint:
 
 ```bash
-POST /api/memory/batch
-{ "memories": [...] }  # up to 1000 at a time
+# Up to 1,000 memories per request
+curl -sS http://localhost:4901/api/memory/batch \
+  -H 'Content-Type: application/json' \
+  -d '{"memories":[{"content":"Example fact","type":"semantic"}]}'
 ```
 
-The batch endpoint embeds inputs in batches, then stores them in order so each record can deduplicate or link against earlier records. Each new memory and its auto-links commit together. A later failure can leave earlier records committed. The previously quoted throughput of 10,000+ records/sec on WAL-mode SQLite is unverified for this path.
+The batch endpoint embeds inputs in batches, then stores them in order so each record can deduplicate or link against earlier records. Each new memory and its auto-links commit together. A later failure can leave earlier records committed. The historical figure of 10,000+ records/sec for WAL-mode SQLite has no committed benchmark for this path and was not reproduced on 0.18.1.
 
 ### Recall latency
 
-Target: p99 < 100 ms. If you are exceeding this:
+To investigate slow recall, compare your own measurements with your latency target. The earlier p99 < 100 ms figure was a target, with no recorded 0.18.1 result.
 
 | Check | Command |
 |---|---|
@@ -663,15 +691,18 @@ Target: p99 < 100 ms. If you are exceeding this:
 | DB size | `ls -lh ~/.engram/engram.db` |
 | Recall latency | `POST /api/recall` → `latencyMs` |
 
-**Tuning options:**
+`maxTokens` limits the output budget after candidate retrieval and ranking.
 
 ```bash
-# On the SQLite connection being tuned (about 80 MB with 4 KB pages)
-PRAGMA cache_size = 20000;
+curl -sS http://localhost:4901/api/recall \
+  -H 'Content-Type: application/json' \
+  -d '{"query":"Example fact","maxTokens":1000}'
+```
 
-# Limit the amount of context returned by recall
-POST /api/recall { "query": "...", "maxTokens": 1000 }
-# maxTokens sets the output budget after candidate retrieval and ranking.
+SQLite’s cache setting applies only to the connection that runs the statement. With 4 KiB pages, 20,000 pages use about 80 MiB.
+
+```sql
+PRAGMA cache_size = 20000;
 ```
 
 ### Vector index

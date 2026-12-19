@@ -21,6 +21,8 @@ engram start
 engram doctor
 ```
 
+For an existing Cursor installation, rerun `engram setup --source cursor` to configure the local build. Substitute your own client. Bare `engram setup` prints a manual snippet and can auto-register detected Claude Code. Check for skipped steps in the setup summary before restarting the client.
+
 `engram setup --source <client>` picks both the identifier stamped on stored
 memories **and** the config file that gets written:
 
@@ -34,9 +36,36 @@ memories **and** the config file that gets written:
 
 `claude` and `claudecode` alias `claude-code`, `codeium` aliases `windsurf`, and `codex-cli` and `open-code` are also accepted. An unknown source (including the default `mcp-client`) prints a JSON block to paste and reports the client registration as skipped.
 
-If `~/.claude` exists and the Engram plugin is inactive, local setup also registers Engram at user scope in `~/.claude.json` and installs four hooks. SessionStart prints a short digest from the exact project (pinned memories, the newest handover and up to five decisions from the last seven days) and reports available updates or stale servers. UserPromptSubmit searches the running REST server. PostToolUse mirrors writes and edits to Claude project memory Markdown files, excluding `MEMORY.md`. Each save updates the same Engram record. SessionEnd captures a summary on `/clear` and skips `resume`. Pass `--no-claude-hooks` to skip the Claude auto-memory integration.
+If `~/.claude` exists and the Engram plugin is inactive, local setup also registers Engram at user scope in `~/.claude.json` and installs [five scripts across four events](https://github.com/ayvazyan10/engram/blob/master/docs/INTEGRATIONS.md#auto-store-conversations-optional). Pass `--no-claude-hooks` to skip this integration. Setup with `--npx` installs no hooks. The plugin has three hooks.
+
+- SessionStart reads SQLite directly. It can show up to three pinned entries, one handover and five decisions of importance ≥0.8. Unpinned entries must be from the past seven days. On the latest eligible UTC day, a non-mirrored handover wins a tie with a file mirror. It skips duplicate IDs and text and can show version notices even without a project.
+- UserPromptSubmit injects up to three distinct memories scoring at least 0.55 and within 0.05 of the best qualifying match by default.
+- PostToolUse mirrors writes and edits to project memory Markdown files, excluding `MEMORY.md`. Each save updates the same record. A second script, `engram-code-hint.sh` (5 s), submits Grep patterns and eligible Bash searches to `POST /api/code/hint`.
+- SessionEnd captures a summary on `/clear` and skips `resume`.
+
+The four REST scripts use `jq`, `curl` and the running API. They respect `ENGRAM_API` and `ENGRAM_API_KEY` when set.
+
+In the default `project` mode,worktrees share their main repository’s namespace. Outside git, the current directory supplies the namespace, with global scope at home and filesystem roots. The prompt hook also searches shared semantic and procedural memories. `engram update` refreshes previously installed hooks. After an update from an older CLI, SessionStart can restore a missing memory-mirror hook.
 
 `engram setup` writes a marked block to each supported, configured or detected client's global instruction file. `engram update` refreshes the block. Pass `--no-global-rules` to either command to skip that step. MCP also refreshes its client’s block at startup. Setup with the flag records `ENGRAM_GLOBAL_RULES=0` in its MCP entries, including with `--npx`. See [global instruction paths](https://github.com/ayvazyan10/engram/blob/master/docs/INTEGRATIONS.md#setup). Use `--no-mcp` during setup to skip client registration.
+
+## Code map
+
+Setup writes `ENGRAM_CODEMAP=1` for fresh MCP entries and preserves each client’s existing value. `engram setup --source cursor --no-code-map` writes `0`. To re-enable a disabled entry, set its value to `1` and restart the client. Setup does no indexing. An npx entry can query `code_map`, but the in-chat offer and startup refresh require the compiled CLI beside the MCP package.
+
+Run these commands from the repository or supply an optional repository path.
+
+```bash
+engram map on                      # Index the project and try to install the post-commit hook
+engram map index                   # Refresh without installing a hook
+engram map index --files src/a.ts  # Refresh a changed or deleted path
+engram map stats                   # Show operation and hint counts
+engram map hook install            # Install the post-commit refresh
+engram map hook uninstall          # Remove Engram’s hook block
+engram map off                     # Remember the opt-out and try to remove the hook
+```
+
+Linked worktrees normally use the main checkout’s index. The post-commit hook refreshes it incrementally in the background. `engram map off` suppresses offers, startup refresh and hints but leaves the index queryable. `--no-code-map` only disables the tools in the MCP entries setup writes. It leaves the index, REST routes and Claude scripts in place. See [Code map](https://github.com/ayvazyan10/engram/blob/master/docs/CONFIGURATION.md#code-map) for hook compatibility and worktree details.
 
 ## Server Management
 
@@ -74,14 +103,16 @@ server running in another terminal.
 
 ## Memory Commands
 
-These talk to the running server over HTTP — start it with `engram start` first.
+Start the REST server with `engram start` for memory commands. Import dry runs preview locally.
+
+Search defaults to 10 hits and a cosine threshold of 0.45. Hybrid keyword matches may score lower. Search and recall normally skip `auto-stored` summaries. To request them via MCP, use `search_memory({"query":"deployment","tags":["auto-stored"]})`.
 
 ```bash
 # Store
 engram store "User prefers TypeScript" --type semantic --importance 0.8
 
 # Search
-engram search "TypeScript" --top 5
+engram search "TypeScript" --top 5 --threshold 0.45 --json
 
 # Recall (pipeable)
 engram recall "what languages does the user prefer?" --raw
@@ -94,10 +125,13 @@ engram forget a1b2c3d4-1111-4000-8000-000000000001  # Use the full ID from searc
 
 # Export / Import
 engram export > backup.json
+engram import --dry-run < backup.json
 engram import < backup.json
 ```
 
-`import` ignores the source IDs and timestamps. Engram can merge a matching
+`export` copies active memories visible to the running server. Use `-f ndjson` for newline-delimited JSON. Import assigns new IDs and timestamps to new records and does not restore the original graph or code index.
+
+Engram can merge a matching
 memory with an existing record of the same type in the same namespace. Stdin
 JSON/NDJSON imports report merges separately. File imports report the number
 processed per run. Use `--dry-run` to preview the memory count.
@@ -138,9 +172,11 @@ engram cloud sync                    # Run one push + pull now
 engram cloud sync --re-embed       # Sync local edits and convert cloud vectors to this device’s model
 engram cloud migrate-model <source> <target> # Convert the shared model after all devices sync and stop
 engram cloud devices                 # This device's sync identity
-engram cloud encrypt                 # Turn on end-to-end encryption
+engram cloud encrypt                 # Initialize sync encryption metadata, then set ENGRAM_SYNC_ENCRYPTION_KEY on every device
 engram cloud disconnect              # Remove sync settings for future launches
 ```
+
+`engram cloud encrypt` leaves existing plaintext rows unchanged and never prints your passphrase. Before syncing, set `ENGRAM_SYNC_ENCRYPTION_KEY` in every syncing process, including on the first device. Use the same passphrase you supplied to the command. Leave it unset only for an unencrypted target.
 
 `cloud encrypt` takes the passphrase from the argument, then
 `ENGRAM_SYNC_ENCRYPTION_KEY`, then a hidden prompt — in that order. The argument
@@ -169,7 +205,7 @@ Config file: `~/.engram/config.json` (mode `0600` — it can hold a Postgres pas
 | `host` | `127.0.0.1` | Bind address |
 | `namespace` | `null` | Memory namespace |
 | `namespaceMode` | `project` | `project`, `none`, `filter`, or `isolated`. `start` maps `project` to `none` for the REST server |
-| `embeddingModel` | `''` (automatic) | Empty string selects the default `Xenova/paraphrase-multilingual-MiniLM-L12-v2` for new databases |
+| `embeddingModel` | `''` (automatic) | New databases use `Xenova/paraphrase-multilingual-MiniLM-L12-v2`. Existing stores use [automatic model selection](https://github.com/ayvazyan10/engram/blob/master/docs/CONFIGURATION.md#embedder) unless overridden. |
 | `indexPath` | `~/.engram/engram.db.index` | Vector index path |
 | `repoPath` | `~/.engram/repo` | Cloned repo path |
 | `syncUrl` | *(unset)* | PostgreSQL connection string — set by `cloud connect` |
@@ -187,22 +223,21 @@ refused rather than written.
 |---|---|---|
 | `ENGRAM_HOME` | `~/.engram` | Root of the CLI's own state directory (config, pidfile, logs, build stamp, repo) |
 | `ENGRAM_SYNC_ENCRYPTION_KEY` | *(unset)* | Cloud-sync passphrase — read by `cloud encrypt`, and passed through to the server `start` launches |
+| `ENGRAM_API` | Configured server URL | REST base URL for the installed hooks |
+| `ENGRAM_RECALL_MIN_SIM` | `0.55` | Minimum prompt match score (0–1). Invalid values skip recall. |
+| `ENGRAM_RECALL_MAX_GAP` | `0.05` | Maximum gap from the best qualifying match (0–1). Invalid values skip recall. |
 | `ENGRAM_API_KEY` | *(unset)* | Sent with CLI memory requests and by the installed REST hooks |
 | `ENGRAM_GLOBAL_RULES` | enabled | Set to `0` to skip global instruction updates |
 
-The CLI does not read `ENGRAM_DB_PATH` or `ENGRAM_INDEX_PATH` itself. It reads
-`${ENGRAM_HOME}/config.json` and **exports** those variables into the server
-process it starts — change them with `engram configure set`.
+`engram start` exports the configured `dbPath` and `indexPath` as `ENGRAM_DB_PATH` and `ENGRAM_INDEX_PATH`. Change them with `engram configure set` and restart the server. `engram map` reads a nonempty `ENGRAM_DB_PATH` first, then the configured `dbPath`. It uses `ENGRAM_NAMESPACE` or the Git project independently of the CLI’s `namespace` setting.
 
 ## Links
 
 - [GitHub](https://github.com/ayvazyan10/engram)
 - [Configuration reference](https://github.com/ayvazyan10/engram/blob/master/docs/CONFIGURATION.md)
 - [Documentation](https://github.com/ayvazyan10/engram/tree/master/docs)
-- [Website](https://engram.am)
+- [Website](https://engram.ayvazyan.pro)
 
 ## License
 
 MIT
-
-In the default `project` mode, worktrees share their main repository’s namespace. Outside git, the current directory supplies the namespace, with global scope at home and filesystem roots. The prompt hook also searches shared semantic and procedural memories. SessionStart reads the local database, and `engram update` refreshes previously installed hooks. After an update from an older CLI, SessionStart can restore a missing memory-mirror hook.

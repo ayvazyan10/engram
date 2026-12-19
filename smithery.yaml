@@ -2,7 +2,7 @@ name: engram
 description: Universal AI memory backend — store, search, and recall memories with semantic similarity and knowledge graph traversal. Gives any AI model persistent, structured memory across sessions.
 license: MIT
 category: memory
-homepage: https://engram.am
+homepage: https://engram.ayvazyan.pro
 repository: https://github.com/ayvazyan10/engram
 
 startCommand:
@@ -38,7 +38,11 @@ startCommand:
         title: Embedding Model
         description: >
           Xenova (ONNX) embedding model to use for semantic similarity.
-          Defaults to Xenova/paraphrase-multilingual-MiniLM-L12-v2 (384-dim, ~118 MB quantized, multilingual, runs 100% locally).
+          Leave blank for automatic selection. New databases use
+          Xenova/paraphrase-multilingual-MiniLM-L12-v2 (384 dimensions).
+          Existing databases prefer the most common model label among live vectors
+          and fall back to Xenova/all-MiniLM-L6-v2 if all are unlabelled.
+          An explicit model takes effect at startup. Re-embed to convert old vectors.
         default: ""
       syncUrl:
         type: string
@@ -46,7 +50,7 @@ startCommand:
         description: >
           PostgreSQL connection string for multi-device sync
           (e.g. postgres://user:pass@host/db?sslmode=require).
-          Leave empty to keep all data local only.
+          Leave empty to disable sync.
         default: ""
       syncMode:
         type: string

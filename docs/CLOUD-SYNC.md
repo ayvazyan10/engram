@@ -36,7 +36,7 @@ Direct connections add `sslmode=require` when the URL omits it. Include it expli
 
 The first connection applies pending sync migrations automatically. A PostgreSQL advisory lock serializes upgrades, and each migration’s SQL and journal entry commit together. Start whichever surface you use normally:
 
-**MCP** — add the env block to the config file your client reads (`~/.claude.json` for Claude Code, `~/.cursor/mcp.json` for Cursor, `~/.codeium/windsurf/mcp_config.json` for Windsurf):
+**MCP** — This example uses Claude Code (`~/.claude.json`). For Cursor (`~/.cursor/mcp.json`) set `ENGRAM_SOURCE` to `cursor`. For Windsurf (`~/.codeium/windsurf/mcp_config.json`) use `windsurf`. Use the appropriate identifier for other clients. A copied `claude-code` value overrides detection and can affect decay protection.
 
 ```json
 {
@@ -70,7 +70,7 @@ ENGRAM_SYNC_URL=postgres://user:pass@host/db?sslmode=require \
   node apps/server/dist/index.js
 ```
 
-**Smithery** — set `syncUrl` and `syncMode` during install instead of editing JSON by hand.
+**Smithery** — the [launcher](INTEGRATIONS.md#smithery-stdio-launcher-for-mcp-clients) accepts `syncUrl` and `syncMode`.
 
 Repeat step 2–3 on every device you want in the mesh, pointing at the **same** Postgres database. They'll start converging on the next sync cycle.
 
@@ -86,9 +86,11 @@ In `auto` mode, the REST server starts the scheduler at startup. The stdio MCP s
 - **Push:** local changes are read from SQLite and sent to Postgres, batched 500 rows at a time.
 - **Pull:** remote changes are read from Postgres and applied to local SQLite, also batched 500 rows at a time. Pull uses a **5-minute overlap window** behind the last-seen cursor, to catch late commits whose timestamps still fall in that window.
 
-**What's synced:** memories, sessions, and memory connections (the knowledge graph edges between memories). What stays on the device is the vector index file, the recall audit log, webhook subscriptions, the device identity and the sync cursors.
+**Sync replicates** memories, sessions and memory connections (the knowledge graph edges between memories). Memory records can sync even when they reference local code.
 
-Decay is not separate state left behind. It lives in fields on the memory row itself — `archived_at`, `access_count` and `last_accessed_at` — and those columns sync with the row, so a memory archived by a decay sweep on one device is archived on all of them. Reflections are memories too, and travel the same way.
+**Local data** includes the vector index file, `codemap.db` (code index, memory links and usage logs), recall history, the prompt hook’s `logs/recall.log`, the decay policy, webhook subscriptions, the device identity and the sync cursors. See [hook requests and local logs](CONFIGURATION.md#cli-packagescli).
+
+The effects of decay travel with the memory row. The fields `archived_at`, `access_count` and `last_accessed_at` sync with it, so a memory archived by a sweep on one device is archived on all of them. Reflections are memories too, and travel the same way.
 
 **Device identity:** each installation gets a unique `device_id`, generated once (a UUID) and persisted in a local-only table that never itself syncs. Sync uses it to select local writes, skip echoes on pull and break ties between concurrent edits.
 
@@ -177,6 +179,8 @@ ENGRAM_SYNC_ENCRYPTION_KEY="my-secret-passphrase" engram start
 `engram cloud encrypt [passphrase]` connects to the `syncUrl` in the CLI configuration, derives a key from the passphrase, and stores the salt, the KDF cost parameters and a verification sentinel in Postgres — all three in one transaction, first-wins, so two devices bootstrapping at once cannot end up with one device's salt and the other's sentinel. It doesn't itself enable encryption on future syncs — that's what `ENGRAM_SYNC_ENCRYPTION_KEY` does, read on every sync connection.
 
 **Where the passphrase comes from**, in order: the command-line argument, then `ENGRAM_SYNC_ENCRYPTION_KEY`, then an interactive prompt with the input hidden. Passing it on the command line still works but prints a warning — it lands in your shell history and is visible in `ps` — so prefer the bare command or the environment variable. With no TTY and neither source set, the command exits 1 rather than prompting into the void. The only validation is that it contains at least one non-whitespace character.
+
+The command never prints the passphrase. Before syncing, set `ENGRAM_SYNC_ENCRYPTION_KEY` in every syncing process, including on the first device. Use the same passphrase you supplied to `engram cloud encrypt`. Leave it unset only for an unencrypted target.
 
 `engram cloud encrypt` writes metadata only. It does **not** re-encrypt rows already pushed in plaintext, and it never touches local SQLite. Running it twice with the same passphrase is a safe no-op; with a different one it reports that the database is already configured and exits 1.
 

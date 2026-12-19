@@ -33,7 +33,7 @@ memories belongs to one of the question's `answer_session_ids`.
 - Embedding model: `Xenova/all-MiniLM-L6-v2` (384-dimensional), run locally with
   ONNX through `@xenova/transformers`. Remote model fetching is disabled during
   the benchmark, so the model must already be cached.
-- Hardware: AMD Ryzen 7 5800X (8 cores / 12 threads), 31 GiB RAM, CPU only,
+- Historical setup used an AMD Ryzen 7 5800X (8 cores / 12 threads), 31 GiB RAM, CPU only,
   WSL2 Linux.
 - Runtime recorded for the original benchmark: Node.js v22.22.0, Engram core 0.7.0.
 
@@ -58,20 +58,7 @@ Flags:
 
 ### Results
 
-Full LongMemEval-S, non-abstention questions (TBD until the run completes):
-
-| Slice | Questions | recall@1 | recall@5 | recall@10 |
-|---|---:|---:|---:|---:|
-| overall | TBD | TBD | TBD | TBD |
-| single-session-user | TBD | TBD | TBD | TBD |
-| single-session-assistant | TBD | TBD | TBD | TBD |
-| single-session-preference | TBD | TBD | TBD | TBD |
-| multi-session | TBD | TBD | TBD | TBD |
-| temporal-reasoning | TBD | TBD | TBD | TBD |
-| knowledge-update | TBD | TBD | TBD | TBD |
-
-Latency (per question, CPU, local MiniLM): store TBD ms, search TBD ms. Wall time
-for the full run: TBD.
+No full LongMemEval-S results are checked in. The harness measures retrieval recall@1, @5 and @10 with cached `Xenova/all-MiniLM-L6-v2`, plus store and search time per question. The hardware and core 0.7.0 notes above describe a historical setup. They do not establish the machine used for the [README performance figures](../README.md#performance).
 
 ### Caveats
 
@@ -82,4 +69,4 @@ for the full run: TBD.
   not measure whether an answer generated from it is correct.
 - Store latency includes batch embedding and ordered stores for the whole
   haystack. The model warmup counts only toward wall time.
-- Single run, single machine. Latency numbers depend on load and hardware.
+- Latency depends on hardware and machine load. Record both when reporting a run.

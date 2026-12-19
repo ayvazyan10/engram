@@ -2,20 +2,20 @@
 
 Engram exposes multiple integration surfaces:
 
-1. **MCP Server** — for any MCP-compatible AI client (Claude Code, Cursor, Windsurf, Cline — 15 tools by default, 26 with admin tools enabled)
-2. **Smithery** — 1-click install for Claude Desktop
-3. **REST API** — for everything else (Ollama, custom apps, 62 `/api` method/path pairs)
+1. **MCP Server** — for any MCP-compatible AI client (Claude Code, Cursor, Windsurf, Cline) with 15 base tools and optional admin and code-map tools
+2. **Smithery** — stdio launcher for MCP clients
+3. **REST API** — for everything else (Ollama, custom apps, 70 REST method/path pairs under `/api`)
 4. **CLI** — terminal workflows and scripting
 5. **Webhooks** — push notifications to external systems on memory events
 6. **Plugin System** — extend Engram with lifecycle hooks
 
 ---
 
-## Smithery (1-click install for Claude Desktop)
+## Smithery (stdio launcher for MCP clients)
 
 [![Install on Smithery](https://smithery.ai/badge/ayvazyan10/engram)](https://smithery.ai/skills/ayvazyan10/engram)
 
-Go to [smithery.ai/skills/ayvazyan10/engram](https://smithery.ai/skills/ayvazyan10/engram) and click **Install**. Smithery automatically configures Claude Desktop and prompts for optional settings. The Smithery launcher accepts `dbPath`, `namespace`, `namespaceMode` (`none` by default, `filter` or `isolated`), `embeddingModel`, `syncUrl` and `syncMode` (`auto` by default, `manual` or `off`). It runs `npx -y -p @engram-ai-memory/mcp@latest engram-mcp`.
+The Smithery launcher accepts `dbPath`, `namespace`, `namespaceMode` (`none` by default, `filter` or `isolated`), `embeddingModel`, `syncUrl` and `syncMode` (`auto` by default, `manual` or `off`). It runs `npx -y -p @engram-ai-memory/mcp@latest engram-mcp`. Choose `filter` with a namespace for a scoped connection. For manual setup use the [Claude Desktop example](#claude-desktop).
 
 ---
 
@@ -24,7 +24,7 @@ Go to [smithery.ai/skills/ayvazyan10/engram](https://smithery.ai/skills/ayvazyan
 ### Remote MCP over HTTP
 
 The REST server exposes Streamable HTTP MCP at `http(s)://<host>:<port>/mcp`.
-It accepts stateless JSON-RPC POST requests and provides the same tool set as stdio MCP, using the REST server’s brain and `ENGRAM_ADMIN_TOOLS` setting.
+It accepts stateless JSON-RPC POST requests and uses the REST server’s brain, `ENGRAM_ADMIN_TOOLS` and `ENGRAM_CODEMAP` settings. The indexing offer is exclusive to stdio.
 When `ENGRAM_API_KEY` is configured, send `X-API-Key: <ENGRAM_API_KEY>` or
 `Authorization: Bearer <ENGRAM_API_KEY>`. Otherwise, omit the auth headers.
 
@@ -77,7 +77,11 @@ If you are not using the Claude Code plugin, add to the config file your client 
 
 `engram setup --source <client>` writes the user config for these five clients. An unknown source (including the default `mcp-client`) gets a manual snippet. `--no-mcp` skips registration. With Claude Code detected, setup also configures its user entry and local hooks unless `--no-claude-hooks` is set or the plugin is enabled. `--npx` skips the local build and hooks. Generated npx entries use `npx -y @engram-ai-memory/mcp@latest`; local entries use `node` and the absolute built `server.js` path. Setup creates `config.json` if missing in `ENGRAM_HOME` (default `~/.engram`). Changed client config files get timestamped backups. Claude user-config writes respect `~/.claude.json.lock` and refuse concurrent edits.
 
+To switch an existing Cursor installation to the local build, run `engram setup --source cursor`. Substitute the client you use. Bare `engram setup` prints a manual snippet and can also register detected Claude Code. Check the skipped steps in the setup summary before restarting your client.
+
 Both entry styles set `ENGRAM_DB_PATH`, `ENGRAM_SOURCE`, `ENGRAM_NAMESPACE_MODE` (fresh config: `project`) and `ENGRAM_NAMESPACE` when configured. Relative `dbPath` values in CLI settings resolve from the user’s home directory.
+
+Setup enables `ENGRAM_CODEMAP=1` for new MCP entries and preserves existing values. `--no-code-map` writes `0`. Setup does no indexing. An npx entry can query an existing index, but the in-chat offer and startup refresh require the compiled CLI beside the MCP package. Run `engram map on` in the repository to index it and try to install a post-commit hook. See [Code map](CONFIGURATION.md#code-map) for incremental indexing, hook removal and opt-out behavior.
 
 `engram setup` also installs the Engram memory rules in the following global instruction files for configured or detected clients. `engram update` refreshes the text between `<!-- engram:start -->` and `<!-- engram:end -->`. Pass `--no-global-rules` to either command to skip this step.
 
@@ -134,7 +138,7 @@ pnpm turbo run build --filter=@engram-ai-memory/mcp
 }
 ```
 
-**Restart your AI client** — 15 tools appear by default. Set `ENGRAM_ADMIN_TOOLS=1` in the server environment to enable all 26. The MCP package exposes `engram-mcp` and its `mcp` alias.
+**Restart your AI client** to load 15 base tools. `ENGRAM_ADMIN_TOOLS=1` adds 11. Independently, `ENGRAM_CODEMAP=1` adds `code_map` for a total of 16 or 27. With that flag, eligible stdio sessions also expose `code_map_setup` until the indexing offer is successfully answered. The MCP package exposes `engram-mcp` and its `mcp` alias.
 
 ### Claude Code
 
@@ -144,7 +148,7 @@ claude mcp add engram -s user -e ENGRAM_DB_PATH=$HOME/.engram/engram.db -e ENGRA
 
 ### Claude Desktop
 
-`claude_desktop_config.json`:
+Install Node.js 22+ and add this stdio entry to `claude_desktop_config.json`.
 
 ```json
 {
@@ -367,18 +371,27 @@ mcpServers:
 
 ### Auto-store conversations (optional)
 
-Local `engram setup` writes four scripts under `$ENGRAM_HOME/hooks/` (default `~/.engram/hooks/`) and registers their commands in `~/.claude/settings.json`. SessionStart (`engram-session-start.sh`, 10s) prints a short digest from the exact project: up to three pinned memories of any age, the newest handover from the last seven days (cut at a sentence end near 1500 characters, with its ID for the full text) and the first sentence of up to five decisions of importance ≥0.8 from the last seven days. Older unpinned memories are left out. A Claude memory-file mirror counts as a decision by its frontmatter `description`. In `project` mode the namespace follows the common Git repository or the current directory outside Git; home, filesystem root or a deleted working directory fall back to global scope. Without a project, SessionStart can still return a version notice.
+With Claude Code detected and the plugin inactive, local `engram setup` writes five scripts under `$ENGRAM_HOME/hooks/` (default `~/.engram/hooks/`) and registers them for four events in `~/.claude/settings.json`. The plugin provides three hooks. `--npx` installs none.
 
-UserPromptSubmit (`engram-recall.sh`, 8s) calls `/api/search` for eligible prompts and injects up to three matches that meet `ENGRAM_RECALL_MIN_SIM` (default 0.5). PostToolUse (`engram-memory-mirror.sh`, 15s) reads the final text after Write, Edit or MultiEdit to `~/.claude/projects/*/memory/*.md`, excluding `MEMORY.md`. It creates or updates one semantic Engram memory per file in the configured namespace. SessionEnd (`engram-session-end.sh`, 15s) saves an episodic summary tagged `session`, `session-summary`, `auto-stored` and `pending-distill` at importance 0.3 when a session ends, including on `/clear`, and skips `resume`.
+- **SessionStart** (`engram-session-start.sh`, 10 s) reads SQLite directly for the exact project. It can show up to three pinned memories of any age, one handover and the first sentence of up to five decisions of importance ≥0.8. Unpinned entries must be from the past seven days. On the latest eligible UTC day, a non-mirrored handover wins a tie with a file mirror. Other file mirrors use their frontmatter `description`. Repeated IDs and text are skipped.
+- **UserPromptSubmit** (`engram-recall.sh`, 8 s) calls `POST /api/search` at the lower of 0.35 and `ENGRAM_RECALL_MIN_SIM`. It injects up to three distinct eligible memories scoring at least 0.55 (`ENGRAM_RECALL_MIN_SIM`) and within 0.05 of the best qualifying match (`ENGRAM_RECALL_MAX_GAP`) by default. Both settings accept numbers from 0 to 1. Invalid values skip recall.
+- **PostToolUse** (`engram-memory-mirror.sh`, 15 s) reads the final text after Write, Edit or MultiEdit to `~/.claude/projects/*/memory/*.md`. It creates or updates one semantic memory per file in the configured namespace, skipping `MEMORY.md`, empty files and symlinks.
+- **PostToolUse** (`engram-code-hint.sh`, 5 s) sends Grep patterns and eligible Bash search commands (`grep`, `egrep` or `rg`) to `POST /api/code/hint`.
+- **SessionEnd** (`engram-session-end.sh`, 15 s) saves an episodic summary in the configured namespace tagged `session`, `session-summary`, `auto-stored` and `pending-distill` at importance 0.3. It captures `/clear` and skips `resume`.
 
-The three REST hooks need `jq`, `curl` and the REST server. They use `ENGRAM_API` when set, otherwise the configured API address, and send `ENGRAM_API_KEY` if set. The mirror skips empty files and symlinks. Both storage hooks use the configured namespace. `engram update` refreshes the existing Claude MCP entry and installed hooks.
+In `project` mode the namespace follows the common Git repository or the current directory outside Git. Home and filesystem roots outside Git and a deleted working directory fall back to global scope. Without an active project SessionStart can still show a version notice. For the full text of a digest excerpt, open the memory in Atlas or use `GET /api/memory/:id` with its **full ID**. The eight-character digest prefix is insufficient. `search_memory` has no `id` parameter and returns at most 500 characters of content.
+
+Prompt recall strips `<system-reminder>` blocks. It skips prompts under 12 characters, slash commands, shell passthrough, recognized agent and task wrappers, and prompts of up to five words without a technical marker. In a mapped project it can show code locations even if no memory qualifies. Search hints can show up to three callers per name and recommend `who_calls` for more. With a session ID the server suppresses repeated prompt locations or search names in its in-memory cache. Only indexed projects request that Claude Code load `code_map` up front.
+
+The four REST scripts need `jq`, `curl` and the running API. They use `ENGRAM_API` when set, otherwise the configured API address, and send `ENGRAM_API_KEY` if set. See [local logs and network activity](CONFIGURATION.md#cli-packagescli). `engram update` refreshes the existing Claude MCP entry and installed hooks.
 
 To remove the mirror manually, delete its `engram-memory-mirror.sh` command from the `PostToolUse` hooks in `~/.claude/settings.json`. A subsequent update reinstalls it if other Engram hooks are still registered. If an older updater omitted the mirror script, the updated SessionStart script invokes the rebuilt CLI’s `refresh-local-integrations` command.
 
-For a manual installation of the standalone session-summary hook:
+To install the standalone session-summary hook manually, run these commands from the repository root. The script needs `jq` and `npx`.
 
 ```bash
 # Copy the hook script from the repo
+mkdir -p ~/.claude/hooks
 cp scripts/claude-code-hook.sh ~/.claude/hooks/engram-session-end.sh
 chmod +x ~/.claude/hooks/engram-session-end.sh
 ```
@@ -406,6 +419,10 @@ This standalone hook uses `jq` and `engram-store-session` directly. It reads `db
 
 Both transports return one MCP `content` item of type `text`. Object outputs below are JSON encoded in that text. `memory_stats`, `decay_sweep`, `decay_policy`, `check_contradictions`, `resolve_contradiction`, `embedding_status`, `re_embed`, `index_status`, `webhook_subscribe`, `webhook_list` and `plugin_list` require `ENGRAM_ADMIN_TOOLS=1`.
 
+#### `code_map` and `code_map_setup`
+
+With `ENGRAM_CODEMAP=1` use `where`, `who_calls`, `impact` or `outline` in the active indexed namespace. For an eligible stdio offer, pass `{"answer":"yes"}` to `code_map_setup` only with explicit consent to index and try to install a post-commit hook. `{"answer":"no"}` records a refusal. See [MCP code map](API.md#mcp-code-map) for arguments, results and HTTP configuration.
+
 #### `store_memory`
 
 Store any information as a persistent memory.
@@ -421,10 +438,13 @@ Input:
   sessionId   string   optional  — group related episodic memories
   namespace   string   optional  — target project; defaults to the active namespace or global
   global      boolean  optional  — store for all projects (preferences, identity, working style); rejected in isolated mode
+  code_refs   object[] optional  — with ENGRAM_CODEMAP=1, up to 20 entries with a nonempty repo-relative path and optional symbol
 
 Output:
-  { id, type, importance, deduplicated, message, contradictionCandidates? }
+  { id, type, importance, deduplicated, message, contradictionCandidates?, codeRefsError? }
 ```
+
+Check `codeRefsError` before retrying. A memory can be saved even when linking fails. Without explicit references Engram can infer links from the memory text.
 
 Use `global: true` for a memory that should be visible from every project; it takes precedence over `namespace`. Without either selector, the active namespace is used (global if unset). Candidate items carry `existingMemoryId`, a 500-character content excerpt, `createdAt`, `confidence`, signal names and `suggestedStrategy`.
 
@@ -454,6 +474,8 @@ Output:
 
 #### `recall_context`
 
+Search and recall normally skip memories tagged `auto-stored`. To find raw summaries, use `search_memory({"query":"deployment","tags":["auto-stored"]})`. An explicit `sources` filter also lifts the exclusion for `recall_context`, REST and core. MCP `search_memory` rejects `sources`.
+
 Assemble relevant memories for a query. **This is the primary tool** — use it when prior decisions or project history would help.
 
 ```
@@ -461,7 +483,7 @@ Input:
   query      string   required  — what you want to remember about
   maxTokens  integer  optional  — 100–8000 (default: 2000)
   types      string[] optional  — episodic, semantic or procedural
-  sources    string[] optional  — restrict to specific sources
+  sources    string[] optional  — restrict to listed sources. Include "" to match a null source.
   since, until   string   optional — inclusive ISO date-time bounds with timezone
   tags           string[] optional — require every tag
   crossNamespace boolean  optional — search across projects in filter mode (default: false)
@@ -478,12 +500,13 @@ Output:
 
 #### `search_memory`
 
-Search for specific memories by semantic similarity.
+Search for specific memories by semantic similarity. On REST use `topK` and on the CLI use `--top`.
 
 ```
 Input:
   query      string   required
   topK       integer  optional  — 1–50 results (default: 10)
+  limit      integer  optional  — alias of topK (1–50). topK wins when both are supplied.
   threshold  float    optional  — minimum cosine similarity, 0–1 (default: 0.45). Hybrid keyword matches may score lower.
   types      string[] optional  — episodic, semantic or procedural
   since, until   string   optional — inclusive ISO date-time bounds with timezone
@@ -592,7 +615,7 @@ Optional integer `limit` (1–100, default 20). Returns text with a JSON list of
 
 #### `complete_distill`
 
-Pass a nonempty session `id` (string) and `facts` (array, up to 100). Each fact requires nonblank `content` (string); optional fields are `type` (episodic, semantic or procedural, default semantic), `importance` (number 0–1), `tags` (string array) and `global` (boolean). Project facts use the source session’s namespace when set. An empty list archives the session without retaining facts. Returns `{ id, storedIds, discardedIds, archived, message }`; a failure leaves the raw session pending.
+Pass the full raw session memory `id` returned by `get_distill_tasks` and `facts` (array, up to 100). A conversation’s `sessionId` and the ID of a REST session are different identifiers. Each fact requires nonblank `content` (string). Optional fields are `type` (episodic, semantic or procedural, default semantic), `importance` (number 0–1), `tags` (string array) and `global` (boolean). Project facts use the source session’s namespace when set. An empty list archives the session without retaining facts. Returns `{ id, storedIds, discardedIds, archived, message }`. If a later fact fails, earlier writes may remain and the raw session stays pending.
 
 ---
 
@@ -663,7 +686,7 @@ Output:
 
 Re-embed memories with the current model. Use after switching embedding models.
 
-New databases use the multilingual default `Xenova/paraphrase-multilingual-MiniLM-L12-v2`; an existing database keeps its current model until `ENGRAM_EMBEDDING_MODEL` is set and `re_embed` is run.
+With automatic model selection, new databases use `Xenova/paraphrase-multilingual-MiniLM-L12-v2` (384 dimensions). Existing stores prefer the most common model label among live vectors, falling back to `Xenova/all-MiniLM-L6-v2` when all are unlabelled. An explicit `ENGRAM_EMBEDDING_MODEL` takes effect at startup. Run `re_embed` to convert old vectors.
 
 ```
 Input:
@@ -768,24 +791,16 @@ Output:
 
 ### Recommended workflow for AI sessions
 
-```
-Session start:
-  1. recall_context(current_task_description)
-  2. Use the returned context to inform your work
-
-During work:
-  3. store_memory() for any important decisions, findings, or user preferences
-  4. add_knowledge() for facts you learn about the codebase
-
-Session end:
-  5. store_memory() with a summary of what was accomplished
-```
+1. When earlier decisions matter, call `recall_context({query: current_task_description})`. Verify recalled facts before relying on them.
+2. When Engram announces a code map, check callers or impact before changing a function, type or export. Use `code_map({"op":"who_calls","query":"validateToken","path":"src/auth.ts"})` or `code_map({"op":"impact","query":"src/auth.ts"})`. Use `where` to locate definitions and `outline` to inspect a file or directory.
+3. Save durable decisions and their reasons with `store_memory({content: decision, type: "semantic"})`. Use `add_knowledge` for named concepts.
+4. At session end, save a handover only if it contains durable information needed later.
 
 ---
 
 ## Ollama (transparent proxy)
 
-The Ollama adapter is a transparent HTTP proxy that sits between any Ollama client and the Ollama server. It intercepts requests, injects Engram memory context, and stores responses — with zero changes to the client.
+The Ollama adapter is a transparent HTTP proxy that sits between any Ollama client and the Ollama server. Point the client at port `11435` and run the Engram API for recall and storage. The proxy injects context on the three paths below. Other paths pass through.
 
 ### How it works
 
@@ -880,7 +895,7 @@ If Engram is unavailable (not running, slow, or erroring), the proxy logs the fa
 
 [Asterisk](https://github.com/ayvazyan10/asterisk) is a lightweight, open-source AI agent CLI built on Bun. By default, its conversation history lives in memory and is lost on restart. Three integration paths give Asterisk persistent memory via Engram.
 
-See the [engram.am Asterisk docs](https://engram.am/docs/asterisk) for full setup instructions with examples.
+See the [engram.ayvazyan.pro Asterisk docs](https://engram.ayvazyan.pro/docs/asterisk) for full setup instructions with examples.
 
 ### Option A — MCP Server (recommended)
 
@@ -903,7 +918,7 @@ Asterisk has full MCP client support. Add Engram as an MCP server in `~/.asteris
 }
 ```
 
-Restart Asterisk. The 15 default Engram tools (26 with `ENGRAM_ADMIN_TOOLS=1`) appear as `engram__store_memory`, `engram__recall_context`, etc. The agent can store and recall memories as part of normal conversation.
+Restart Asterisk. The 15 base Engram tools in this example appear as `engram__store_memory`, `engram__recall_context`, etc. The agent can store and recall memories as part of normal conversation.
 
 If Engram is already configured for Claude Code, use the same `server.js` path and database — both tools share the same brain.
 
@@ -1005,12 +1020,15 @@ echo "Deploy completed at $(date)" | xargs -I{} engram store "{}" --type episodi
 CONTEXT=$(engram recall "deployment history" --raw)
 echo "$CONTEXT" | your-llm-cli
 
-# Export for backup
+# Export active memories visible to the server
 engram export > /backups/engram-$(date +%Y%m%d).json
 
-# Import from backup
+# Preview locally, then import
+engram import --dry-run < /backups/engram-20260325.json
 engram import < /backups/engram-20260325.json
 ```
+
+Import can merge matching memories. New records get new IDs and timestamps. Import does not rebuild the graph or code index.
 
 Point the CLI at a different server with `engram configure set host <host>` / `engram configure set port <port>`. Set `ENGRAM_API_KEY` for an authenticated server. `ENGRAM_HOME` overrides the default `~/.engram` state and config directory. For a server started by `engram start`, set the database path with `engram configure set dbPath <path>`; the CLI passes that configured path as `ENGRAM_DB_PATH`.
 
@@ -1022,14 +1040,15 @@ Subscribe external systems (Slack, CI/CD, monitoring) to memory events.
 
 ### Subscribe
 
+Replace the example URL with a receiver for Engram’s `{event, timestamp, data}` payload. For Slack notifications, format the message in your receiver.
+
 ```bash
 curl -X POST http://localhost:4901/api/webhooks \
   -H "Content-Type: application/json" \
   -d '{
-    "url": "https://hooks.slack.com/services/T.../B.../xxx",
+    "url": "https://example.com/engram-hook",
     "events": ["stored", "contradiction"],
-    "secret": "my-hmac-secret",
-    "description": "Notify Slack on new memories"
+    "description": "Receive Engram memory events"
   }'
 ```
 

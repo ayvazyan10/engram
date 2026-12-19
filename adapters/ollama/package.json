@@ -1,7 +1,7 @@
 {
   "name": "@engram-ai-memory/adapter-ollama",
   "version": "0.1.0",
-  "description": "Ollama transparent proxy — injects Engram memory into all Ollama requests",
+  "description": "Memory proxy for Ollama chat and generate requests and OpenAI-compatible chat completions",
   "main": "./dist/proxy.js",
   "bin": {
     "engram-ollama": "./dist/proxy.js"

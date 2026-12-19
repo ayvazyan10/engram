@@ -18,7 +18,7 @@ Engram is a **monorepo** composed of a core brain engine, integration interfaces
 ┌──────────────┐  ┌──────────────────┐  ┌───────────────────────┐
 │  MCP Server  │  │  Ollama Proxy    │  │   REST API :4901      │
 │ stdio        │  │ adapter-ollama   │  │   Fastify 5           │
-│ 15 default   │  │ :11435 → :11434  │  │   + HTTP MCP /mcp    │
+│ 15 base      │  │ :11435 → :11434  │  │   + HTTP MCP /mcp    │
 │ tools        │  │ recall / store ──┼─►│   + Socket.io /neural │
 └──────┬───────┘  └──────────────────┘  └──────────┬────────────┘
        │                                            │
@@ -68,6 +68,8 @@ Engram is a **monorepo** composed of a core brain engine, integration interfaces
            └──────────────────────────┘
 ```
 
+MCP has 15 base tools. `ENGRAM_ADMIN_TOOLS=1` adds 11 and `ENGRAM_CODEMAP=1` independently adds `code_map`. With the latter flag, eligible stdio sessions also expose `code_map_setup` until the indexing offer is successfully answered. See [MCP tools](API.md#mcp-tools).
+
 ---
 
 ## Monorepo structure
@@ -111,11 +113,13 @@ await brain.initialize();  // loads the vector index and knowledge graph
 
 await brain.store({ content, type, concept, tags, importance });
 const result = await brain.recall(query, { maxTokens: 2000 });
-const memories = await brain.search(query, { topK: 10, threshold: 0.3 });
+const memories = await brain.search(query, { topK: 10 });
 await brain.forget(id);
 const consolidated = await brain.consolidate(3, 0.6);  // episodic → semantic
 const stats = await brain.stats();
 ```
+
+Search defaults to a cosine threshold of 0.45. Hybrid keyword matches can score below it. Recall uses 0.3 by default.
 
 ### Neural behavior on store
 
@@ -142,7 +146,7 @@ The dedicated memory classes have their own defaults. `brain.store()` also consi
 
 ### Embedder
 
-Uses `@xenova/transformers` with the default `Xenova/paraphrase-multilingual-MiniLM-L12-v2` model (384-dim, ~118 MB quantized, multilingual).
+New databases use `@xenova/transformers` with the default `Xenova/paraphrase-multilingual-MiniLM-L12-v2` model (384-dim, ~118 MB quantized, multilingual).
 
 - **Inference**: local ONNX inference in Node.js. Uncached models download on first use. No API key is required.
 - **Dimensions**: 384 float32 values for the default model. Known widths are listed in `Embedder.ts`, and the brain probes unknown models.
@@ -169,10 +173,10 @@ The 7-step recall pipeline:
 
 ```
 1. embed(query)                      → query vector
-2. search(queryVec, topK=20)          → vector candidates, optionally fused with FTS5/BM25 via RRF
+2. search(queryVec, topK=20)         → up to 20 eligible initial hits by default, up to 80 with filters
 3. graphExpand(first 10, depth=2)    → expand the leading candidates via the graph
 4. db.select(allCandidateIds)        → load full memory records
-5. importanceScore(candidates)       → rank by similarity + recency + importance + accessFreq
+5. importanceScore(candidates)       → rank by relevance + recency + importance + accessFreq
 6. select(ranked, maxTokens)         → keep the first hit, then skip entries that exceed the remaining budget
 7. finalize(result)                  → recheck visibility and normally record access and the context assembly
 ```
@@ -181,12 +185,18 @@ The 7-step recall pipeline:
 
 | Signal | Weight |
 |---|---|
-| Semantic similarity | 0.45 |
+| Retrieval relevance | 0.45 |
 | Recency (Ebbinghaus decay) | 0.25 |
 | Stored importance score | 0.20 |
 | Access frequency | 0.10 |
 
-Recency decays as `2^(-t/7)`, where `t` is days since last access, or since creation for a memory that has never been accessed.
+Retrieval relevance uses cosine similarity by default. With hybrid search and keyword hits, Engram combines vector and FTS5/BM25 rankings using normalized reciprocal rank fusion. Recency decays as `2^(-t/7)`, where `t` is days since creation. Recall does not use last access.
+
+### Repository code map
+
+Core exports `CodeMap`, `defaultCodeMapPath` and `codeMapLanguages`. The structural index lives in a separate `codemap.db` beside the memory database. It covers JavaScript and TypeScript (including JSX and TSX), Python, Bash and Markdown headings. The indexer recognizes React component calls and local path aliases.
+
+A citation such as `src/auth.ts:42` can link a memory to its enclosing symbol. In [MCP code-map results](API.md#mcp-code-map), `lines` can include the original `line` and a changed `now` location. A null `now` means the line can no longer be matched. Index data and links stay local. See [Code map](CONFIGURATION.md#code-map) for indexing and refresh behavior.
 
 ---
 
@@ -319,6 +329,7 @@ Built with **React 19 + Vite 6**, **Canvas + D3** for the memory map, **three.js
 |---|---|
 | Map | Memories in named regions, Meaning / Faults / Time lenses, search pins, and Recent / Regions / Results lists |
 | Recall | A numbered route on the map and the exact context your AI would receive, with ranking and token-budget decisions |
+| Code (`#/code`) | Choose an indexed project, explore areas and imports, inspect file outlines, find definitions and see callers, impact and linked memories. Rename, merge, keep apart or reset areas. |
 | Review | Contradictions, near-duplicates, fading-but-important memories and possible secrets; word diffs, keyboard triage, bulk actions and Redact |
 | Timeline | Memories grouped by local day, paginated with a stable time anchor and a jump-to-date control |
 | Insights | Numbers (charts and tables, 7/30/90 days, all projects) and Reflections (reports and cycle status) |
@@ -356,11 +367,11 @@ When `ENGRAM_API_KEY` is set on the server, the key is entered in the dashboard 
 
 Adapters are thin wrappers that call Engram's REST API. They follow a consistent pattern:
 
-1. **Before AI processes request**: call `/api/recall` with the user's query → get context string
-2. **Inject context**: prepend to system prompt
-3. **After AI responds**: call `/api/memory` to store the exchange as an episodic memory
+1. **Recall context** by calling `/api/recall` with the user’s query.
+2. **Inject context** by appending it to an existing system message or prepending a new one. Native generate requests use the `system` field.
+3. **Store the exchange** as an episodic memory with `/api/memory` when the reply arrives.
 
-This pattern works for any AI system. The Ollama adapter intercepts `/api/chat`, `/api/generate` and OpenAI-compatible `/v1/chat/completions`. Streamed replies over the 1 MiB capture limit are forwarded in full and skip automatic storage. Other clients can use the REST API directly.
+The Ollama adapter intercepts `/api/chat`, `/api/generate` and OpenAI-compatible `/v1/chat/completions`. Other paths pass through. When both prompt and reply have text, it stores the user prompt and the first 1,000 characters of the reply. Streamed replies over the 1 MiB capture limit are forwarded in full and skip automatic storage. Other clients can use the REST API directly.
 
 ---
 

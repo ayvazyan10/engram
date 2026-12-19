@@ -590,7 +590,7 @@ Search visible memories by retrieval relevance. Each result is a memory row plus
 | `topK` | integer 1–50 | — | Number of results, default 10 |
 | `threshold` | number 0–1 | — | Minimum similarity score, default 0.45 |
 | `types` | string[] | — | Filter to specific memory types |
-| `sources` | string[] | — | Filter to specific sources |
+| `sources` | string[] | — | Restrict results to listed sources. A null source matches only if the list includes `""`. |
 | `since`, `until` | date-time string | — | Inclusive bounds on `eventAt`, falling back to `createdAt` |
 | `tags` | string[] | — | Require every exact tag |
 | `crossNamespace` | boolean | — | Search across projects in filter mode, default false; `400` in isolated mode if true |
@@ -630,16 +630,9 @@ Omit both project fields for all results allowed by the brain's current scope. S
 
 ### `POST /api/recall`
 
-Assemble working memory context for AI injection. This is the primary endpoint used by all adapters. Runs the full 7-step recall pipeline and returns a formatted context string ready to prepend to a system prompt.
+Assemble working memory for a query and return formatted context for the client. Recall starts with up to 20 eligible hits by default (up to 80 with filters) and expands the first 10 through two levels of the graph. The default cosine threshold is 0.3. With hybrid search enabled, keyword matches can also qualify.
 
-**7-step pipeline:**
-1. Embed the query
-2. Vector search (top-K nearest)
-3. Graph expansion (follow edges from vector hits)
-4. Recency weighting
-5. Importance weighting
-6. Deduplication
-7. Token-budget packing
+The [context assembler](ARCHITECTURE.md#context-assembler-contextassembler) ranks candidates by retrieval relevance, recency since creation, stored importance and access frequency. It skips duplicate text. It keeps the first hit even if it exceeds the token budget, then skips entries that do not fit. By default, recall updates access statistics and records the context assembly.
 
 **Request body**
 
@@ -648,7 +641,7 @@ Assemble working memory context for AI injection. This is the primary endpoint u
 | `query` | string | yes | Nonempty message or question |
 | `maxTokens` | integer | — | Token budget 1–32000, default 2000 |
 | `types` | string[] | — | Restrict to memory types |
-| `sources` | string[] | — | Restrict to sources |
+| `sources` | string[] | — | Restrict results to listed sources. A null source matches only if the list includes `""`. |
 | `sessionId` | string | — | Session ID for recall history |
 | `source` | string | — | Source for recall history, default `rest-api` |
 | `touch` | boolean | — | Update access statistics and record the recall, default true |
@@ -703,7 +696,7 @@ Preview the context assembled before `onRecall` plugins can modify it, with rank
 | `query` | string | yes | Nonempty recall query |
 | `maxTokens` | integer | — | 1–32000, default 2000 |
 | `types` | string[] | — | `episodic`, `semantic`, `procedural` |
-| `sources` | string[] | — | Restrict sources; a null source matches an empty string |
+| `sources` | string[] | — | Restrict results to listed sources. A null source matches only if the list includes `""`. |
 | `since`, `until` | string | — | Inclusive ISO date-time bounds on `eventAt`, falling back to `createdAt` |
 | `tags` | string[] | — | Require every exact tag |
 | `namespace` | string | — | Narrow to this exact project within the configured access scope |
@@ -1636,6 +1629,52 @@ Uses the `whole-store` rate tier and `runExclusive('map')`. Concurrent map compu
 
 ---
 
+## REST code map
+
+These routes use the local `codemap.db` independently of the MCP switch `ENGRAM_CODEMAP`. [Index a repository](CONFIGURATION.md#code-map) first. Choose a visible namespace from `GET /api/code/projects`. For every other route, supply its nonempty `ns` in the query string for GET or the JSON body for POST. URL-encode query values, including paths and names.
+
+Unknown parameters or invalid bodies return `400`. An inaccessible or unindexed project returns `404` with `{"error":"not_indexed"}`. Missing areas, files and symbols return `404` with `{"error":"not_found"}`.
+
+### `GET /api/code/projects`
+
+Takes no parameters. Returns `{projects: [{ns, name, files, symbols, memories, indexedAt}]}`. An absent index gives an empty list. `indexedAt` is currently null.
+
+### `GET /api/code/overview`
+
+Pass `ns` to get `{project, layers, areas, links, cycles, suggestions}`.
+
+### `GET /api/code/area`
+
+Pass `ns` and the area `id` to get `{area, folders}`.
+
+### `GET /api/code/file`
+
+Pass `ns` and a repository-relative `path` to get `{file, outline, memories}`. The outline nests symbols under their parents.
+
+### `GET /api/code/symbol`
+
+Pass `ns`, `path` and `name`. An optional positive integer `line` selects a definition by its starting line. If no start line matches, the first definition wins. The response includes `{symbol, callers, impact, memories}` with direct callers and impact to depth two.
+
+Replace the project, file, symbol and line in this example with values from your index.
+
+```http
+GET /api/code/symbol?ns=%2Fwork%2Fapp&path=src%2Fauth.ts&name=validateToken&line=42
+```
+
+### `GET /api/code/search`
+
+Pass `ns` and a name `q`. Returns `{hits, suggestions}` with up to 20 hits and suggestions on a miss. Each entry has `name`, `kind`, `path`, `line` and `area`.
+
+### `POST /api/code/areas`
+
+Send `ns`, `action` and an area ID `a`. For `merge` or `keep_apart`, include a distinct second area ID `b`. For `rename`, include a nonblank `name` of up to 60 characters. Use `reset` with `a` to clear overrides involving that area. Returns the updated overview.
+
+### `POST /api/code/hint`
+
+Send `ns`, `source` (`prompt` or `search`) and `text` (up to 20,000 characters). Optional fields are `memoryIds` (up to 10 nonempty ID strings) and `session` (a string of up to 200 characters). Returns `{text}`. A project that declined indexing also returns `404` with `{"error":"not_indexed"}`.
+
+---
+
 ## Knowledge Graph
 
 ### `GET /api/graph/:id`
@@ -2010,13 +2049,17 @@ Stateless Streamable HTTP MCP over the REST server’s brain. Send a JSON-RPC 2.
 
 ### MCP tools
 
-The stdio and HTTP transports share the following 15 default tools. For `search_memory` and `recall_context`, `since`/`until` are inclusive on event time (creation time if absent), all supplied tags must match, memories tagged `auto-stored` are skipped unless `sources` is set or `tags` includes `auto-stored`, and `crossNamespace: true` is refused in isolated mode. `?` marks optional input or output fields. Memory types are `episodic`, `semantic` and `procedural`. Reflection types and resolution strategies are the values listed under Reflections and Contradiction Detection above. Source attribution defaults to `ENGRAM_SOURCE`, then the MCP client's name, then `mcp-client`.
+The stdio and HTTP transports share 15 base tools. `ENGRAM_ADMIN_TOOLS=1` adds 11 admin tools. Independently, `ENGRAM_CODEMAP=1` adds [`code_map`](#mcp-code-map), giving 16 tools or 27 with admin tools. With that flag, eligible stdio projects also expose `code_map_setup` until the indexing offer is successfully answered.
+
+For `search_memory` and `recall_context`, `since` and `until` are inclusive on event time (creation time if absent), all supplied tags must match, and isolated mode rejects `crossNamespace: true`. Both skip records tagged `auto-stored` by default. To request raw summaries, pass `tags: ["auto-stored"]`. Supplying `sources` also lifts this exclusion in `recall_context`, REST and core. MCP `search_memory` rejects `sources`.
+
+`?` marks optional input or output fields. Memory types are `episodic`, `semantic` and `procedural`. Reflection types and resolution strategies are the values listed under Reflections and Contradiction Detection above. Source attribution defaults to `ENGRAM_SOURCE`, then the MCP client's name, then `mcp-client`.
 
 | Tool | Parameters | Returns |
 |---|---|---|
-| `store_memory` | `content` nonempty string; `type?` memory type (episodic), `source?`, `concept?`, `sessionId?`, `namespace?` strings, `tags?` string[], `importance?` number 0–1 (same defaults as REST store), `global?` boolean | `{ id, type, importance, deduplicated, message, contradictionCandidates? }`. Global true overrides namespace; conflicting writes are refused in isolated mode. Candidates have `count` and `items` with `existingMemoryId`, `content` (first 500 characters), `createdAt`, `confidence`, signal names and `suggestedStrategy`. |
+| `store_memory` | `content` nonempty string; `type?` memory type (episodic), `source?`, `concept?`, `sessionId?`, `namespace?` strings, `tags?` string[], `importance?` number 0–1 (same defaults as REST store), `global?` boolean, `code_refs?` array with `ENGRAM_CODEMAP=1` (see [MCP code map](#mcp-code-map)) | `{ id, type, importance, deduplicated, message, contradictionCandidates?, codeRefsError? }`. Global true overrides namespace; conflicting writes are refused in isolated mode. Candidates have `count` and `items` with `existingMemoryId`, `content` (first 500 characters), `createdAt`, `confidence`, signal names and `suggestedStrategy`. |
 | `update_memory` | `id` string (full ID or unique prefix ≥ 8 characters), plus at least one of `content?` nonempty string, `importance?` number 0–1, `tags?` string[], `concept?` string | `{ id, content, importance, tags, concept, message }` with the replacement values and parsed tags |
-| `search_memory` | `query` string; `topK?` integer 1–50 (10), `threshold?` number 0–1 (0.45), `types?` memory type[], `since?`, `until?` ISO date-time strings with timezone, `tags?` string[], `crossNamespace?` boolean (false) | `{ count, results }`. Each hit has `id`, `type`, `content` (first 500 characters), `summary`, `importance`, `source`, `createdAt`. |
+| `search_memory` | `query` string; `topK?` or its alias `limit?` (integer 1–50, default 10, `topK` wins), `threshold?` number 0–1 (0.45, hybrid keyword matches may score lower), `types?` memory type[], `since?`, `until?` ISO date-time strings with timezone, `tags?` string[], `crossNamespace?` boolean (false) | `{ count, results }`. Each hit has `id`, `type`, `content` (first 500 characters), `summary`, `importance`, `source`, `createdAt`. |
 | `recall_context` | `query` string; `maxTokens?` integer 100–8000 (2000), `types?` memory type[], `sources?`, `tags?` string[], `since?`, `until?` ISO date-time strings with timezone, `crossNamespace?`, `progressive?` booleans (false) | Formatted context text, or `No relevant memories found.` Progressive mode assembles the final text from streaming recall. |
 | `add_knowledge` | `concept`, `content` strings; `tags?` string[], `importance?` number 0–1 (0.7) | `{ id, concept, message }` for a semantic memory |
 | `forget` | `ids` string[] (full IDs or unique prefixes ≥ 8 characters), `reason?` string (reported as `not specified` if omitted) | `{ archived, notFound, reason, message }`. Valid IDs are archived once. Missing or ambiguous IDs set `isError`. |
@@ -2025,10 +2068,39 @@ The stdio and HTTP transports share the following 15 default tools. For `search_
 | `get_contradiction_tasks` | `limit?` integer 1–100 (20) | `{ tasks }` with `source` and `target` (`id`, `content` up to 500 characters, `truncated`, `createdAt`, `source`), `confidence`, signal names and optional `suggestedStrategy` |
 | `complete_contradiction_check` | `sourceId`, `targetId` nonempty strings, `verdict` string (`contradiction` or `none`), `strategy?` resolution strategy (only with `contradiction`) | `{ sourceId, targetId, verdict, resolution? }`; `resolution` has `resolved`, `keptId?`, `archivedId?` |
 | `get_distill_tasks` | `limit?` integer 1–100 (20) | Text with a JSON array of `{ id, date, namespace, content }` (up to 6000 characters each), or `No pending sessions to distill.` |
-| `complete_distill` | `id` nonempty session ID string, `facts` array (0–100). Each fact takes nonblank `content` string, `type?` memory type (semantic), `importance?` number 0–1, `tags?` string[], `global?` boolean. | `{ id, storedIds, discardedIds, archived: true, message }`. Stores facts before archiving the pending session. An empty array archives it without facts. |
+| `complete_distill` | `id` full raw session memory ID returned by `get_distill_tasks`, `facts` array (0–100). Each fact takes nonblank `content` string, `type?` memory type (semantic), `importance?` number 0–1, `tags?` string[], `global?` boolean. | `{ id, storedIds, discardedIds, archived: true, message }`. Stores facts before archiving the pending session. An empty array archives it without facts. If a later fact fails, earlier writes may remain and the session stays pending. |
 | `request_reflection` | None | Text with a JSON array of `{ type, relatedMemoryIds, prompt }` tasks, or a message when too few memories qualify |
 | `store_reflection` | `type` reflection type, `insight` nonempty string, `relatedMemoryIds?` string[] (empty), `confidence?` number 0–1 (computed if omitted) | Text with the stored ID, or a message when no insight was stored (including blank or `NO_INSIGHT` text) |
 | `get_reflections` | `limit?` integer 1–100 (20), `type?` reflection type | Text with a count and `[type]` insights, or `No reflection insights found.` |
+
+### MCP code map
+
+Set `ENGRAM_CODEMAP=1` in the MCP server environment. Fresh CLI setup enables it by default. Manual entries need the flag explicitly. On both transports, `code_map` uses the active namespace. Without an active indexed project it returns a message. For HTTP MCP, set `ENGRAM_NAMESPACE_MODE=filter` on the server and use the indexed namespace as `ENGRAM_NAMESPACE`. The default unscoped dashboard server has no active project for this tool.
+
+| `op` | Other arguments | Result |
+|---|---|---|
+| `where` | Required name `query`. Optional `kind` (`project`, `module`, `file` or `symbol`) and `limit` (1–100, default 20) | `nodes` and up to five `suggestions` on a miss |
+| `who_calls` | Required symbol `query`. Optional file `path` and `depth` (1–5, default 1) | `target` and `callers` |
+| `impact` | Symbol or file in `query`, or a file in `path` if `query` is omitted. Optional `depth` (1–5, default 2) and `limit` (1–100) | `target` and `affected` |
+| `outline` | Optional repository-relative file or directory `path`. Omit for the project. | `node` and `children` |
+
+Use only the documented keys. Depths and limits are integers. All operations accept `memory_limit` (0–10, default 3). Results include `memories` with previews of up to 160 characters and `moreMemories` when additional matches remain. Set `memory_limit` to 0 to skip the lookup. For symbol queries, matching symbol references precede file-level matches. Within each group explicit links come first, then newer memories.
+
+With the same flag, `store_memory` accepts up to 20 `code_refs`, each with a nonempty repository-relative `path` and optional `symbol`. For example, link a decision to the function it concerns.
+
+```json
+{
+  "content": "Validate tokens before reading claims.",
+  "type": "semantic",
+  "code_refs": [{ "path": "src/auth.ts", "symbol": "validateToken" }]
+}
+```
+
+Check the returned `id` and `codeRefsError` before retrying. The memory can be saved even if linking fails. Without explicit references, Engram can infer links from memory text.
+
+With `ENGRAM_CODEMAP=1`, only eligible stdio sessions expose `code_map_setup`. The [offer](CONFIGURATION.md#code-map) requires automatic Git project discovery, a compiled CLI beside the MCP package, at least 20 tracked files in supported languages, no existing index and no prior refusal. Subagents and headless runs skip the question. Pass `{"answer":"yes"}` only with explicit permission to index and try to install a post-commit hook. Pass `{"answer":"no"}` to remember a refusal. The tool removes itself after success.
+
+### MCP admin tools
 
 Set `ENGRAM_ADMIN_TOOLS=1` on the server for these 11 additional tools.
 

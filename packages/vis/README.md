@@ -64,7 +64,7 @@ The Atlas dashboard’s Map switcher has five views:
 
 - [GitHub](https://github.com/ayvazyan10/engram)
 - [Dashboard source](https://github.com/ayvazyan10/engram/tree/master/apps/web)
-- [Website](https://engram.am)
+- [Website](https://engram.ayvazyan.pro)
 
 ## License
 

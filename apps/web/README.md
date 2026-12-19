@@ -2,7 +2,7 @@
 
 # @engram-ai-memory/web
 
-**Atlas dashboard for Engram — Map, Recall, Review, Timeline, Insights and Settings**
+**Atlas dashboard for Engram — Map, Recall, Code, Review, Timeline, Insights and Settings**
 
 </div>
 
@@ -13,6 +13,8 @@
 The Atlas dashboard provides a map of memories, search and recall, a memory
 sheet for inspection and editing, review queues, a timeline, insights, settings,
 and an onboarding guide for connecting an AI.
+
+Open **Code** at `#/code` to choose an indexed project, explore areas and imports, inspect file outlines, search for definitions and see callers, impact and linked memories. You can rename, merge, keep apart or reset areas. See [Code map](../../docs/CONFIGURATION.md#code-map) for indexing instructions.
 
 The Map switcher lazily loads **Sky** (a WebGL memory sky), **Landscape** (retention terrain with a Now / +7 / +30 / +90-day decay preview), **River** (braided history by region, with brush-to-zoom and region following) and **Pulse** (a read-only recall explanation of ranks, graph pulls, token budget and exclusions) using the `view` query parameter, for example `#/?view=sky`.
 
@@ -86,6 +88,10 @@ The dashboard connects to these server endpoints:
 | `GET /api/map` | Project map and alternate views |
 | `POST /api/search` | Map search pins |
 | `POST /api/recall/explain` | Recall route and Pulse preview |
+| `GET /api/code/projects`, `GET /api/code/overview` | Indexed projects, areas and dependencies |
+| `GET /api/code/area`, `GET /api/code/file` | Area folders, file outlines and linked memories |
+| `GET /api/code/search`, `GET /api/code/symbol` | Definitions, callers, impact and linked memories |
+| `POST /api/code/areas` | Rename, merge, keep apart or reset areas |
 | `GET /api/analytics` | Insights |
 | `GET /api/reflections` | Insights → Reflections |
 | `GET /api/reflection/status` | Reflection status |
