@@ -9,6 +9,12 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ## [Unreleased]
 
+## [0.19.0] — 2026-12-20
+
+Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.19.0. Private workspace versions unchanged.
+
+**Engram looks after itself.** Cleanup runs without a server, every connected AI learns what is waiting, and an optional nightly run clears it.
+
 ### Added
 
 - Opt in during setup or with `engram nightly enable` to have your Claude Code or Codex review small batches of past sessions and possible contradictions at 04:30 local time. It can use only Engram memory tools and leaves disputed decisions to you.
