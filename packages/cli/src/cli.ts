@@ -41,6 +41,7 @@ import {
 } from './reporters.js';
 import type { EngramConfig } from './engramConfig.js';
 import { registerMapCommands } from './codemapCommands.js';
+import { registerNightlyCommands, setupNightly } from './nightly.js';
 
 // ─── Config & State ──────────────────────────────────────────────────────────
 
@@ -188,12 +189,8 @@ program
   .option('--no-claude-hooks', 'Skip Claude Code auto-memory (user-scope MCP and hooks)')
   .option('--npx', 'Use npx instead of cloning repo (fastest setup)')
   .option('--source <name>', `AI client identifier (${supportedClientList()})`, 'mcp-client')
-  // Kept because commander rejects unknown options: dropping it would break
-  // any script already passing it. Setup asks nothing — git runs with
-  // GIT_TERMINAL_PROMPT=0 and stdin closed, and no other step prompts — so the
-  // flag has nothing to switch off. The help text says that instead of
-  // promising behaviour the code does not have.
-  .option('--non-interactive', 'Accepted for script compatibility — setup never prompts')
+  // Git already runs with prompts disabled. Only nightly upkeep asks for consent.
+  .option('--non-interactive', 'Skip the nightly upkeep question')
   .action(async (opts) => {
     console.log(`\n${B}  ⬡  Engram Setup${X}\n`);
 
@@ -319,6 +316,7 @@ program
       setupClaudeCode(config, engramServer, !opts.npx, HOOKS_DIR, CLAUDE_PATHS, skipped, opts.mcp !== false);
     }
     if (globalRules) writeGlobalRules(os.homedir(), skipped, opts.source);
+    await setupNightly(config, opts, saveConfig, skipped);
 
     if (skipped.length > 0) {
       console.log(`\n${B}${Y}  Engram installed, with ${skipped.length} step(s) skipped:${X}\n`);
@@ -1328,6 +1326,10 @@ program
 // ─── map ─────────────────────────────────────────────────────────────────────
 
 registerMapCommands(program, () => process.env['ENGRAM_DB_PATH'] || loadConfig().dbPath);
+
+// ─── nightly ─────────────────────────────────────────────────────────────────
+
+registerNightlyCommands(program, loadConfig, saveConfig, ENGRAM_HOME);
 
 // ─── forget ──────────────────────────────────────────────────────────────────
 

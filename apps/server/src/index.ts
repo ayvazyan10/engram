@@ -1,7 +1,7 @@
 import Fastify from 'fastify';
 import {
   NeuralBrain, SyncEngine, redactSyncUrl, resolveDbPath,
-  readEnvString, readEnvNumber, readEnvNumberOr, readEnvEnum, requireConfiguredEnv,
+  readEnvString, readEnvNumber, readDecayPolicyEnv, readEnvEnum, requireConfiguredEnv,
 } from '@engram-ai-memory/core';
 import type { NamespaceMode } from '@engram-ai-memory/core';
 import { Server as SocketIOServer } from 'socket.io';
@@ -113,16 +113,7 @@ function secretsMatch(a: string, b: string): boolean {
   if (bufA.length !== bufB.length) return false;
   return timingSafeEqual(bufA, bufB);
 }
-/**
- * Decay tuning. Knobs, not controls: a malformed value warns on stderr and
- * leaves the engine's own default in place rather than aborting startup. The
- * previous `Number.isFinite` guard reached the same outcome but said nothing,
- * so a typo looked exactly like not having set the variable at all.
- */
-const DECAY_INTERVAL = readEnvNumberOr(process.env, 'ENGRAM_DECAY_INTERVAL', undefined, { min: 0 });
-const DECAY_THRESHOLD = readEnvNumberOr(
-  process.env, 'ENGRAM_DECAY_THRESHOLD', undefined, { min: 0, max: 1, integer: false }
-);
+
 // Blank means unset — what a host templating an untouched optional field
 // passes — so it falls back to the namespace-derived default rather than
 // reaching the enum check and aborting startup. An unrecognised value still
@@ -181,10 +172,7 @@ export const brain = new NeuralBrain({
   defaultSource: 'rest-api',
   namespaceMode,
   namespace: NAMESPACE,
-  decayPolicy: {
-    ...(DECAY_INTERVAL !== undefined ? { decayIntervalMs: DECAY_INTERVAL } : {}),
-    ...(DECAY_THRESHOLD !== undefined ? { archiveThreshold: DECAY_THRESHOLD } : {}),
-  },
+  decayPolicy: readDecayPolicyEnv(process.env),
 });
 
 // Shared Socket.io instance

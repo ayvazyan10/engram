@@ -21,11 +21,80 @@ beforeAll(async () => {
   vi.stubEnv('ENGRAM_DB_PATH', join(directory, 'test.db'));
   vi.stubEnv('ENGRAM_SYNC_URL', '');
   vi.stubEnv('ENGRAM_DEDUP_THRESHOLD', '0.97');
+  vi.stubEnv('ENGRAM_DECAY_INTERVAL', '1000');
+  vi.stubEnv('ENGRAM_DECAY_THRESHOLD', '0.15');
   const mod = await import('./server.ts');
   brain = mod.brain;
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   client = new Client({ name: 'dedup-test', version: '1.0.0' });
   await Promise.all([mod.server.connect(serverTransport), client.connect(clientTransport)]);
+});
+
+it('defers stdio decay, retries after errors and notifies sync only for changes', async () => {
+  const { ensureInitialized, scheduleDecayChecks } = await import('./server.ts');
+  const empty = { scannedCount: 0, archivedCount: 0, archivedIds: [], decayedCount: 0,
+    protectedCount: 0, consolidatedCount: 0, newSemanticIds: [], durationMs: 0 };
+  const error = new Error('busy');
+  const sweep = vi.spyOn(brain, 'runDecaySweepIfDue')
+    .mockRejectedValueOnce(error)
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce(empty)
+    .mockResolvedValueOnce({ ...empty, decayedCount: 1 })
+    .mockResolvedValueOnce({ ...empty, archivedCount: 1 })
+    .mockResolvedValueOnce({ ...empty, consolidatedCount: 1 });
+  const notify = vi.fn();
+  const stderr = vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  let stop: (() => void) | undefined;
+  try {
+    await ensureInitialized();
+    expect(brain.getDecayPolicy()).toMatchObject({ decayIntervalMs: 1000, archiveThreshold: 0.15 });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sweep).not.toHaveBeenCalled();
+    stop = scheduleDecayChecks(notify);
+    await vi.advanceTimersByTimeAsync(499);
+    expect(sweep).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(stderr).toHaveBeenCalledWith('[engram-mcp] decay sweep failed:', error);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sweep).toHaveBeenCalledTimes(3);
+    expect(notify).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(notify).toHaveBeenCalledTimes(3);
+    stop();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sweep).toHaveBeenCalledTimes(6);
+  } finally {
+    stop?.();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  }
+});
+
+it('stops checking when decay is disabled or shutdown interrupts a sweep', async () => {
+  const { ensureInitialized, scheduleDecayChecks } = await import('./server.ts');
+  await ensureInitialized();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const policy = brain.getDecayPolicy();
+  const read = vi.spyOn(brain, 'getDecayPolicy').mockReturnValueOnce({ ...policy, decayIntervalMs: 0 });
+  const sweep = vi.spyOn(brain, 'runDecaySweepIfDue');
+  try {
+    scheduleDecayChecks(vi.fn());
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(sweep).not.toHaveBeenCalled();
+    let finish!: () => void;
+    sweep.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(null); }));
+    const stop = scheduleDecayChecks(vi.fn());
+    await vi.advanceTimersByTimeAsync(500);
+    stop();
+    finish();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(sweep).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  }
 });
 
 afterAll(async () => {

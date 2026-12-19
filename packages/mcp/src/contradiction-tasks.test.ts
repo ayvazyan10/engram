@@ -7,7 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { NeuralBrain, getDb, schema } from '@engram-ai-memory/core';
-import { registerTools } from './tools.ts';
+import { registerTools, serverInstructions, upkeepNotice } from './tools.ts';
 
 vi.mock('@engram-ai-memory/core', () => import('../../core/src/index.ts'));
 let directory: string;
@@ -145,4 +145,32 @@ it.each(['Old fact', 'Old fact '.repeat(70)])('store_memory includes candidate c
     sourceId: response.id, targetId: response.contradictionCandidates.items[0].existingMemoryId, verdict: 'none',
   })).isError).not.toBe(true);
   expect(await brain.getContradictionTasks()).toEqual([]);
+});
+
+it('tells any client what is waiting, only in its scope and only while nothing clears it at night', () => {
+  expect(upkeepNotice(brain)).toBe('');
+  seed('foreign');
+  seed('project', '{"status":"confirmed"}');
+  expect(upkeepNotice(brain)).toBe('');
+  seed();
+  getDb().insert(schema.memories).values(['project', 'foreign'].map((namespace) => (
+    { id: randomUUID(), type: 'episodic', content: 'raw', namespace, source: 'client', tags: '["pending-distill"]' }))).run();
+  const notice = upkeepNotice(brain);
+  expect(notice).toContain('1 past sessions, 1 possible contradictions');
+  expect(serverInstructions({ notice })).toContain(notice);
+  const nightly = (value: string, key = 'nightly_last_run:namespace:project') => getDb().insert(schema.localMeta).values({ key, value })
+    .onConflictDoUpdate({ target: schema.localMeta.key, set: { value } }).run();
+  nightly(new Date().toISOString(), 'nightly_last_run:namespace:foreign');
+  expect(upkeepNotice(brain)).toBe(notice);
+  nightly(new Date().toISOString());
+  expect(upkeepNotice(brain)).toBe('');
+  nightly('2026-01-01T00:00:00.000Z');
+  expect(upkeepNotice(brain)).toBe(notice);
+});
+
+it('connects without the upkeep line when the queues cannot be read', () => {
+  vi.spyOn(brain, 'getPendingUpkeep').mockImplementation(() => { throw new Error('locked'); });
+  const stderr = vi.spyOn(console, 'error').mockImplementation(() => {});
+  expect(upkeepNotice(brain)).toBe('');
+  expect(stderr).toHaveBeenCalled();
 });

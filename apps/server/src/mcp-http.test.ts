@@ -48,6 +48,7 @@ async function handshake(server: FastifyInstance): Promise<void> {
   const response = await server.inject({ method: 'POST', url: '/mcp', headers, payload: initialize });
   expect(response.statusCode).toBe(200);
   expect(response.json().result.protocolVersion).toBe(protocolVersion);
+  expect(response.json().result.instructions).toContain('Engram is the shared long-term memory');
   expect(response.headers['mcp-session-id']).toBeUndefined();
   const notification = await server.inject({
     method: 'POST', url: '/mcp', headers,

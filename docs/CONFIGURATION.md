@@ -427,7 +427,9 @@ console.log('Model cached.');
 
 ## Memory Decay
 
-Memory decay follows an Ebbinghaus forgetting curve. Memories lose retention over time and are archived once they fall below the threshold. The API server runs automatic decay sweeps on a timer.
+Memory decay follows an Ebbinghaus forgetting curve. Memories lose retention over time and are archived once they fall below the threshold. The MCP stdio server checks for a due sweep shortly after the brain initializes and periodically during long sessions. The REST server checks shortly after startup and keeps its regular interval timer.
+
+Engram records each live sweep's start time in the local database. Processes sharing that database use it to decide when cleanup is due, even after a restart. A sweep in `none` mode covers all memories and counts for every namespace. Otherwise, a sweep covers only the active namespace, or only memories without a namespace if none is active. Dry runs leave the schedule unchanged.
 
 ### Decay policy defaults
 
@@ -441,7 +443,9 @@ Memory decay follows an Ebbinghaus forgetting curve. Memories lose retention ove
 | `importanceFloor` | `0.05` | Minimum importance value after decay |
 | `decayConflictWindowMs` | `3600000` (1 hour) | Core policy window for backdating decay edits during sync conflict resolution. |
 
-Override the interval and threshold at the server level via `ENGRAM_DECAY_INTERVAL` and `ENGRAM_DECAY_THRESHOLD` environment variables. Fine-grained control is available at runtime through the MCP admin tool `decay_policy` (`ENGRAM_ADMIN_TOOLS=1`) or the REST API `PUT /api/decay/policy`. Policy updates persist in the local database and take precedence over startup defaults. Protection-rule predicates stay process-local. `POST /api/decay` with `{"dryRun":true}` previews counts without writing, consolidating or sending notifications.
+Both servers read `ENGRAM_DECAY_INTERVAL` in milliseconds and `ENGRAM_DECAY_THRESHOLD` as a score from 0 to 1. Set `ENGRAM_DECAY_INTERVAL=0` to disable automatic sweeps. An enabled interval must be a whole number from 1000 to 2147483647.
+
+Policy updates through the MCP admin tool `decay_policy` (`ENGRAM_ADMIN_TOOLS=1`) or the REST API persist in the local database and take precedence over startup defaults. To disable automatic sweeps in a saved policy, send `{"decayIntervalMs":0}` to `PUT /api/decay/policy`. Protection-rule predicates stay process-local. `POST /api/decay` with `{"dryRun":true}` previews counts without writing, consolidating or sending notifications.
 
 ### Protection rules
 
@@ -467,6 +471,20 @@ After each live decay sweep, the engine can automatically consolidate clusters o
 | `consolidation.minClusterSize` | `3` | Minimum episodic memories required to form a cluster |
 | `consolidation.similarityThreshold` | `0.6` | Similarity threshold for clustering |
 | `consolidation.minEpisodicAgeMs` | `86400000` (24 hours) | Only consolidate episodes older than this |
+
+---
+
+## Nightly upkeep
+
+Some upkeep needs an AI: extracting facts from past sessions and judging possible contradictions. While any wait, the MCP instructions tell every connected client how many there are and ask it to clear up to five after finishing your request. Nightly upkeep does the same work unattended, currently with Claude Code or Codex.
+
+At 04:30 local time, Engram picks the project with the most waiting work. Your Claude Code or Codex reviews up to 30 possible contradictions and extracts durable facts from up to 30 past sessions. It leaves disputed memories in place and lists the conflicts for you. On Sundays it also looks for insights supported by your memories. Empty queues cost no tokens.
+
+Interactive local `engram setup` asks once when it finds a client. The default is **No**. Saying yes sends session and memory text to the selected AI and spends tokens from your subscription. The client can use only Engram’s search, contradiction review and session distillation tools, plus reflection tools on Sundays. Setup with `--non-interactive` or `--npx` and `engram update` skip the question.
+
+Use `engram nightly enable [agent]` to install or replace the schedule on Linux with a working systemd user session or on macOS with a LaunchAgent. If you omit the agent, Engram checks your PATH for `claude-code` (the `claude` command) first, then `codex`. The `nightlyAgent` setting records your choice. `engram nightly disable` removes the schedule and records `off`.
+
+Run one batch with `engram nightly run` while enabled. `engram nightly status` shows the agent, schedule and latest entry from `~/.engram/logs/nightly.log`.
 
 ---
 

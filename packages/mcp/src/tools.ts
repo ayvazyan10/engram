@@ -19,6 +19,33 @@ export interface ToolContext {
 
 type Maintenance = Pick<NeuralBrain, 'runDecaySweep' | 'reEmbed'>;
 
+/** What every connected AI is told about Engram. HTTP has no project, so it passes no code map line. */
+export function serverInstructions({ indexed = false, mapLine = '', notice = '' } = {}): string {
+  return [
+    'Engram is the shared long-term memory for every AI tool this user works with — the same memories in Claude Code, Codex, Cursor and others.' +
+      (indexed ? ' This repo has a code map: before you change a function, type or export, ask code_map who_calls or impact.' : '') +
+      ' Store durable facts here so every tool can use them. A tool\'s own memory, such as Claude Code\'s memory files, is visible only to that tool on that machine, so facts saved there also need to be stored in Engram for other tools to see them. When a recalled memory conflicts with the user\'s explicit instructions (CLAUDE.md, AGENTS.md, rules), the instructions win.',
+    mapLine,
+    '- Recall when prior decisions or project history would help: recall_context for broad context, search_memory for a specific fact. Recalled memories can be stale — verify before relying on them.',
+    '- Store durable facts worth keeping beyond this session: decisions and their reasons, conventions, fixes, user preferences. Not routine chatter. Follow the user\'s wishes about what to store.',
+    '- Follow the namespace guidance in store_memory for project-specific memories. Use global: true only for facts about the user that hold in every project.',
+    '- Correct a stale fact with update_memory (by id); retire one with forget.',
+    notice,
+  ].filter(Boolean).join('\n');
+}
+
+/** One instruction line for any client while work only an AI can do is waiting; never worth failing a connection. */
+export function upkeepNotice(brain: NeuralBrain): string {
+  try {
+    const { sessions, contradictions } = brain.getPendingUpkeep();
+    if (!sessions && !contradictions) return '';
+    return `- Engram upkeep waiting: ${sessions} past sessions, ${contradictions} possible contradictions. Once the user's request is done (not in a subagent or headless run), clear up to 5: get_distill_tasks then complete_distill, get_contradiction_tasks then complete_contradiction_check. Leave conflicts between the user's own decisions to the user.`;
+  } catch (err: unknown) {
+    console.error('[engram-mcp] could not count pending upkeep:', err);
+    return '';
+  }
+}
+
 /** Register the same tools for either transport without creating a brain. */
 export function registerTools(
   server: McpServer,

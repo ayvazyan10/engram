@@ -40,6 +40,19 @@ describe('defaultConfig', () => {
 });
 
 describe('normalizeConfig', () => {
+  it('records only explicit nightly choices and keeps them out of configure set', () => {
+    expect(isConfigKey('nightlyAgent')).toBe(false);
+    expect(normalizeConfig({}, defaults).config.nightlyAgent).toBeUndefined();
+    for (const nightlyAgent of ['claude-code', 'codex', 'off']) {
+      expect(normalizeConfig({ nightlyAgent }, defaults)).toEqual({ config: { ...defaults, nightlyAgent }, problems: [] });
+    }
+    for (const nightlyAgent of ['claude', true, null, ['codex']]) {
+      const { config, problems } = normalizeConfig({ nightlyAgent }, defaults);
+      expect(config.nightlyAgent).toBeUndefined();
+      expect(problems).toEqual([expect.stringContaining('nightlyAgent')]);
+    }
+  });
+
   it('keeps a valid stored config', () => {
     const { config, problems } = normalizeConfig({ port: 5000, host: '0.0.0.0', namespace: 'work', namespaceMode: 'isolated' }, defaults);
     expect(config.port).toBe(5000);

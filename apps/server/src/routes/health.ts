@@ -26,10 +26,12 @@ function serializePolicy(policy: DecayPolicyConfig) {
 }
 
 /** Timer and manual routes share one guard: decay also runs consolidation. */
-async function runScheduledDecaySweep(): Promise<void> {
+async function runScheduledDecaySweep(onlyIfDue = false): Promise<void> {
   try {
-    const result = await runExclusive('consolidate', () => brain.runDecaySweep());
-    if (result.archivedCount > 0 || result.consolidatedCount > 0) {
+    if (brain.getDecayPolicy().decayIntervalMs === 0) return;
+    const result = await runExclusive('consolidate', () =>
+      onlyIfDue ? brain.runDecaySweepIfDue() : brain.runDecaySweep());
+    if (result && (result.archivedCount > 0 || result.consolidatedCount > 0)) {
       console.info(
         `Decay sweep: archived ${result.archivedCount}, decayed ${result.decayedCount}, consolidated ${result.consolidatedCount} (${result.durationMs}ms)`
       );
@@ -42,6 +44,7 @@ async function runScheduledDecaySweep(): Promise<void> {
 }
 
 export const healthRoutes: FastifyPluginAsync = async (app) => {
+  let startupTimer: ReturnType<typeof setTimeout> | undefined;
   let decayTimer: ReturnType<typeof setInterval> | undefined;
   function rescheduleDecayTimer(): void {
     clearInterval(decayTimer);
@@ -51,8 +54,14 @@ export const healthRoutes: FastifyPluginAsync = async (app) => {
       decayTimer = setInterval(() => void runScheduledDecaySweep(), decayIntervalMs);
     }
   }
-  app.addHook('onReady', async () => { rescheduleDecayTimer(); });
-  app.addHook('onClose', async () => { clearInterval(decayTimer); });
+  app.addHook('onReady', async () => {
+    rescheduleDecayTimer();
+    if (decayTimer) startupTimer = setTimeout(() => void runScheduledDecaySweep(true), 500).unref();
+  });
+  app.addHook('onClose', async () => {
+    clearTimeout(startupTimer);
+    clearInterval(decayTimer);
+  });
 
   app.get('/health', {
     schema: {

@@ -196,6 +196,18 @@ export function readEnvNumberOr<F>(
   }
 }
 
+/** Startup defaults shared by the REST and stdio servers. */
+export function readDecayPolicyEnv(env: EnvSource): { decayIntervalMs?: number; archiveThreshold?: number } {
+  const decayIntervalMs = readEnvNumberOr(env, 'ENGRAM_DECAY_INTERVAL', undefined, { min: 0 });
+  const archiveThreshold = readEnvNumberOr(
+    env, 'ENGRAM_DECAY_THRESHOLD', undefined, { min: 0, max: 1, integer: false }
+  );
+  return {
+    ...(decayIntervalMs !== undefined ? { decayIntervalMs } : {}),
+    ...(archiveThreshold !== undefined ? { archiveThreshold } : {}),
+  };
+}
+
 /** How a fallback reads in a warning: "the default (16)" or "the built-in default". */
 function describeFallback(fallback: unknown): string {
   return fallback === undefined || fallback === null

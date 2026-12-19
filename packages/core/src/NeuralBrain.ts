@@ -1881,8 +1881,47 @@ export class NeuralBrain {
    */
   async runDecaySweep(dryRun = false): Promise<DecaySweepResult> {
     this.assertInitialized();
-    this.decayEngine.updatePolicy(this.getDecayPolicy());
+    if (dryRun) this.decayEngine.updatePolicy(this.getDecayPolicy());
+    else this.claimDecaySweep(false);
+    return this.performDecaySweep(dryRun);
+  }
 
+  /** Run a live sweep only when this scope is due and no other process claimed it. */
+  async runDecaySweepIfDue(): Promise<DecaySweepResult | null> {
+    this.assertInitialized();
+    if (!this.claimDecaySweep(true)) return null;
+    return this.performDecaySweep(false);
+  }
+
+  private claimDecaySweep(onlyIfDue: boolean): boolean {
+    const all = 'decay_last_run:all';
+    const key = this.namespaceMode === 'none' ? all
+      : this.activeNamespace ? `decay_last_run:namespace:${this.activeNamespace}` : 'decay_last_run:null';
+    const db = getDb(this.config.dbPath);
+    const policy = db.transaction((tx) => {
+      const current = this.getDecayPolicy();
+      const now = Date.now();
+      if (onlyIfDue) {
+        if (current.decayIntervalMs === 0) return null;
+        const runs = tx.select().from(schema.localMeta)
+          .where(inArray(schema.localMeta.key, [key, all])).all();
+        for (const run of runs) {
+          const age = now - Date.parse(run.value);
+          if (age >= 0 && age < current.decayIntervalMs) return null;
+        }
+      }
+      // Commit before the asynchronous work. A failed sweep retries next interval.
+      const value = new Date(now).toISOString();
+      tx.insert(schema.localMeta).values({ key, value })
+        .onConflictDoUpdate({ target: schema.localMeta.key, set: { value } }).run();
+      return current;
+    }, { behavior: 'immediate' });
+    if (!policy) return false;
+    this.decayEngine.updatePolicy(policy);
+    return true;
+  }
+
+  private async performDecaySweep(dryRun: boolean): Promise<DecaySweepResult> {
     const namespace = this.namespaceMode === 'none' ? undefined : this.activeNamespace ?? null;
     const result = await this.decayEngine.sweep(
       (id, unchanged) => this.forgetResolved(id, unchanged),
@@ -2381,6 +2420,29 @@ export class NeuralBrain {
         confidence: edge.strength, signals: metadata.signals ?? [], suggestedStrategy: metadata.suggestedStrategy,
       };
     });
+  }
+
+  /**
+   * Queues only a connected AI can clear, in this brain's scope. Reports nothing
+   * when a nightly run cleared a batch of this scope in the last two days.
+   * Readable before initialize(), because MCP instructions are sent first.
+   */
+  getPendingUpkeep(): { sessions: number; contradictions: number } {
+    const db = getDb(this.config.dbPath);
+    const since = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+    const nightly = db.select().from(schema.localMeta).where(and(gt(schema.localMeta.value, since),
+      this.namespaceMode === 'none' ? sql`${schema.localMeta.key} GLOB 'nightly_last_run:*'`
+        : inArray(schema.localMeta.key, ['nightly_last_run:all', `nightly_last_run:namespace:${this.activeNamespace ?? ''}`]),
+    )).get();
+    if (nightly) return { sessions: 0, contradictions: 0 };
+    const total = sql<number>`count(*)`;
+    const sessions = db.select({ total }).from(schema.memories).where(and(
+      isNull(schema.memories.archivedAt), this.memoryScope(true),
+      sql`EXISTS (SELECT 1 FROM json_each(${schema.memories.tags}) WHERE value = 'pending-distill')`,
+    )).get()!.total;
+    const contradictions = db.select({ total }).from(schema.memoryConnections)
+      .where(and(...this.contradictionConditions(undefined, undefined, 'candidate'))).get()!.total;
+    return { sessions, contradictions };
   }
 
   /** Only a visible, live candidate can receive the client's verdict. */

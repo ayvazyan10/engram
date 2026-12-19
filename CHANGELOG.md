@@ -9,6 +9,16 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ## [Unreleased]
 
+### Added
+
+- Opt in during setup or with `engram nightly enable` to have your Claude Code or Codex review small batches of past sessions and possible contradictions at 04:30 local time. It can use only Engram memory tools and leaves disputed decisions to you.
+- Every connected AI, over stdio or HTTP, sees one instruction line when past sessions or possible contradictions are waiting, with the tools that clear them in small batches. The line is absent when nothing waits or a nightly run served the project in the last two days.
+
+### Changed
+
+- MCP-only installs now archive stale memories automatically, once an hour by default. Set `ENGRAM_DECAY_INTERVAL=0` to turn off automatic sweeps. If you have a saved decay policy, set its `decayIntervalMs` to `0` instead.
+- Clients that connect over HTTP (`/mcp`) now receive the same server instructions as stdio clients, without the code map and update lines.
+
 ## [0.18.1] — 2026-12-18
 
 Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.18.1. Private workspace versions unchanged.

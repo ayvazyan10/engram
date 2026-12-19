@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { NeuralBrain } from '../../NeuralBrain.ts';
 import { closeDb, getDb, schema } from '../../db/index.ts';
+import { DecayEngine } from '../DecayEngine.ts';
 
 let directory: string;
 let dbPath: string;
@@ -16,8 +17,80 @@ beforeEach(() => {
 
 afterEach(() => {
   closeDb();
+  vi.restoreAllMocks();
   vi.useRealTimers();
   rmSync(directory, { recursive: true, force: true });
+});
+
+it('claims before sweeping and becomes due again at the exact interval boundary', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const first = new NeuralBrain({ dbPath });
+  const second = new NeuralBrain({ dbPath });
+  await first.initialize();
+  await second.initialize();
+  first.updateDecayPolicy({ decayIntervalMs: 1000 });
+  const start = Date.now();
+  await first.runDecaySweep(true);
+  const pending = first.runDecaySweepIfDue();
+  expect(await second.runDecaySweepIfDue()).toBeNull();
+  expect(await pending).toMatchObject({ scannedCount: 0 });
+  vi.setSystemTime(start + 999);
+  expect(await second.runDecaySweepIfDue()).toBeNull();
+  vi.setSystemTime(start + 1000);
+  expect(await second.runDecaySweepIfDue()).not.toBeNull();
+});
+
+it('disables automatic sweeps at zero but still records manual sweeps', async () => {
+  const brain = new NeuralBrain({ dbPath, decayPolicy: { decayIntervalMs: 0 } });
+  await brain.initialize();
+  expect(await brain.runDecaySweepIfDue()).toBeNull();
+  brain.updateDecayPolicy({ decayIntervalMs: 3600000 });
+  expect(await brain.runDecaySweepIfDue()).not.toBeNull();
+  brain.updateDecayPolicy({ decayIntervalMs: 0 });
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(Date.now() + 3600000);
+  await brain.runDecaySweep();
+  brain.updateDecayPolicy({ decayIntervalMs: 3600000 });
+  expect(await brain.runDecaySweepIfDue()).toBeNull();
+});
+
+it('keeps named and NULL scopes separate and respects a newer all-memories sweep', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const named = new NeuralBrain({ dbPath, namespace: 'all' });
+  const other = new NeuralBrain({ dbPath, namespace: 'null' });
+  const unassigned = new NeuralBrain({ dbPath, namespaceMode: 'filter' });
+  const all = new NeuralBrain({ dbPath, namespaceMode: 'none' });
+  for (const brain of [named, other, unassigned, all]) await brain.initialize();
+  for (const brain of [named, other, unassigned]) {
+    expect(await brain.runDecaySweepIfDue()).not.toBeNull();
+    expect(await brain.runDecaySweepIfDue()).toBeNull();
+  }
+  vi.setSystemTime(Date.now() + 1000);
+  expect(await all.runDecaySweepIfDue()).not.toBeNull();
+  vi.setSystemTime(Date.now() + 3600000 - 1000);
+  expect(await named.runDecaySweepIfDue()).toBeNull();
+  expect(await unassigned.runDecaySweepIfDue()).toBeNull();
+  vi.setSystemTime(Date.now() + 1000);
+  expect(await named.runDecaySweepIfDue()).not.toBeNull();
+});
+
+it.each(['invalid', '2999-01-01T00:00:00.000Z'])('replaces a bad last run of %s', async (value) => {
+  const brain = new NeuralBrain({ dbPath });
+  await brain.initialize();
+  getDb().insert(schema.localMeta).values({ key: 'decay_last_run:all', value }).run();
+  expect(await brain.runDecaySweepIfDue()).not.toBeNull();
+  expect(await brain.runDecaySweepIfDue()).toBeNull();
+});
+
+it('keeps the claim after a failed sweep until the next interval', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const brain = new NeuralBrain({ dbPath });
+  await brain.initialize();
+  vi.spyOn(DecayEngine.prototype, 'sweep').mockRejectedValueOnce(new Error('sweep failed'));
+  await expect(brain.runDecaySweepIfDue()).rejects.toThrow('sweep failed');
+  expect(await brain.runDecaySweepIfDue()).toBeNull();
+  vi.setSystemTime(Date.now() + 3600000);
+  expect(await brain.runDecaySweepIfDue()).not.toBeNull();
 });
 
 it('shares persisted policy across readers, external writes and restart, preserving nested updates', async () => {

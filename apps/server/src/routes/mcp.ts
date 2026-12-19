@@ -3,7 +3,7 @@ import { McpServer, type RegisteredTool } from '@modelcontextprotocol/sdk/server
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { UnsafeWebhookUrlError } from '@engram-ai-memory/core';
-import { registerTools } from '@engram-ai-memory/mcp/dist/tools.js';
+import { registerTools, serverInstructions, upkeepNotice } from '@engram-ai-memory/mcp/dist/tools.js';
 import { brain, notifySyncWrite, VERSION } from '../index.js';
 import { OperationInProgressError, runExclusive } from '../lib/exclusive.js';
 import { isMemoryNotFound } from '../lib/notFound.js';
@@ -21,7 +21,10 @@ function isCallerError(err: unknown): boolean {
 }
 
 async function handleMcpRequest(req: FastifyRequest, reply: FastifyReply): Promise<void> {
-  const server = new McpServer({ name: 'engram', version: VERSION });
+  // Stateless: every POST builds a server, but only initialize reads the instructions.
+  const initializing = (req.body as { method?: unknown } | undefined)?.method === 'initialize';
+  const server = new McpServer({ name: 'engram', version: VERSION },
+    { instructions: serverInstructions({ notice: initializing ? upkeepNotice(brain) : '' }) });
   // The SDK turns thrown messages into tool results before Fastify sees them.
   // Every tool() overload takes the callback last, after its schema and metadata.
   const register = server.tool;

@@ -16,12 +16,12 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { ensureGlobalRules } from '@engram-ai-memory/core/global-rules';
-import { NeuralBrain, SyncEngine, redactSyncUrl, resolveDbPath } from '@engram-ai-memory/core';
+import { NeuralBrain, SyncEngine, readDecayPolicyEnv, redactSyncUrl, resolveDbPath } from '@engram-ai-memory/core';
 import fs from 'fs';
 import path from 'path';
 import { cachedUpdateNotice } from './versionNotice.js';
 import { codeMapOffer, codeMapInstruction, refreshCodeMap, registerCodeMapSetup } from './codemap-tool.js';
-import { registerTools } from './tools.js';
+import { registerTools, serverInstructions, upkeepNotice } from './tools.js';
 import { resolveNamespaceSettings } from './namespaceEnv.js';
 import { readSyncSettings, syncEngineConfig } from './syncSettings.js';
 
@@ -66,6 +66,7 @@ const brain = new NeuralBrain({
   defaultSource,
   namespaceMode,
   namespace,
+  decayPolicy: readDecayPolicyEnv(process.env),
 });
 
 // Cloud sync (Phase 3) — opt-in via ENGRAM_SYNC_URL. Left unset, none of this
@@ -90,17 +91,7 @@ function createServer(notice: string): McpServer {
       version: VERSION,
     },
     {
-      instructions: [
-        'Engram is the shared long-term memory for every AI tool this user works with — the same memories in Claude Code, Codex, Cursor and others.' +
-          (indexed ? ' This repo has a code map: before you change a function, type or export, ask code_map who_calls or impact.' : '') +
-          ' Store durable facts here so every tool can use them. A tool\'s own memory, such as Claude Code\'s memory files, is visible only to that tool on that machine, so facts saved there also need to be stored in Engram for other tools to see them. When a recalled memory conflicts with the user\'s explicit instructions (CLAUDE.md, AGENTS.md, rules), the instructions win.',
-        mapLine,
-        '- Recall when prior decisions or project history would help: recall_context for broad context, search_memory for a specific fact. Recalled memories can be stale — verify before relying on them.',
-        '- Store durable facts worth keeping beyond this session: decisions and their reasons, conventions, fixes, user preferences. Not routine chatter. Follow the user\'s wishes about what to store.',
-        '- Follow the namespace guidance in store_memory for project-specific memories. Use global: true only for facts about the user that hold in every project.',
-        '- Correct a stale fact with update_memory (by id); retire one with forget.',
-        notice,
-      ].filter(Boolean).join('\n'),
+      instructions: serverInstructions({ indexed, mapLine, notice }),
     }
   );
 
@@ -115,6 +106,35 @@ function createServer(notice: string): McpServer {
 // ─── Initialization ───────────────────────────────────────────────────────────
 
 let initPromise: Promise<void> | null = null;
+let stopDecayChecks: (() => void) | undefined;
+let shuttingDown = false;
+
+function scheduleDecayChecks(notifyWrite: () => void): () => void {
+  let stopped = false;
+  let timer = setTimeout(() => void check(), 500).unref();
+
+  async function check(): Promise<void> {
+    let delay = 60_000;
+    try {
+      const { decayIntervalMs } = brain.getDecayPolicy();
+      if (decayIntervalMs === 0) return;
+      // A check just before the due time mustn't postpone cleanup a full interval.
+      delay = Math.min(delay, Math.ceil(decayIntervalMs / 2));
+      const result = await brain.runDecaySweepIfDue();
+      if (result && (result.archivedCount || result.decayedCount || result.consolidatedCount)) {
+        notifyWrite();
+      }
+    } catch (err: unknown) {
+      console.error('[engram-mcp] decay sweep failed:', err);
+    }
+    if (!stopped) timer = setTimeout(() => void check(), delay).unref();
+  }
+
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
+}
 
 async function ensureInitialized(): Promise<void> {
   if (!initPromise) {
@@ -128,6 +148,10 @@ async function ensureInitialized(): Promise<void> {
     });
   }
   await initPromise;
+
+  if (require.main === module && !shuttingDown && !stopDecayChecks) {
+    stopDecayChecks = scheduleDecayChecks(() => syncEngine?.notifyWrite());
+  }
 
   if (syncUrl && !syncEngine) {
     syncEngine = new SyncEngine(syncEngineConfig(syncSettings, {
@@ -147,10 +171,10 @@ async function ensureInitialized(): Promise<void> {
 /* v8 ignore start — stdio boot path: binds process stdio and signal handlers,
    so it cannot run under a unit test. Tool behaviour is covered via an
    in-memory transport in src/__tests__. */
-let shuttingDown = false;
 async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
+  stopDecayChecks?.();
   console.error(`[engram-mcp] received ${signal}, shutting down...`);
   try {
     await server.close();
@@ -173,7 +197,7 @@ async function shutdown(signal: string): Promise<void> {
 
 async function main(): Promise<void> {
   const notice = await cachedUpdateNotice();
-  server = createServer(notice);
+  server = createServer([upkeepNotice(brain), notice].filter(Boolean).join('\n'));
   refreshCodeMap(brain.getNamespace());
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
   process.on('SIGINT', () => void shutdown('SIGINT'));
@@ -194,7 +218,7 @@ async function main(): Promise<void> {
  * Tests connect this over an in-memory transport instead of stdio; the stdio
  * boot below only runs when this module is the entrypoint.
  */
-export { server, brain, ensureInitialized, createServer };
+export { server, brain, ensureInitialized, createServer, scheduleDecayChecks };
 
 if (require.main === module) {
   // Safety net — a stray rejection from a background path must not kill the

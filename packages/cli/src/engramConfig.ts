@@ -30,6 +30,7 @@ export function serverNamespaceMode(mode: NamespaceModeName): NamespaceModeName 
 
 export const SYNC_MODES = ['auto', 'manual', 'off'] as const;
 export type SyncModeName = (typeof SYNC_MODES)[number];
+const NIGHTLY_AGENTS = ['claude-code', 'codex', 'off'] as const;
 
 export interface EngramConfig {
   dbPath: string;
@@ -43,6 +44,8 @@ export interface EngramConfig {
   syncUrl?: string;
   syncInterval?: number;
   syncMode?: SyncModeName;
+  /** Absent until setup asks. Only nightly enable installs a schedule. */
+  nightlyAgent?: (typeof NIGHTLY_AGENTS)[number];
   deviceName?: string;
 }
 
@@ -172,6 +175,13 @@ export function normalizeConfig(stored: unknown, defaults: EngramConfig): Normal
   if (stored['syncMode'] !== undefined) {
     if (SYNC_MODES.includes(stored['syncMode'] as SyncModeName)) config.syncMode = stored['syncMode'] as SyncModeName;
     else problems.push(`config: syncMode ${JSON.stringify(stored['syncMode'])} is not one of ${SYNC_MODES.join(', ')} — ignoring it`);
+  }
+
+  const agent = stored['nightlyAgent'];
+  if (agent !== undefined) {
+    const valid = NIGHTLY_AGENTS.find((name) => name === agent);
+    if (valid) config.nightlyAgent = valid;
+    else problems.push(`config: nightlyAgent ${JSON.stringify(agent)} is not one of ${NIGHTLY_AGENTS.join(', ')} — ignoring it`);
   }
 
   if (stored['syncInterval'] !== undefined) {

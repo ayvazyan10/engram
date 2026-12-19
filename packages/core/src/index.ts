@@ -39,6 +39,7 @@ export {
   requireConfiguredEnv,
   readEnvNumber,
   readEnvNumberOr,
+  readDecayPolicyEnv,
   readEnvEnum,
 } from './lifecycle/envConfig.js';
 export type { EnvSource, EnvNumberSpec } from './lifecycle/envConfig.js';
