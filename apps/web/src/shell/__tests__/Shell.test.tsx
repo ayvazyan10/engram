@@ -140,8 +140,9 @@ describe('Shell effect wiring (W12)', () => {
       .mockResolvedValueOnce({ count: 1, memories: [record({ id: 'c' })] });
 
     render(<Shell />);
-    expect(await screen.findByRole('application', { name: 'Memory map, 5 memories in 2 regions' })).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole('button', { name: 'Load older' }));
+    expect(await screen.findByLabelText('Memory map, 5 memories in 2 regions')).toBeInTheDocument();
+    // By text: role queries over 200 rows take many seconds in jsdom and timed out in CI.
+    fireEvent.click(await screen.findByText('Load older', { selector: 'button' }));
 
     await waitFor(() => expect(useMemoryStore.getState().records).toHaveLength(201));
     expect(useMemoryStore.getState().records[200]!.id).toBe('c');
@@ -160,9 +161,12 @@ describe('Shell effect wiring (W12)', () => {
       .mockResolvedValueOnce({ count: 1, memories: [record({ id: 'r199' })] });
 
     render(<Shell />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Load older' }));
+    fireEvent.click(await screen.findByText('Load older', { selector: 'button' }));
 
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Load older' })).not.toBeInTheDocument());
+    await waitFor(() => {
+      expect(screen.queryByText('Load older', { selector: 'button' })).not.toBeInTheDocument();
+      expect(screen.queryByText('Loading…', { selector: 'button' })).not.toBeInTheDocument();
+    });
     expect(api.listMemories).toHaveBeenCalledTimes(2);
     vi.mocked(api.stats).mockResolvedValue({ total: 0, byType: {}, bySource: {} });
   });
