@@ -51,6 +51,14 @@ it('stores candidates without exposing them or auto-resolving, then confirms the
   expect(graphContradictions(first.memory.id)).toHaveLength(1);
   expect(webhook.mock.calls.some(([event]) => event === 'contradiction')).toBe(true);
 });
+it('does not compare two consolidation summaries, but still compares one with a fact', async () => {
+  await brain.store({ content: 'The service listens on port 4901', source: 'consolidation' });
+  const summary = await brain.store({ content: 'The service listens on port 4902', source: 'consolidation' });
+  expect(summary.contradictions.hasContradictions).toBe(false);
+  expect((await brain.checkContradictions(summary.memory.id)).hasContradictions).toBe(false);
+  const fact = await brain.store({ content: 'The service listens on port 4903', source: 'test' });
+  expect(fact.contradictions.contradictions).toHaveLength(2);
+});
 it('dismisses permanently, including repeat nominations in either direction', async () => {
   const { first, second } = await nominate();
   await brain.completeContradictionCheck(first.memory.id, second.memory.id, 'none');

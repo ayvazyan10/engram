@@ -9,6 +9,14 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ## [Unreleased]
 
+### Fixed
+
+- The contradiction search reads every alphabet, not only Latin letters, so two unrelated texts in another script no longer look like a changed number. It also knows Russian negations, change words and opposites. Deduplication uses the same check, so a Russian statement and its negation are no longer merged.
+
+### Changed
+
+- Summaries that Engram consolidates from events are no longer compared with each other for contradictions. They are still compared with other memories.
+
 ## [0.19.2] — 2026-12-20
 
 Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.19.2. Private workspace versions unchanged.

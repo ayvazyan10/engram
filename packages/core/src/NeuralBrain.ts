@@ -1150,6 +1150,7 @@ export class NeuralBrain {
         record.id!,
         this.vectorSearch,
         record.namespace,
+        record.source,
       );
 
       // Persist nominations only; verification adds them to the live graph.
@@ -2349,6 +2350,7 @@ export class NeuralBrain {
       memory.id,
       this.vectorSearch,
       memory.namespace,
+      memory.source,
     );
   }
 

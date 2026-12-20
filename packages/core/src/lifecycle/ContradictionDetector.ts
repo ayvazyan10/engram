@@ -174,6 +174,7 @@ const NEGATION_WORDS = new Set([
   'nowhere', 'nobody', 'cannot', "can't", "don't", "doesn't",
   "didn't", "won't", "wouldn't", "shouldn't", "couldn't", "isn't",
   "aren't", "wasn't", "weren't", "hasn't", "haven't", "hadn't",
+  'не', 'нет', 'ни', 'никогда', 'никто', 'ничего', 'нигде', 'нельзя',
 ]);
 
 /** Patterns that indicate value/state changes. */
@@ -183,6 +184,10 @@ const CHANGE_PATTERNS = [
   /(?:instead of|rather than|as opposed to)\b/i,
   /(?:previously|formerly|used to|was|were)\s+.*?(?:now|currently|today)\b/i,
   /(?:now|currently|today)\s+.*?(?:previously|formerly|used to|was|were)\b/i,
+  // \b knows only ASCII letters, so Cyrillic words need explicit boundaries.
+  /(?<!\p{L})(?:больше не|уже не|вместо|перестал\p{L}*|замен[её]н\p{L}*|перенес[её]н\p{L}*|переименован\p{L}*)(?!\p{L})/iu,
+  /(?<!\p{L})(?:раньше|прежде|ранее)(?!\p{L}).*?(?<!\p{L})(?:теперь|сейчас)(?!\p{L})/iu,
+  /(?<!\p{L})(?:теперь|сейчас)(?!\p{L}).*?(?<!\p{L})(?:раньше|прежде|ранее)(?!\p{L})/iu,
 ];
 
 /** Opposite sentiment pairs. */
@@ -193,6 +198,10 @@ const SENTIMENT_OPPOSITES: Array<[RegExp, RegExp]> = [
   [/\b(?:correct|right|accurate|true)\b/i, /\b(?:incorrect|wrong|inaccurate|false)\b/i],
   [/\b(?:allow|permit|accept)\b/i, /\b(?:deny|reject|refuse|block|forbid)\b/i],
   [/\b(?:increase|raise|grow|more)\b/i, /\b(?:decrease|lower|shrink|less|fewer)\b/i],
+  // Cues are tested against single lowercase words.
+  [/^(?:нравится|люб(?:ит|лю|ят)|предпочита\p{L}+)$/u, /^(?:ненавид\p{L}+|избега\p{L}+)$/u],
+  [/^включ(?!ая$)\p{L}+$/u, /^(?:выключ|отключ)\p{L}+$/u],
+  [/^разреш\p{L}+$/u, /^запре(?:т|щ)\p{L}*$/u],
 ];
 
 // ─── Detector ────────────────────────────────────────────────────────────────
@@ -227,6 +236,7 @@ export class ContradictionDetector {
    * @param newMemoryId   ID of the newly stored memory
    * @param vectorSearch  Vector search index for finding candidates
    * @param namespace     Current namespace scope (optional)
+   * @param newSource     Source of the new memory (optional)
    */
   async check(
     newContent: string,
@@ -234,6 +244,7 @@ export class ContradictionDetector {
     newMemoryId: string,
     vectorSearch: VectorSearch,
     namespace?: string | null,
+    newSource?: string | null,
   ): Promise<ContradictionCheckResult> {
     const start = Date.now();
 
@@ -275,6 +286,8 @@ export class ContradictionDetector {
     for (const candidate of others) {
       const existing = existingById.get(candidate.id);
       if (!existing) continue;
+      // Summaries Engram merges from events are logs of different moments, not claims to compare.
+      if (newSource === 'consolidation' && existing.source === 'consolidation') continue;
 
       // Step 3: Analyze content for contradiction signals
       const signals = this.analyzeContradiction(newContent, existing.content);
@@ -396,8 +409,10 @@ export class ContradictionDetector {
    * Looks for "now X" vs "was Y" or explicit date comparisons.
    */
   private detectTemporalOverride(newContent: string, existingContent: string): number {
-    const temporalNew = /\b(now|currently|today|as of|starting|going forward)\b/i.test(newContent);
-    const temporalOld = /\b(was|were|used to|previously|formerly|before)\b/i.test(existingContent);
+    const temporalNew = /\b(now|currently|today|as of|starting|going forward)\b/i.test(newContent)
+      || /(?<!\p{L})(?:теперь|сейчас|сегодня|отныне)(?!\p{L})/iu.test(newContent);
+    const temporalOld = /\b(was|were|used to|previously|formerly|before)\b/i.test(existingContent)
+      || /(?<!\p{L})(?:был[аои]?|раньше|прежде|ранее)(?!\p{L})/iu.test(existingContent);
 
     if (temporalNew && temporalOld) return 0.6;
     if (temporalNew) return 0.3;
@@ -429,8 +444,11 @@ export class ContradictionDetector {
   // ─── Helpers ───────────────────────────────────────────────────────────────
 
   private overlapRatio(wordsA: string[], wordsB: string[]): number {
-    const contentA = new Set(wordsA.filter((w) => !NEGATION_WORDS.has(w) && w.length > 3));
-    const contentB = new Set(wordsB.filter((w) => !NEGATION_WORDS.has(w) && w.length > 3));
+    // Cyrillic words change their endings with case and gender: compare the first five letters.
+    const content = (words: string[]) => new Set(words.filter((w) => !NEGATION_WORDS.has(w) && w.length > 3)
+      .map((w) => w.replace(/^(\p{Script=Cyrillic}{5})\p{L}+$/u, '$1')));
+    const contentA = content(wordsA);
+    const contentB = content(wordsB);
     const overlap = [...contentA].filter((w) => contentB.has(w)).length;
     return overlap / Math.max(contentA.size, contentB.size, 1);
   }
@@ -491,7 +509,7 @@ export class ContradictionDetector {
   private tokenize(text: string): string[] {
     return text
       .toLowerCase()
-      .replace(/[^a-z0-9']/g, ' ')
+      .replace(/[^\p{L}\p{M}\p{N}']/gu, ' ')
       .split(/\s+/)
       .filter((w) => w.length > 0);
   }
