@@ -9,6 +9,10 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ## [Unreleased]
 
+## [0.19.2] — 2026-12-20
+
+Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.19.2. Private workspace versions unchanged.
+
 ### Changed
 
 - `engram nightly` serves every project with waiting work, busiest first, instead of only the busiest one. Each project gets one small batch, all within the same 25 minutes. More projects mean more tokens from your subscription.
