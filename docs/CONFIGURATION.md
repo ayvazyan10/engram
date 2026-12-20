@@ -495,7 +495,7 @@ When a new memory is stored, the heuristic detector nominates **unverified candi
 
 Candidates use existing `memory_connections` rows with relationship `contradicts` and metadata status `candidate`; strength holds confidence, and metadata retains signals and suggestedStrategy. Only explicit status `confirmed` is visible as a contradiction. Legacy edges with absent/null status are candidates too, requiring no migration. Dismissal sets status `dismissed` plus a deletion tombstone; later detector nominations of the same pair in either direction cannot resurrect it. SQLite is the query backend; PostgreSQL sync stores the same metadata and tombstone fields unchanged.
 
-Changed numbers are found in any script that separates words with spaces. Negations, change words and opposites are known in English and Russian. Two summaries consolidated by Engram are never compared with each other.
+Changed numbers are found in any script that separates words with spaces. Negations, change words and opposites are known in English and Russian. Two summaries consolidated by Engram are never compared with each other, nor are two past sessions that still wait for fact extraction.
 
 ### Configuration defaults
 

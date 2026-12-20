@@ -9,6 +9,10 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ## [Unreleased]
 
+### Changed
+
+- Two past sessions that still wait for fact extraction are no longer compared with each other for contradictions. Each is still compared with other memories, and so are the facts extracted from it.
+
 ## [0.19.3] — 2026-12-20
 
 Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.19.3. Private workspace versions unchanged.

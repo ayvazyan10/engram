@@ -237,6 +237,7 @@ export class ContradictionDetector {
    * @param vectorSearch  Vector search index for finding candidates
    * @param namespace     Current namespace scope (optional)
    * @param newSource     Source of the new memory (optional)
+   * @param newTags       Tags of the new memory as a JSON array (optional)
    */
   async check(
     newContent: string,
@@ -245,6 +246,7 @@ export class ContradictionDetector {
     vectorSearch: VectorSearch,
     namespace?: string | null,
     newSource?: string | null,
+    newTags?: string | null,
   ): Promise<ContradictionCheckResult> {
     const start = Date.now();
 
@@ -288,6 +290,9 @@ export class ContradictionDetector {
       if (!existing) continue;
       // Summaries Engram merges from events are logs of different moments, not claims to compare.
       if (newSource === 'consolidation' && existing.source === 'consolidation') continue;
+      // Raw sessions are progress logs, often of one conversation. Their facts are compared once distilled;
+      // resolving a pair of raw sessions could archive one before that.
+      if (newTags?.includes('"pending-distill"') && existing.tags.includes('"pending-distill"')) continue;
 
       // Step 3: Analyze content for contradiction signals
       const signals = this.analyzeContradiction(newContent, existing.content);
