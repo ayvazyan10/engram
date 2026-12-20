@@ -5,7 +5,7 @@ license: MIT
 compatibility: "Requires Node.js 22+ and npm. Works on macOS, Linux, and Windows."
 metadata:
   author: ayvazyan10
-  version: "0.19.2"
+  version: "0.19.3"
   homepage: https://engram.ayvazyan.pro
 ---
 

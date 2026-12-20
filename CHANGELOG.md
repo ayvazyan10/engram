@@ -9,6 +9,10 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ## [Unreleased]
 
+## [0.19.3] — 2026-12-20
+
+Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.19.3. Private workspace versions unchanged.
+
 ### Fixed
 
 - The contradiction search reads every alphabet, not only Latin letters, so two unrelated texts in another script no longer look like a changed number. It also knows Russian negations, change words and opposites. Deduplication uses the same check, so a Russian statement and its negation are no longer merged.
