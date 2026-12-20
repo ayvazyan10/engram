@@ -263,12 +263,14 @@ describe('nightly run', () => {
     expect(process.exitCode).toBe(0);
   });
 
-  it('locks Claude to five tools, picks the busiest visible project and recounts that same project', async () => {
+  it('locks Claude to five tools and serves each waiting project once, busiest first', async () => {
     config.namespace = 'small';
     const db = seed();
     answer('3 pairs, 2 sessions\n12345678 abcdef12 conflict', 0, () => {
       db.run("UPDATE memories SET archived_at = 'done' WHERE namespace = 'busy' OR namespace IS NULL");
     });
+    // Its queue does not empty: the project must still not be served twice.
+    answer('Second project');
     await nightly('run');
     const [command, args, options] = vi.mocked(spawn).mock.calls[0]!;
     expect(command).toBe('claude');
@@ -293,8 +295,12 @@ describe('nightly run', () => {
     expect(entry).toContain('project="busy" sessions=2->0 pairs=3->0 exit=0');
     expect(entry).toContain('12345678 abcdef12 conflict');
     expect(getDb(config.dbPath).select().from(schema.localMeta).all().filter((row) => row.key.startsWith('nightly')))
-      .toEqual([{ key: 'nightly_last_run:namespace:busy', value: expect.any(String) }]);
-    expect(console.log).toHaveBeenCalledWith(entry);
+      .toEqual(['busy', 'small'].map((name) => ({ key: `nightly_last_run:namespace:${name}`, value: expect.any(String) })));
+    expect(spawn).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(vi.mocked(spawn).mock.calls[1]![1][6]!).mcpServers.engram.env.ENGRAM_NAMESPACE).toBe('small');
+    expect(entry).toMatch(/\n {2}\S+ agent=claude-code project="small" sessions=1->1 pairs=0->0 exit=0\n {4}Second project$/);
+    await nightly('status');
+    expect(console.log).toHaveBeenLastCalledWith(entry);
   });
 
   it.each([false, true])('locks Codex to the exact tools for Sunday=%s and quotes TOML values', async (sunday) => {
@@ -302,6 +308,7 @@ describe('nightly run', () => {
     config.nightlyAgent = 'codex';
     config.namespaceMode = 'filter';
     seed().run(`UPDATE memories SET namespace = 'a"b' WHERE namespace = 'busy'`);
+    answer();
     answer();
     await nightly('run');
     const [command, args] = vi.mocked(spawn).mock.calls[0]!;
@@ -368,6 +375,14 @@ describe('nightly run', () => {
     expect(last).not.toContain('Nothing waiting.');
   });
 
+  it('starts no further project after 20 minutes', async () => {
+    seed();
+    answer('Slow', 0, () => vi.setSystemTime(Date.now() + 20 * 60_000));
+    await nightly('run');
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(process.exitCode).toBe(0);
+  });
+
   it('logs an executable disappearing after setup', async () => {
     seed();
     const child = fakeChild();
@@ -394,9 +409,9 @@ describe('nightly run', () => {
     });
     const pending = nightly('run');
     await started;
-    vi.advanceTimersByTime(25 * 60_000 - 1);
+    vi.advanceTimersByTime(24 * 60_000);
     expect(process.kill).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1);
+    vi.advanceTimersByTime(60_000);
     expect(process.kill).toHaveBeenCalledWith(-4321, 'SIGKILL');
     child.emit('close', null, 'SIGKILL');
     await pending;

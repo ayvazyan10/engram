@@ -176,7 +176,7 @@ interface Counts {
 
 type Db = ReturnType<typeof import('@engram-ai-memory/core').getDb>;
 
-function queues(db: Db, config: EngramConfig, selected?: Scope): Scope & Counts {
+function queues(db: Db, config: EngramConfig, selected?: Scope, served = new Set<string | null>()): Scope & Counts {
   const mode = selected?.mode ?? config.namespaceMode;
   if (mode === 'isolated' && !config.namespace?.trim()) throw new Error('Isolated mode requires a namespace.');
   const rows = db.all<Counts & { a: string | null; b: string | null }>(`
@@ -214,7 +214,7 @@ function queues(db: Db, config: EngramConfig, selected?: Scope): Scope & Counts 
   if (!selected && mode !== 'isolated') {
     let most = 0;
     for (const [key, counts] of projects) {
-      if (counts.pairs + counts.sessions > most) {
+      if (!served.has(key) && counts.pairs + counts.sessions > most) {
         most = counts.pairs + counts.sessions;
         namespace = key;
       }
@@ -275,7 +275,7 @@ interface RunResult {
   message: string;
 }
 
-async function startAgent(agent: Agent, args: string[]): Promise<RunResult> {
+async function startAgent(agent: Agent, args: string[], timeoutMs: number): Promise<RunResult> {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'engram-nightly-'));
   try {
     return await new Promise<RunResult>((resolve, reject) => {
@@ -292,7 +292,7 @@ async function startAgent(agent: Agent, args: string[]): Promise<RunResult> {
           try { process.kill(-child.pid, 'SIGKILL'); }
           catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ESRCH') reject(err); }
         }
-      }, 25 * 60_000);
+      }, timeoutMs);
       child.once('error', (err) => {
         clearTimeout(deadline);
         reject(err);
@@ -311,34 +311,51 @@ async function run(config: EngramConfig, log: string): Promise<void> {
   const agent = config.nightlyAgent;
   if (!agent || agent === 'off') throw new Error('Nightly upkeep is disabled. Run engram nightly enable first.');
   const { getDb, closeDb, schema } = await import('@engram-ai-memory/core');
+  const started = Date.now();
+  const served = new Set<string | null>();
   try {
     const db = getDb(config.dbPath);
-    const before = queues(db, config);
-    let result: RunResult = { status: 'exit=0', message: 'Nothing waiting.' };
-    if (before.sessions || before.pairs) {
-      try {
-        result = await startAgent(agent, agentArgs(config, agent, before, new Date().getDay() === 0));
-      } catch (err) {
-        result = { status: 'failed', message: err instanceof Error ? err.message : String(err) };
+    // One batch per project, busiest first. Shared memories are visible from
+    // every project, so they never need a run of their own after one.
+    for (;;) {
+      const before = queues(db, config, undefined, served);
+      const waiting = before.sessions > 0 || before.pairs > 0;
+      if (served.size && (before.namespace === null || served.has(before.namespace) || Date.now() - started >= 20 * 60_000)) break;
+      let result: RunResult = { status: 'exit=0', message: 'Nothing waiting.' };
+      if (waiting) {
+        try {
+          result = await startAgent(agent, agentArgs(config, agent, before, new Date().getDay() === 0),
+            started + 25 * 60_000 - Date.now());
+        } catch (err) {
+          result = { status: 'failed', message: err instanceof Error ? err.message : String(err) };
+        }
       }
+      const after = queues(db, config, before);
+      if (result.status === 'exit=0') {
+        // Connected AIs are not asked to clear a project the nightly run just served.
+        const key = before.namespace === null ? 'nightly_last_run:all' : `nightly_last_run:namespace:${before.namespace}`;
+        const value = new Date().toISOString();
+        db.insert(schema.localMeta).values({ key, value })
+          .onConflictDoUpdate({ target: schema.localMeta.key, set: { value } }).run();
+      }
+      const message = stripVTControlCharacters(result.message).trim().slice(0, 4000)
+        .split(/\r?\n/).slice(0, 10).map((line) => line.replace(/\p{Cc}/gu, ' ')).join('\n  ');
+      const entry = `${new Date().toISOString()} agent=${agent} project=${JSON.stringify(before.namespace ?? 'all')} `
+        + `sessions=${before.sessions}->${after.sessions} pairs=${before.pairs}->${after.pairs} ${result.status}`
+        + (message ? `\n  ${message}` : '');
+      // Later projects are indented, so status shows the whole run as one entry.
+      const text = served.size ? entry.replace(/^/gm, '  ') : entry;
+      fs.mkdirSync(path.dirname(log), { recursive: true });
+      fs.appendFileSync(log, text + '\n', { mode: 0o600 });
+      console.log(text);
+      served.add(before.namespace);
+      if (result.status !== 'exit=0') {
+        // A missing login or spent quota would fail for every other project too.
+        process.exitCode = 1;
+        break;
+      }
+      if (!waiting || before.namespace === null) break;
     }
-    const after = queues(db, config, before);
-    if (result.status === 'exit=0') {
-      // Connected AIs are not asked to clear a project the nightly run just served.
-      const key = before.namespace === null ? 'nightly_last_run:all' : `nightly_last_run:namespace:${before.namespace}`;
-      const value = new Date().toISOString();
-      db.insert(schema.localMeta).values({ key, value })
-        .onConflictDoUpdate({ target: schema.localMeta.key, set: { value } }).run();
-    }
-    const message = stripVTControlCharacters(result.message).trim().slice(0, 4000)
-      .split(/\r?\n/).slice(0, 10).map((line) => line.replace(/\p{Cc}/gu, ' ')).join('\n  ');
-    const entry = `${new Date().toISOString()} agent=${agent} project=${JSON.stringify(before.namespace ?? 'all')} `
-      + `sessions=${before.sessions}->${after.sessions} pairs=${before.pairs}->${after.pairs} ${result.status}`
-      + (message ? `\n  ${message}` : '');
-    fs.mkdirSync(path.dirname(log), { recursive: true });
-    fs.appendFileSync(log, entry + '\n', { mode: 0o600 });
-    console.log(entry);
-    if (result.status !== 'exit=0') process.exitCode = 1;
   } finally {
     closeDb();
   }
@@ -368,5 +385,5 @@ export function registerNightlyCommands(
     const last = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trimEnd().split(/\n(?=\S)/).at(-1) : undefined;
     console.log(last || 'No runs logged.');
   });
-  nightly.command('run').description('Run one batch now if enabled').action(() => run(load(), log));
+  nightly.command('run').description('Run one batch per waiting project now if enabled').action(() => run(load(), log));
 }

@@ -479,13 +479,13 @@ After each live decay sweep, the engine can automatically consolidate clusters o
 
 Some upkeep needs an AI: extracting facts from past sessions and judging possible contradictions. While any wait, the MCP instructions tell every connected client how many there are and ask it to clear up to five after finishing your request. Nightly upkeep does the same work unattended, currently with Claude Code or Codex.
 
-At 04:30 local time, Engram picks the project with the most waiting work. Your Claude Code or Codex reviews up to 30 possible contradictions and extracts durable facts from up to 30 past sessions. It leaves disputed memories in place and lists the conflicts for you. On Sundays it also looks for insights supported by your memories. Empty queues cost no tokens.
+At 04:30 local time, Engram goes through the projects with waiting work, busiest first. For each one it starts your Claude Code or Codex once, to review up to 30 possible contradictions and extract durable facts from up to 30 past sessions. It starts no new project after 20 minutes and stops at 25, or earlier if a run fails. It leaves disputed memories in place and lists the conflicts for you. On Sundays it also looks for insights supported by your memories. Empty queues cost no tokens.
 
 Interactive local `engram setup` asks once when it finds a client. The default is **No**. Saying yes sends session and memory text to the selected AI and spends tokens from your subscription. The client can use only Engram’s search, contradiction review and session distillation tools, plus reflection tools on Sundays. Setup with `--non-interactive` or `--npx` and `engram update` skip the question.
 
 Use `engram nightly enable [agent]` to install or replace the schedule on Linux with a working systemd user session or on macOS with a LaunchAgent. If you omit the agent, Engram checks your PATH for `claude-code` (the `claude` command) first, then `codex`. The `nightlyAgent` setting records your choice. `engram nightly disable` removes the schedule and records `off`.
 
-Run one batch with `engram nightly run` while enabled. `engram nightly status` shows the agent, schedule and latest entry from `~/.engram/logs/nightly.log`.
+Start a run by hand with `engram nightly run` while enabled. `engram nightly status` shows the agent, schedule and latest run from `~/.engram/logs/nightly.log`.
 
 ---
 
