@@ -373,17 +373,17 @@ mcpServers:
 
 With Claude Code detected and the plugin inactive, local `engram setup` writes five scripts under `$ENGRAM_HOME/hooks/` (default `~/.engram/hooks/`) and registers them for four events in `~/.claude/settings.json`. The plugin provides three hooks. `--npx` installs none.
 
-- **SessionStart** (`engram-session-start.sh`, 10 s) reads SQLite directly for the exact project. It can show up to three pinned memories of any age, one handover and the first sentence of up to five decisions of importance ≥0.8. Unpinned entries must be from the past seven days. On the latest eligible UTC day, a non-mirrored handover wins a tie with a file mirror. Other file mirrors use their frontmatter `description`. Repeated IDs and text are skipped.
+- **SessionStart** (`engram-session-start.sh`, 10 s) reads SQLite directly for the exact project. It checks `/api/health` with a one-second timeout. Any HTTP response counts as connected. If it cannot connect, it asks Claude to tell you once that automatic recall hints are off, memory tools still work and you can start the server with `engram start` or your usual service. It can show up to three pinned memories of any age, one handover and the first sentence of up to five decisions of importance ≥0.8. Unpinned entries must be from the past seven days. On the latest eligible UTC day, a non-mirrored handover wins a tie with a file mirror. Other file mirrors use their frontmatter `description`. Repeated IDs and text are skipped.
 - **UserPromptSubmit** (`engram-recall.sh`, 8 s) calls `POST /api/search` at the lower of 0.35 and `ENGRAM_RECALL_MIN_SIM`. It injects up to three distinct eligible memories scoring at least 0.55 (`ENGRAM_RECALL_MIN_SIM`) and within 0.05 of the best qualifying match (`ENGRAM_RECALL_MAX_GAP`) by default. Both settings accept numbers from 0 to 1. Invalid values skip recall.
 - **PostToolUse** (`engram-memory-mirror.sh`, 15 s) reads the final text after Write, Edit or MultiEdit to `~/.claude/projects/*/memory/*.md`. It creates or updates one semantic memory per file in the configured namespace, skipping `MEMORY.md`, empty files and symlinks.
 - **PostToolUse** (`engram-code-hint.sh`, 5 s) sends Grep patterns and eligible Bash search commands (`grep`, `egrep` or `rg`) to `POST /api/code/hint`.
-- **SessionEnd** (`engram-session-end.sh`, 15 s) saves an episodic summary in the configured namespace tagged `session`, `session-summary`, `auto-stored` and `pending-distill` at importance 0.3. It captures `/clear` and skips `resume`.
+- **SessionEnd** (`engram-session-end.sh`, 15 s) saves an episodic summary in the configured namespace tagged `session`, `session-summary`, `auto-stored` and `pending-distill` at importance 0.3. It keeps the last 6000 characters of assistant text in one record per session, captures `/clear` and skips `resume`. If curl cannot connect to the installation’s default API (exit 7), the hook saves the same record directly in the configured database and namespace. A timeout may mean the API already saved it, so the hook never retries a timeout. Setting `ENGRAM_API` to another server disables the fallback.
 
 In `project` mode the namespace follows the common Git repository or the current directory outside Git. Home and filesystem roots outside Git and a deleted working directory fall back to global scope. Without an active project SessionStart can still show a version notice. For the full text of a digest excerpt, open the memory in Atlas or use `GET /api/memory/:id` with its **full ID**. The eight-character digest prefix is insufficient. `search_memory` has no `id` parameter and returns at most 500 characters of content.
 
 Prompt recall strips `<system-reminder>` blocks. It skips prompts under 12 characters, slash commands, shell passthrough, recognized agent and task wrappers, and prompts of up to five words without a technical marker. In a mapped project it can show code locations even if no memory qualifies. Search hints can show up to three callers per name and recommend `who_calls` for more. With a session ID the server suppresses repeated prompt locations or search names in its in-memory cache. Only indexed projects request that Claude Code load `code_map` up front.
 
-The four REST scripts need `jq`, `curl` and the running API. They use `ENGRAM_API` when set, otherwise the configured API address, and send `ENGRAM_API_KEY` if set. See [local logs and network activity](CONFIGURATION.md#cli-packagescli). `engram update` refreshes the existing Claude MCP entry and installed hooks.
+Prompt recall, mirroring and code hints require the running API. These scripts and SessionEnd use `jq` and `curl` and send `ENGRAM_API_KEY` if set. All five scripts use `ENGRAM_API` when set, otherwise the configured API address. See [local logs and network activity](CONFIGURATION.md#cli-packagescli). `engram update` refreshes the existing Claude MCP entry and installed hooks.
 
 To remove the mirror manually, delete its `engram-memory-mirror.sh` command from the `PostToolUse` hooks in `~/.claude/settings.json`. A subsequent update reinstalls it if other Engram hooks are still registered. If an older updater omitted the mirror script, the updated SessionStart script invokes the rebuilt CLI’s `refresh-local-integrations` command.
 
@@ -413,7 +413,7 @@ Add to `~/.claude/settings.json`:
 }
 ```
 
-This standalone hook uses `jq` and `engram-store-session` directly. It reads `dbPath`, `namespace` and `namespaceMode` from the CLI config unless overridden by `ENGRAM_DB_PATH`, `ENGRAM_NAMESPACE` or `ENGRAM_NAMESPACE_MODE`; `ENGRAM_SOURCE` defaults to `mcp-client`. It takes the last 1500 characters of assistant text, skips summaries shorter than 20 characters and does not check the end reason. The bin stores an episodic memory at importance 0.6 tagged `session-summary`, `auto-stored` and `pending-distill`. The plugin’s SessionEnd uses the same bin and tags.
+This standalone hook uses `jq` and `engram-store-session` directly. It reads `dbPath`, `namespace` and `namespaceMode` from the CLI config unless overridden by `ENGRAM_DB_PATH`, `ENGRAM_NAMESPACE` or `ENGRAM_NAMESPACE_MODE`; `ENGRAM_SOURCE` defaults to `mcp-client`. It takes the last 6000 characters of assistant text, skips summaries shorter than 20 characters and does not check the end reason. The bin stores an episodic memory at importance 0.6 tagged `session-summary`, `auto-stored` and `pending-distill`. The plugin’s SessionEnd uses the same bin and tags.
 
 ### Available MCP tools
 
@@ -601,7 +601,7 @@ Output:
 
 #### `get_contradiction_tasks`
 
-Returns pending unverified pairs visible to the connected namespace. Optional `limit` is an integer from 1–100 (default 20). Each task includes `source` and `target` with `id`, `content`, `truncated`, `createdAt`, and `source`, plus `confidence`, `signals`, and optional `suggestedStrategy` in a `{ tasks: [...] }` response. Each side contains up to the first 500 UTF-16 code units of its memory in `content`. Its `truncated` flag is true when more text follows. Legacy detector edges are pending candidates too.
+Returns pending unverified pairs visible to the connected namespace. Optional `limit` is an integer from 1–100 (default 5). Fetch a few pairs at a time. Each task includes `source` and `target` with `id`, `content`, `truncated`, `createdAt`, and `source`, plus `confidence`, `signals`, and optional `suggestedStrategy` in a `{ tasks: [...] }` response. Each side contains up to the first 6000 UTF-16 code units of its memory in `content`. Its `truncated` flag is true when more text follows. Legacy detector edges are pending candidates too.
 
 #### `complete_contradiction_check`
 

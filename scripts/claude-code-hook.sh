@@ -26,7 +26,7 @@ SUMMARY=$(jq -r '
   select(.type == "assistant")
   | .message.content
   | if type == "array" then map(select(.type == "text") | .text) | join(" ") else . end
-' "$TRANSCRIPT_PATH" 2>/dev/null | jq -Rrs '.[-1500:] | gsub("\n"; " ")')
+' "$TRANSCRIPT_PATH" 2>/dev/null | jq -Rrs '.[-6000:] | gsub("\n"; " ")')
 
 [ ${#SUMMARY} -lt 20 ] && exit 0
 

@@ -9,6 +9,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import path from 'path';
+import fs from 'fs';
 import { getDb, schema } from '@engram-ai-memory/core';
 import { eq } from 'drizzle-orm';
 import os from 'os';
@@ -52,15 +53,16 @@ async function storeMemory(content: string, extra: Record<string, unknown> = {})
 }
 
 describe('health & stats', () => {
-  it('GET /api/health reports the real package version', async () => {
+  it('health and Swagger report the core release version', async () => {
     const res = await app.inject({ method: 'GET', url: '/api/health' });
     expect(res.statusCode).toBe(200);
 
     const body = res.json();
     expect(body.status).toBe('ok');
-    // Regression: this was hardcoded to '0.1.0' while packages were 0.3.0.
-    expect(body.version).not.toBe('0.1.0');
-    expect(body.version).toMatch(/^\d+\.\d+\.\d+/);
+    const manifest = path.resolve(__dirname, '../../../../packages/core/package.json');
+    const { version } = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    expect(body.version).toBe(version);
+    expect(app.swagger().info.version).toBe(version);
     expect(typeof body.uptime).toBe('number');
   });
 

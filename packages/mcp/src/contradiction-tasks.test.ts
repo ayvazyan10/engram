@@ -33,12 +33,13 @@ afterEach(async () => {
   vi.restoreAllMocks();
   notifyWrite.mockClear();
 });
-function seed(namespace: string | null = 'project', metadata = '{}', archivedAt: string | null = null) {
+function seed(namespace: string | null = 'project', metadata = '{}', archivedAt: string | null = null,
+  sourceContent = 'New fact', targetContent = 'Old fact') {
   const sourceId = randomUUID();
   const targetId = randomUUID();
   getDb().insert(schema.memories).values([
-    { id: sourceId, type: 'semantic', content: 'New fact', namespace, source: 'client', createdAt: '2026-10-02', archivedAt },
-    { id: targetId, type: 'semantic', content: 'Old fact', namespace: 'project', source: 'notes', createdAt: '2026-10-01' },
+    { id: sourceId, type: 'semantic', content: sourceContent, namespace, source: 'client', createdAt: '2026-10-02', archivedAt },
+    { id: targetId, type: 'semantic', content: targetContent, namespace: 'project', source: 'notes', createdAt: '2026-10-01' },
   ]).run();
   getDb().insert(schema.memoryConnections).values({ id: randomUUID(), sourceId, targetId,
     relationship: 'contradicts', strength: 0.8, metadata }).run();
@@ -66,10 +67,21 @@ it('returns complete pending pairs, including legacy and shared, filtering befor
     expect.objectContaining({ source: expect.objectContaining({ id: shared.sourceId }) }),
   ]));
 });
+it.each([true, false])('marks only the side exceeding 6000 characters as truncated (source=%s)', async (longSource) => {
+  const source = 'a'.repeat(6000);
+  const target = 'b'.repeat(6000);
+  seed('project', '{}', null, longSource ? source + 'x' : source, longSource ? target : target + 'x');
+  const result = await call('get_contradiction_tasks');
+  expect(JSON.parse(result.text).tasks).toMatchObject([{
+    source: { content: source, truncated: longSource },
+    target: { content: target, truncated: !longSource },
+  }]);
+});
 it('applies default and explicit limits and reports an empty queue', async () => {
   expect(JSON.parse((await call('get_contradiction_tasks')).text).tasks).toEqual([]);
-  for (let i = 0; i < 21; i++) seed();
-  expect(JSON.parse((await call('get_contradiction_tasks')).text).tasks).toHaveLength(20);
+  for (let i = 0; i < 6; i++) seed();
+  expect(JSON.parse((await call('get_contradiction_tasks')).text).tasks).toHaveLength(5);
+  expect(JSON.parse((await call('get_contradiction_tasks', { limit: 100 })).text).tasks).toHaveLength(6);
   expect(JSON.parse((await call('get_contradiction_tasks', { limit: 1 })).text).tasks).toHaveLength(1);
 });
 it.each([0, 101, 1.5, '2'])('rejects invalid limit %s', async (limit) => {

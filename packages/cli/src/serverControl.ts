@@ -7,8 +7,8 @@
 
 import net from 'net';
 import path from 'path';
-import { statSync } from 'fs';
-import { execFileSync } from 'child_process';
+import fs, { statSync } from 'fs';
+import childProcess, { execFileSync } from 'child_process';
 import type { ChildProcess } from 'child_process';
 
 /** Direct node invocations of the checkout's entrypoints that predate their build. */
@@ -84,6 +84,57 @@ export function isValidPort(port: unknown): port is number {
 
 const processLookupOptions = { encoding: 'utf8', timeout: 3000, stdio: 'pipe' } as const;
 
+interface SystemdService {
+  unit: string;
+  scope: string[];
+}
+
+function mainPid({ unit, scope }: SystemdService): number {
+  const value = childProcess.execFileSync('systemctl', [...scope, 'show', unit, '-p', 'MainPID', '--value'], processLookupOptions);
+  return /^\d+$/.test(value.trim()) ? Number(value) : 0;
+}
+
+/** A service running `engram start --foreground` has the CLI as its main process and the server as its child. */
+function foregroundCliPid(pid: number): number | null {
+  const parent = Number(/^PPid:\s*(\d+)$/m.exec(fs.readFileSync(`/proc/${pid}/status`, 'utf8'))?.[1]);
+  if (!parent) return null;
+  const args = fs.readFileSync(`/proc/${parent}/cmdline`, 'utf8').split('\0');
+  return args.includes('start') && (args.includes('--foreground') || args.includes('-f')) ? parent : null;
+}
+
+/** A detached server may have inherited a terminal's or another service's cgroup. */
+export function systemdServiceForPid(pid: number): SystemdService | null {
+  if (process.platform !== 'linux' || !Number.isInteger(pid) || pid <= 0) return null;
+  try {
+    const groups = fs.readFileSync(`/proc/${pid}/cgroup`, 'utf8');
+    const group = groups.split('\n').find(line => /^(?:0::|\d+:name=systemd:)\//.test(line));
+    const parts = group?.split('/').slice(1) ?? [];
+    while (parts.length && !parts.at(-1)?.endsWith('.service')) parts.pop();
+    const unit = parts.pop();
+    if (!unit || !/^(?!-)[\w.@:\\-]+\.service$/.test(unit)) return null;
+    const user = parts.some(part => /^user@\d+\.service$/.test(part));
+    const service = { unit, scope: user ? ['--user'] : [] };
+    const main = mainPid(service);
+    return main > 0 && (main === pid || main === foregroundCliPid(pid)) ? service : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Type=simple can return before listen(). Leave the pidfile to the service. */
+export async function restartSystemdServer(service: SystemdService, host: string, port: number): Promise<number> {
+  const args = [...service.scope, 'restart', service.unit];
+  try {
+    childProcess.execFileSync('systemctl', args, { stdio: 'pipe', timeout: 30000 });
+    const result = await awaitServerHealthy(null, host, port, { attempts: 20 });
+    const pid = result.healthy && mainPid(service);
+    if (pid) return pid;
+  } catch {
+    // A failed or timed-out restart may still leave a server running.
+  }
+  throw new Error('could not confirm server restart — run systemctl ' + args.join(' '));
+}
+
 /**
  * PID of the process listening on a TCP port, or null when it can't be
  * determined (nothing listening, or the OS lookup is unavailable).
@@ -117,13 +168,13 @@ export interface StartupResult {
 }
 
 /**
- * Wait until a freshly spawned server answers GET /api/health with 2xx. Aborts
+ * Wait until a restarted server answers GET /api/health with 2xx. Aborts
  * early if the child process dies first (bind failure / crash), so a foreign
  * process already holding the port can't be mistaken for a successful start.
- * Only returns healthy:true when the child is still alive AND the API responded.
+ * A service manager owns its own child, so only poll the API in that case.
  */
 export async function awaitServerHealthy(
-  child: ChildProcess,
+  child: ChildProcess | null,
   host: string,
   port: number,
   opts: { attempts?: number; intervalMs?: number } = {},
@@ -132,21 +183,21 @@ export async function awaitServerHealthy(
   const intervalMs = opts.intervalMs ?? 500;
   const url = `${serverUrl(host, port)}/api/health`;
 
-  const hasExited = (): boolean => child.exitCode !== null || child.signalCode !== null;
+  const hasExited = (): boolean => child !== null && (child.exitCode !== null || child.signalCode !== null);
 
   for (let i = 0; i < attempts; i++) {
-    if (hasExited()) return { healthy: false, exited: true, exitCode: child.exitCode };
+    if (child && hasExited()) return { healthy: false, exited: true, exitCode: child.exitCode };
     await new Promise((r) => setTimeout(r, intervalMs));
-    if (hasExited()) return { healthy: false, exited: true, exitCode: child.exitCode };
+    if (child && hasExited()) return { healthy: false, exited: true, exitCode: child.exitCode };
     try {
-      const res = await fetch(url);
+      const res = await fetch(url, child ? undefined : { signal: AbortSignal.timeout(1000) });
       if (res.ok) return { healthy: true, exited: false, exitCode: null };
     } catch {
       // not accepting connections yet — keep polling
     }
   }
 
-  return { healthy: false, exited: hasExited(), exitCode: child.exitCode };
+  return { healthy: false, exited: hasExited(), exitCode: child?.exitCode ?? null };
 }
 
 export type ServerLiveness =

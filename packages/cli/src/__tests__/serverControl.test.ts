@@ -1,16 +1,18 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import net from 'net';
 import http from 'http';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { spawn, type ChildProcess } from 'child_process';
+import childProcess, { spawn, type ChildProcess } from 'child_process';
 
 import {
   connectHost,
   pidAlive,
   isPortOpen,
   portListenerPid,
+  systemdServiceForPid,
+  restartSystemdServer,
   awaitServerHealthy,
   verifyServer,
 } from '../serverControl.js';
@@ -146,6 +148,108 @@ describe('portListenerPid', () => {
     for (const bad of [0, -1, 65536, 1.5, NaN]) {
       expect(portListenerPid(bad), String(bad)).toBeNull();
     }
+  });
+});
+
+describe('systemd server restart', () => {
+  const platform = process.platform;
+  const unit = 'memory@local.service';
+  beforeEach(() => {
+    Object.defineProperty(process, 'platform', { value: 'linux' });
+    vi.spyOn(childProcess, 'execFileSync').mockReturnValue('123\n');
+  });
+  afterEach(() => {
+    Object.defineProperty(process, 'platform', { value: platform });
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it.each([
+    { group: '0::/user.slice/user-42.slice/user@42.service/app.slice/memory@local.service/worker', scope: ['--user'] },
+    { group: '0::/system.slice/memory@local.service', scope: [] },
+    { group: '4:cpu:/unrelated.service\n1:name=systemd:/system.slice/memory@local.service\n', scope: [] },
+  ])('verifies the innermost service in $group', ({ group, scope }) => {
+    const read = vi.spyOn(fs, 'readFileSync').mockReturnValueOnce(group);
+    expect(systemdServiceForPid(123)).toEqual({ unit, scope });
+    expect(read).toHaveBeenCalledWith('/proc/123/cgroup', 'utf8');
+    expect(childProcess.execFileSync).toHaveBeenCalledWith('systemctl',
+      [...scope, 'show', unit, '-p', 'MainPID', '--value'], expect.objectContaining({ timeout: 3000 }));
+  });
+
+  it.each([
+    { args: 'node\0cli.js\0start\0--foreground\0', main: '99\n', owned: true },
+    { args: 'node\0cli.js\0start\0-f\0', main: '99\n', owned: true },
+    { args: 'node\0cli.js\0start\0--foreground\0', main: '98\n', owned: false },
+    { args: 'node\0dev-chat.js\0', main: '99\n', owned: false },
+  ])('accepts the parent as main process only for a foreground CLI ($args, $main)', ({ args, main, owned }) => {
+    vi.mocked(childProcess.execFileSync).mockReturnValue(main);
+    vi.spyOn(fs, 'readFileSync').mockReturnValueOnce('0::/system.slice/memory@local.service')
+      .mockReturnValueOnce('Name:\tnode\nPid:\t123\nPPid:\t99\n').mockReturnValueOnce(args);
+    expect(systemdServiceForPid(123)).toEqual(owned ? { unit, scope: [] } : null);
+  });
+
+  it.each(['456', '123 extra', '0', ''])('leaves an inherited cgroup alone when MainPID is %s', (value) => {
+    vi.mocked(childProcess.execFileSync).mockReturnValue(value);
+    vi.spyOn(fs, 'readFileSync').mockReturnValueOnce('0::/system.slice/terminal.service');
+    expect(systemdServiceForPid(123)).toBeNull();
+    expect(childProcess.execFileSync).toHaveBeenCalledOnce();
+  });
+
+  it('falls back on missing cgroups, scopes, unsafe unit names or a failed lookup', () => {
+    const read = vi.spyOn(fs, 'readFileSync').mockImplementationOnce(() => { throw new Error('unavailable'); });
+    expect(systemdServiceForPid(123)).toBeNull();
+    for (const group of ['0::/session-3.scope', '0::/--bad.service', '0::/bad;name.service']) {
+      read.mockReturnValueOnce(group);
+      expect(systemdServiceForPid(123)).toBeNull();
+    }
+    expect(childProcess.execFileSync).not.toHaveBeenCalled();
+    vi.mocked(childProcess.execFileSync).mockImplementation(() => { throw new Error('no systemctl'); });
+    read.mockReturnValueOnce('0::/system.slice/engram.service');
+    expect(systemdServiceForPid(123)).toBeNull();
+  });
+
+  it.each(['darwin', 'win32'])('skips lookup on %s', (value) => {
+    Object.defineProperty(process, 'platform', { value });
+    const read = vi.spyOn(fs, 'readFileSync');
+    expect(systemdServiceForPid(123)).toBeNull();
+    expect(read).not.toHaveBeenCalledWith('/proc/123/cgroup', 'utf8');
+    expect(childProcess.execFileSync).not.toHaveBeenCalled();
+  });
+
+  it.each([{ scope: ['--user'] }, { scope: [] }])('waits for health before reading the new PID with $scope', async ({ scope }) => {
+    vi.useFakeTimers();
+    const health = vi.fn().mockRejectedValueOnce(new Error('starting')).mockResolvedValueOnce({ ok: false })
+      .mockResolvedValueOnce({ ok: true });
+    vi.stubGlobal('fetch', health);
+    vi.mocked(childProcess.execFileSync).mockReturnValueOnce('').mockReturnValueOnce('456\n');
+    const pending = restartSystemdServer({ unit, scope }, '0.0.0.0', 4901);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(childProcess.execFileSync).toHaveBeenCalledOnce();
+    expect(childProcess.execFileSync).toHaveBeenCalledWith('systemctl', [...scope, 'restart', unit],
+      expect.objectContaining({ timeout: 30000 }));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await pending).toBe(456);
+    expect(health).toHaveBeenCalledWith('http://127.0.0.1:4901/api/health', expect.anything());
+    expect(childProcess.execFileSync).toHaveBeenLastCalledWith('systemctl',
+      [...scope, 'show', unit, '-p', 'MainPID', '--value'], expect.anything());
+  });
+
+  it('reports the user command without retrying a failed restart', async () => {
+    vi.mocked(childProcess.execFileSync).mockImplementation(() => { throw new Error('restart failed'); });
+    await expect(restartSystemdServer({ unit, scope: ['--user'] }, 'localhost', 4901))
+      .rejects.toThrow('systemctl --user restart memory@local.service');
+    expect(childProcess.execFileSync).toHaveBeenCalledOnce();
+  });
+
+  it.each([false, true])('reports the system command on failed health or missing PID (healthy=%s)', async (ok) => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok }));
+    vi.mocked(childProcess.execFileSync).mockReturnValue('0');
+    const failed = expect(restartSystemdServer({ unit, scope: [] }, 'localhost', 4901))
+      .rejects.toThrow('systemctl restart memory@local.service');
+    await vi.advanceTimersByTimeAsync(10000);
+    await failed;
   });
 });
 

@@ -94,13 +94,13 @@ Every response — including the dashboard bundle and the SPA fallback — carri
 
 ### `GET /api/health`
 
-Check if the server is running. `version` comes from the server package.
+Check if the server is running. `version` is the release of `@engram-ai-memory/core` loaded by the server. Swagger and the dashboard settings show the same version.
 
 **Response `200`**
 ```json
 {
   "status": "ok",
-  "version": "0.9.0",
+  "version": "0.19.3",
   "uptime": 268.962066517
 }
 ```
@@ -2065,7 +2065,7 @@ For `search_memory` and `recall_context`, `since` and `until` are inclusive on e
 | `forget` | `ids` string[] (full IDs or unique prefixes ≥ 8 characters), `reason?` string (reported as `not specified` if omitted) | `{ archived, notFound, reason, message }`. Valid IDs are archived once. Missing or ambiguous IDs set `isError`. |
 | `list_tags` | `tag?` string, `limit?` number 1–200 (50) | Tag cloud `{ count, tags: [{ tag, count }], message }`. With a tag: `{ tag, count, memories }` with `id`, `type`, `content` (first 200 characters), `importance`, `source`. |
 | `tag_memory` | `memoryId`, `tag` strings; `action?` string (`add` by default, or `remove`) | `{ id, tags, message }` |
-| `get_contradiction_tasks` | `limit?` integer 1–100 (20) | `{ tasks }` with `source` and `target` (`id`, `content` up to 500 characters, `truncated`, `createdAt`, `source`), `confidence`, signal names and optional `suggestedStrategy` |
+| `get_contradiction_tasks` | `limit?` integer 1–100 (5) | `{ tasks }` with `source` and `target` (`id`, `content` up to 6000 characters, `truncated`, `createdAt`, `source`), `confidence`, signal names and optional `suggestedStrategy` |
 | `complete_contradiction_check` | `sourceId`, `targetId` nonempty strings, `verdict` string (`contradiction` or `none`), `strategy?` resolution strategy (only with `contradiction`) | `{ sourceId, targetId, verdict, resolution? }`; `resolution` has `resolved`, `keptId?`, `archivedId?` |
 | `get_distill_tasks` | `limit?` integer 1–100 (20) | Text with a JSON array of `{ id, date, namespace, content }` (up to 6000 characters each), or `No pending sessions to distill.` |
 | `complete_distill` | `id` full raw session memory ID returned by `get_distill_tasks`, `facts` array (0–100). Each fact takes nonblank `content` string, `type?` memory type (semantic), `importance?` number 0–1, `tags?` string[], `global?` boolean. | `{ id, storedIds, discardedIds, archived: true, message }`. Stores facts before archiving the pending session. An empty array archives it without facts. If a later fact fails, earlier writes may remain and the session stays pending. |

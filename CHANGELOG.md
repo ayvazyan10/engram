@@ -12,6 +12,14 @@ Versioning: [Semantic Versioning](https://semver.org/)
 ### Changed
 
 - Two past sessions that still wait for fact extraction are no longer compared with each other for contradictions. Each is still compared with other memories, and so are the facts extracted from it.
+- The AI reviewing possible contradictions sees up to 6000 characters of each memory. It gets five pairs by default. Nightly upkeep reviews up to 15 pairs and 30 past sessions per project, five at a time.
+- The Claude Code hooks installed by setup and the standalone session hook keep the last 6000 characters of assistant text in a separate record for each session.
+
+### Fixed
+
+- When the local server is down, Claude Code saves the session directly and tells the AI that automatic recall hints are off. Memory tools still work.
+- On Linux, `engram update` restarts the systemd service that runs the server. It used to stop the service and leave a separate process instead, which could later be killed together with the program that started the update.
+- Health, Swagger and dashboard settings show the version of Engram core running on the server.
 
 ## [0.19.3] — 2026-12-20
 

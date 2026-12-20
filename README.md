@@ -186,6 +186,8 @@ a PID that does not own the port); `doctor` returns 1 when its report counts an 
 `update` returns 1 when the repository moved but the build, the global CLI
 refresh or the restart did not complete. `update` also rebuilds when a required artifact is missing or the build stamp is missing or stale.
 
+On Linux, `engram update` restarts the systemd user or system service that runs the server. If the restart fails, the CLI prints the command to retry. Use `--no-restart` to skip restarting.
+
 ### Manual install (alternative)
 
 ```bash
@@ -340,12 +342,12 @@ With `ENGRAM_CODEMAP=1`, `store_memory` accepts up to 20 `code_refs` with a repo
 
 With Claude Code detected and its Engram plugin inactive, local `engram setup` installs [five scripts across four events](docs/INTEGRATIONS.md#auto-store-conversations-optional). The plugin provides SessionStart, PostToolUse and SessionEnd. Setup with `--npx` installs no hooks.
 
-- SessionStart reads SQLite directly. It can show up to three pinned memories, one handover and five decisions of importance ≥0.8. Unpinned entries must be from the past seven days. On the latest eligible UTC day, a non-mirrored handover wins a tie with a file mirror. The digest skips repeated IDs and text. Without a project, version notices can still appear.
+- SessionStart reads SQLite directly. If it cannot connect to the API, it asks Claude to tell you once that automatic recall hints are off and memory tools still work. It can show up to three pinned memories, one handover and five decisions of importance ≥0.8. Unpinned entries must be from the past seven days. On the latest eligible UTC day, a non-mirrored handover wins a tie with a file mirror. The digest skips repeated IDs and text. Without a project, version notices can still appear.
 - UserPromptSubmit injects up to three distinct eligible memories scoring at least 0.55 (`ENGRAM_RECALL_MIN_SIM`) and within 0.05 of the best qualifying match (`ENGRAM_RECALL_MAX_GAP`) by default. Both accept numbers from 0 to 1. Invalid values skip recall.
 - PostToolUse mirrors project memory Markdown files after Write, Edit or MultiEdit, excluding `MEMORY.md`. Edits update the existing memory. A second script, `engram-code-hint.sh` (5 s), submits Grep patterns and eligible Bash searches to `POST /api/code/hint`.
-- SessionEnd saves a summary at importance 0.3, including on `/clear`, and skips `resume`.
+- SessionEnd saves the last 6000 characters of assistant text in one record per session at importance 0.3. It includes `/clear` and skips `resume`. If curl cannot connect to the installation’s default API (exit 7), the hook saves the same record directly. It skips this fallback on timeout or when `ENGRAM_API` points elsewhere.
 
-Prompt recall, mirroring, code hints and session capture require `jq`, `curl` and the running API. They respect `ENGRAM_API` and `ENGRAM_API_KEY` when set.
+Prompt recall, mirroring, code hints and session capture use `jq` and `curl` and respect `ENGRAM_API` and `ENGRAM_API_KEY`. Prompt recall, mirroring and code hints require the running API.
 
 The hooks honour the configured namespace mode. In `project` mode, worktrees share the main repository's absolute root. Outside Git, the namespace is the current working directory, with global storage at filesystem roots and the user's home. In project mode, prompt recall also searches shared semantic and procedural memories. `engram update` refreshes the existing Claude MCP entry and installed hooks.
 
@@ -379,7 +381,7 @@ Add to `~/.claude/settings.json`:
 }
 ```
 
-The standalone hook uses `jq` to read the last 1,500 characters of assistant text and calls `engram-store-session` when the summary has at least 20 characters.
+The standalone hook uses `jq` to read the last 6000 characters of assistant text and calls `engram-store-session` when the summary has at least 20 characters.
 
 Stored sessions are tagged `pending-distill`. The AI connected to Engram calls `get_distill_tasks`, extracts durable facts itself (Engram runs no LLM and needs no API key), and calls `complete_distill`, which stores the facts and then archives the raw session.
 
@@ -571,7 +573,7 @@ Claude: [if store_memory returns a possible conflict, read the existing memory e
 → call complete_contradiction_check with sourceId (new), targetId (existing), verdict "contradiction" and strategy "keep_newest"
 ```
 
-Tools: `store_memory`, `get_contradiction_tasks`, `complete_contradiction_check`. Heuristics only nominate candidates. The connected model verifies the conflict and uses `keep_newest` only when the new memory fully replaces the older one.
+Tools: `store_memory`, `get_contradiction_tasks`, `complete_contradiction_check`. Heuristics only nominate candidates. Review a few pairs at a time. The default is five pairs, each with up to 6000 characters per memory. The connected model verifies the conflict and uses `keep_newest` only when the new memory fully replaces the older one.
 
 ---
 

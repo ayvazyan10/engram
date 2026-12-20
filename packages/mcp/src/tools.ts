@@ -503,11 +503,13 @@ function registerReEmbed({ server, brain, ensureInitialized, syncEngine }: ToolC
     });
 }
 
+const TASK_CONTENT_LIMIT = 6000;
+
 function registerGetContradictionTasks({ server, brain, ensureInitialized }: ToolContext): void {
   server.registerTool(
     'get_contradiction_tasks', {
-      description: 'Get unverified possible contradictions with memory excerpts. Similarity and heuristic signals are not proof of a conflict.',
-      inputSchema: z.strictObject({ limit: z.number().int().min(1).max(100).optional().default(20) }),
+      description: 'Get unverified possible contradictions with up to 6000 characters per memory. Fetch a few pairs at a time (default 5). Similarity and heuristic signals are not proof of a conflict.',
+      inputSchema: z.strictObject({ limit: z.number().int().min(1).max(100).optional().default(5) }),
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     }, async ({ limit }) => {
       try {
@@ -518,8 +520,8 @@ function registerGetContradictionTasks({ server, brain, ensureInitialized }: Too
             type: 'text' as const, text: JSON.stringify({
               tasks: tasks.map((task) => ({
                 ...task,
-                source: { ...task.source, content: task.source.content.slice(0, 500), truncated: task.source.content.length > 500 },
-                target: { ...task.target, content: task.target.content.slice(0, 500), truncated: task.target.content.length > 500 },
+                source: { ...task.source, content: task.source.content.slice(0, TASK_CONTENT_LIMIT), truncated: task.source.content.length > TASK_CONTENT_LIMIT },
+                target: { ...task.target, content: task.target.content.slice(0, TASK_CONTENT_LIMIT), truncated: task.target.content.length > TASK_CONTENT_LIMIT },
               }))
             })
           }]
@@ -572,7 +574,7 @@ function registerGetDistillTasks({ server, brain, ensureInitialized }: ToolConte
         const sessions = (await getPendingDistillSessions(brain)).slice(0, limit);
         const tasks = sessions.map((session) => ({
           id: session.id, date: session.createdAt, namespace: session.namespace,
-          content: session.content.slice(0, 6000),
+          content: session.content.slice(0, TASK_CONTENT_LIMIT),
         }));
         return {
           content: [{

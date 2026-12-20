@@ -61,15 +61,29 @@ SUMMARY=$(jq -r '
   | if type == "array" then map(select(.type == "text") | .text
       | if type == "string" then . else error("invalid assistant text") end) | join(" ")
     elif type == "string" then . else error("invalid assistant content") end
-' "$TRANSCRIPT" | jq -Rrs '.[-1500:] | gsub("\n"; " ")') || exit 0
+' "$TRANSCRIPT" | jq -Rrs '.[-6000:] | gsub("\n"; " ")') || exit 0
 
 [ "${#SUMMARY}" -lt 20 ] && exit 0
 
 # jq builds the body, including the namespace selected by the configured mode.
-BODY=$(jq -n --arg c "Claude Code session ${SESSION_ID:-unknown}: ${SUMMARY}" --arg ns "$PROJECT" '
-  {content:$c, type:"episodic", source:"claude-code", importance:0.3,
+BODY=$(printf '%s' "Claude Code session ${SESSION_ID:-unknown}: ${SUMMARY}" | jq -Rsc --arg ns "$PROJECT" '
+  {content:., type:"episodic", source:"claude-code", importance:0.3,
    tags:["session","session-summary","auto-stored","pending-distill"]}
   + if $ns == "" then {} else {namespace:$ns} end') || exit 0
 curl -fsS --max-time 5 -X POST "${ENGRAM_API}/api/memory" \
-  -H "Content-Type: application/json" -H @- -d "$BODY" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}" >/dev/null || true
+  -H "Content-Type: application/json" -H @- -d "$BODY" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}" >/dev/null
+# Only a failed connection guarantees that the API did not already save it.
+[ "$?" = 7 ] && [ "$ENGRAM_API" = "$DEFAULT_API" ] || exit 0
+
+MCP_ENV=(__MCP_ENV__)
+[ "${MCP_ENV[0]}" = "__MCP_""ENV__" ] && MCP_ENV=(ENGRAM_DB_PATH=__DB_PATH__ ENGRAM_SOURCE=claude-code)
+# Project resolution is complete, even when the hook selected global scope.
+[ "$NAMESPACE_MODE" = project ] && NAMESPACE_MODE=filter
+# Reuse the exact POST body. The standalone session writer has different defaults.
+env "${MCP_ENV[@]}" ENGRAM_NAMESPACE_MODE="$NAMESPACE_MODE" ENGRAM_NAMESPACE="$PROJECT" \
+  ENGRAM_SOURCE=claude-code node -e '
+    const { storeLocalMemory } = require(process.argv[1]);
+    const record = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+    storeLocalMemory(record, process.env).catch(err => console.error("[engram-session-end]", err.message));
+  ' __REPO_PATH__/packages/mcp/dist/store-session.js <<<"$BODY" >/dev/null || true
 exit 0

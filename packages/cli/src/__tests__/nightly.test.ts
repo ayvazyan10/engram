@@ -289,7 +289,8 @@ describe('nightly run', () => {
       },
     } } });
     expect(args[1]).toContain('WITHOUT a strategy');
-    expect(args[1]).toContain('limit 5');
+    expect(args[1]).toContain('Review at most 15 pairs. Fetch 5 at a time with get_contradiction_tasks (limit 5). Finish each batch before fetching more. Stop when empty.');
+    expect(args[1]).toContain('Process at most 30 sessions. Fetch 5 at a time with get_distill_tasks (limit 5');
     expect(args[1]).not.toContain('request_reflection');
     const entry = fs.readFileSync(log, 'utf8').trimEnd();
     expect(entry).toContain('project="busy" sessions=2->0 pairs=3->0 exit=0');

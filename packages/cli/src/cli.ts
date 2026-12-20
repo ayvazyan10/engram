@@ -15,7 +15,10 @@ import fs from 'fs';
 import os from 'os';
 import { fileURLToPath } from 'node:url';
 import { execSync, spawn, spawnSync } from 'child_process';
-import { pidAlive, isPortOpen, awaitServerHealthy, verifyServer, portListenerPid, serverUrl, staleServerPids } from './serverControl.js';
+import {
+  pidAlive, isPortOpen, awaitServerHealthy, verifyServer, portListenerPid, serverUrl, staleServerPids,
+  systemdServiceForPid, restartSystemdServer,
+} from './serverControl.js';
 import { CLAUDE_DIR, CLAUDE_SETTINGS, CLAUDE_HOOKS, atomicWriteConfig, configObject, readJson, claudeHookCommands } from './claudeSetup.js';
 import { syncRepo, nonInteractiveEnv } from './gitUpdate.js';
 import { currentGlobalPrefix, globalInstallCommand } from './globalInstall.js';
@@ -1110,8 +1113,16 @@ program
         // SIGTERM, unlinked the pidfile and slept a fixed second, so a server
         // still holding the port met its own replacement on the way out — and a
         // stale pidfile got an unrelated process signalled.
-        const stopped = await stopRunningServer(pid!, config.host, config.port);
-        if (!stopped) {
+        const service = systemdServiceForPid(pid!);
+        const stopped = !service && await stopRunningServer(pid!, config.host, config.port);
+        if (service) {
+          try {
+            restartedPid = await restartSystemdServer(service, config.host, config.port);
+            ok(`Restarted ${service.unit} (PID ${restartedPid})`);
+          } catch (err) {
+            degraded.push(err instanceof Error ? err.message : String(err));
+          }
+        } else if (!stopped) {
           // Starting a second server against the same database and port while
           // the first is still alive is worse than not restarting at all.
           degraded.push('the old server did not stop — the new one was not started');

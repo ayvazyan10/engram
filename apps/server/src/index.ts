@@ -19,12 +19,9 @@ import { pathnameOf } from './lib/requestPath.js';
 import { installHostGuard, isAllowedHost, readHostPolicy } from './security/hostGuard.js';
 import { installRateLimit, readRateLimitConfig } from './security/rateLimit.js';
 import { installSecurityHeaders, readSecurityHeaderPolicy } from './security/securityHeaders.js';
-// Read the real release version instead of hardcoding it. This package has no
-// "type":"module", so tsc emits CommonJS here and __dirname is available;
-// ../package.json resolves from both src/ during dev and dist/ in the image.
-export const VERSION: string = (
-  JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')) as { version: string }
-).version;
+// Core exports dist/index.js but keeps its package.json private.
+const coreDir = path.dirname(require.resolve('@engram-ai-memory/core'));
+export const VERSION: string = JSON.parse(fs.readFileSync(path.join(coreDir, '../package.json'), 'utf8')).version;
 
 import { healthRoutes } from './routes/health.js';
 import { memoryRoutes } from './routes/memory.js';

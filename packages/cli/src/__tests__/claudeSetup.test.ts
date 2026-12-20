@@ -341,8 +341,10 @@ jq -cn --args '$ARGS.positional' -- "$@" >> "$CALLS"
 if [[ "$*" == *"-H @- -d @/dev/fd/3"* ]]; then
   cat >> "$CALLS.headers"
   jq -c . /dev/fd/3 >> "$CALLS.bodies" || exit 1
+elif [[ "$*" == *"-H @- -d {"* ]]; then
+  jq -c . <<<"\${!#}" >> "$CALLS.bodies" || exit 1
 fi
-[ "$FAIL_CURL" = 1 ] && exit 1
+if [ "$FAIL_CURL" != 0 ]; then printf '%s' "$PEER"; exit "$FAIL_CURL"; fi
 if [[ "$*" == *"/api/code/hint"* ]]; then
   response="$CALLS.hint"
   [ -f "$response" ] || exit 22
@@ -368,7 +370,7 @@ if [ -f "$response" ]; then cat "$response"; else printf '{}'; fi
 
   }
 
-  function execute(script: string, input: string, fail = false, gap = ''): { status: number | null; stdout: string } {
+  function execute(script: string, input: string, fail = false, gap = '', overrides: NodeJS.ProcessEnv = {}): { status: number | null; stdout: string } {
     const inputPath = path.join(dir, 'input');
     const outputPath = path.join(dir, 'output');
     fs.writeFileSync(inputPath, input);
@@ -377,7 +379,8 @@ if [ -f "$response" ]; then cat "$response"; else printf '{}'; fi
     try {
       const result = spawnSync('bash', [script], { stdio: [stdin, stdout, 'ignore'], timeout: 5000,
         env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, CALLS: calls, FAIL_CURL: fail ? '1' : '0',
-          ENGRAM_HOME: dir, ENGRAM_API_KEY: 'fixture-token', ENGRAM_API: '', ENGRAM_SOURCE: '', ENGRAM_RECALL_MIN_SIM: '', ENGRAM_RECALL_MAX_GAP: gap } });
+          ENGRAM_HOME: dir, ENGRAM_API_KEY: 'fixture-token', ENGRAM_API: '', ENGRAM_SOURCE: '', ENGRAM_RECALL_MIN_SIM: '',
+          ENGRAM_RECALL_MAX_GAP: gap, PEER: '', ...overrides } });
       expect(result.error).toBeUndefined();
       return { status: result.status, stdout: fs.readFileSync(outputPath, 'utf8') };
     } finally {
@@ -390,9 +393,81 @@ if [ -f "$response" ]; then cat "$response"; else printf '{}'; fi
     if (git) expect(spawnSync('git', ['init', '-q', dir], { stdio: 'ignore', timeout: 3000 }).status).toBe(0);
     expect(run('engram-session-end.sh', dir).status).toBe(0);
     const args: string[] = JSON.parse(fs.readFileSync(calls, 'utf8'));
-    const body = JSON.parse(args[args.indexOf('-d') + 1]!);
-    expect(body.namespace).toBe(fs.realpathSync(dir));
+    expect(bodies()[0].namespace).toBe(fs.realpathSync(dir));
     expect(args).toContain('--max-time');
+  });
+
+  function sessionInput() {
+    const transcript = path.join(dir, 'transcript');
+    fs.writeFileSync(transcript, JSON.stringify({ type: 'assistant', message: {
+      role: 'assistant', content: 'discarded prefix' + 'x'.repeat(5995) + 'tail',
+    } }));
+    return JSON.stringify({ cwd: dir, session_id: 'test', transcript_path: transcript });
+  }
+
+  it('keeps the same last 6000 characters in the standalone hook', () => {
+    fs.writeFileSync(path.join(dir, 'npx'), '#!/bin/bash\nprintf "%s" "${!#}" > "$CALLS"\n', { mode: 0o755 });
+    const script = path.join(__dirname, '../../../../scripts/claude-code-hook.sh');
+    expect(execute(script, sessionInput(), false, '', { HOME: dir }).status).toBe(0);
+    expect(fs.readFileSync(calls, 'utf8')).toBe('Session summary: ' + 'x'.repeat(5995) + 'tail ');
+  });
+
+  it.each([
+    ['project', '', 'filter', 'cwd'],
+    ['project', '', 'filter', 'home'],
+    ['filter', '', 'filter', 'global'],
+    ['isolated', "team's repo", 'isolated', 'explicit'],
+    ['none', 'ignored', 'none', 'global'],
+    ['project', '', 'filter', 'legacy'],
+  ])('stores the original POST locally on connection refusal (%s, %s, %s, %s)', (mode, ns, resolved, scope) => {
+    const db = path.join(dir, "db's path");
+    const repo = path.join(dir, "repo's path");
+    const dist = path.join(repo, 'packages/mcp/dist');
+    fs.mkdirSync(dist, { recursive: true });
+    fs.writeFileSync(path.join(dist, 'store-session.js'), `
+      exports.storeLocalMemory = async (record, env) => {
+        require('node:fs').appendFileSync(env.CALLS + '.local', JSON.stringify({
+          record, db: env.ENGRAM_DB_PATH, mode: env.ENGRAM_NAMESPACE_MODE,
+          namespace: env.ENGRAM_NAMESPACE, source: env.ENGRAM_SOURCE, argv: process.argv
+        }));
+      };
+    `);
+    const template = fs.readFileSync(path.join(__dirname, '../../templates/engram-session-end.sh'), 'utf8');
+    const script = path.join(dir, 'end.sh');
+    const body = renderHook(template, 'http://example', repo, db,
+      { ENGRAM_DB_PATH: db, ENGRAM_NAMESPACE_MODE: mode, ENGRAM_NAMESPACE: ns });
+    fs.writeFileSync(script, scope === 'legacy' ? body.replace(/^MCP_ENV=.*$/m, 'MCP_ENV=(__MCP_ENV__)') : body);
+    const result = execute(script, sessionInput(), false, '', {
+      FAIL_CURL: '7', ENGRAM_NAMESPACE_MODE: 'isolated', ENGRAM_NAMESPACE: 'wrong', ENGRAM_SOURCE: 'wrong',
+      HOME: scope === 'home' ? fs.realpathSync(dir) : path.dirname(dir),
+    });
+    expect(result).toEqual({ status: 0, stdout: '' });
+    const namespace = scope === 'explicit' ? ns : ['cwd', 'legacy'].includes(scope) ? fs.realpathSync(dir) : '';
+    const record = {
+      content: 'Claude Code session test: ' + 'x'.repeat(5995) + 'tail ', type: 'episodic', importance: 0.3,
+      source: 'claude-code', tags: ['session', 'session-summary', 'auto-stored', 'pending-distill'],
+      ...(namespace ? { namespace } : {}),
+    };
+    expect(bodies()).toEqual([record]);
+    const local = JSON.parse(fs.readFileSync(calls + '.local', 'utf8'));
+    expect(local).toMatchObject({ record, db, mode: resolved, namespace, source: 'claude-code' });
+    expect(JSON.stringify(local.argv)).not.toContain('xxxx');
+  });
+
+  it.each([['0', ''], ['22', ''], ['28', ''], ['6', ''], ['7', 'http://other']])(
+    'does not store locally for curl exit %s and API override "%s"', (code, api) => {
+      fs.writeFileSync(path.join(dir, 'node'), '#!/bin/bash\ntouch "$CALLS.local"\n', { mode: 0o755 });
+      const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-session-end.sh', 'http://example', dir);
+      expect(execute(script, sessionInput(), false, '', { FAIL_CURL: code, ENGRAM_API: api }).status).toBe(0);
+      expect(bodies()).toHaveLength(1);
+      expect(fs.existsSync(calls + '.local')).toBe(false);
+    });
+
+  it('still exits successfully when the offline writer fails', () => {
+    fs.writeFileSync(path.join(dir, 'node'), '#!/bin/bash\ncat > "$CALLS.local"\nexit 1\n', { mode: 0o755 });
+    const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-session-end.sh', 'http://example', dir);
+    expect(execute(script, sessionInput(), false, '', { FAIL_CURL: '7', ENGRAM_API: 'http://example' }).status).toBe(0);
+    expect(JSON.parse(fs.readFileSync(calls + '.local', 'utf8'))).toEqual(bodies()[0]);
   });
 
   it.each([true, false])('recalls project and shared separately inside or outside git: git=%s', (git) => {
@@ -591,6 +666,33 @@ esac
     expect(JSON.parse(fs.readFileSync(path.join(dir, 'logs', 'recall.log'), 'utf8')))
       .toMatchObject({ candidates: [], injected: [] });
   });
+
+  it.each([
+    ['7', '', 'Digest', true], ['7', '', '', true], ['6', '', '', true], ['28', '', '', true],
+    ['28', '127.0.0.1', 'Digest', false], ['22', '', 'Digest', false], ['0', '', 'Digest', false],
+  ] as const)('SessionStart checks the configured URL and preserves context (curl %s, peer "%s", "%s")',
+    (code, peer, digest, offline) => {
+      const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-session-start.sh', 'http://example', dir);
+      for (const name of ['engram-memory-mirror.sh', 'engram-code-hint.sh']) fs.writeFileSync(path.join(dir, name), '');
+      const context = digest ? JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: digest } }) : '';
+      fs.writeFileSync(path.join(dir, 'node'), '#!/bin/bash\nprintf "%s" "$DIGEST"\n', { mode: 0o755 });
+      const result = execute(script, '{}', false, '', { ENGRAM_API: 'http://other', FAIL_CURL: code, PEER: peer, DIGEST: context });
+      expect(result.status).toBe(0);
+      const args = JSON.parse(fs.readFileSync(calls, 'utf8'));
+      expect(args).toContain('http://other/api/health');
+      expect(args[args.indexOf('--connect-timeout') + 1]).toBe('1');
+      expect(args.join(' ')).not.toMatch(/ -\w*f|--fail/);
+      if (!offline) {
+        expect(result.stdout).toBe(context);
+        return;
+      }
+      const output = JSON.parse(result.stdout).hookSpecificOutput;
+      expect(output.hookEventName).toBe('SessionStart');
+      expect(output.additionalContext.split('\n')).toEqual([
+        ...(digest ? [digest] : []),
+        expect.stringMatching(/http:\/\/other is not running.*recall hints are off.*Memory tools still work.*once.*engram start.*service/),
+      ]);
+    });
 
   it('heals an update missing only the code hint script', () => {
     const script = installHookScript(path.join(__dirname, '../../templates'), dir,
