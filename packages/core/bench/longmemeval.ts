@@ -190,7 +190,7 @@ async function main(): Promise<void> {
       });
   if (selected.length === 0) throw new Error('No non-abstention questions to evaluate');
   // Configure the same Transformers module used by core; never fetch a model.
-  const { env } = await import('@xenova/transformers');
+  const { env } = await import('#transformers');
   env.allowRemoteModels = false;
   switchEmbeddingModel(MODEL);
   // Fail before creating databases if the local model is unavailable. Loading

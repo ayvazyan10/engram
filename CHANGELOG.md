@@ -9,6 +9,18 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ## [Unreleased]
 
+### Security
+
+- Engram's dependencies no longer carry known vulnerabilities. Run `engram update`, or reinstall the npm packages, and restart your AI clients. Your memories stay as they are: no migration and no re-embedding.
+  - **Local server (`engram start`)**: Fastify, Socket.IO, the MCP SDK and the libraries under them had published flaws, mostly ways to exhaust memory or CPU with crafted requests. A program that can reach the server's port could have tried the ones that apply to it. By default the server accepts connections only from your own computer. Update first if you opened it to a network.
+  - **Core, MCP and CLI**: `drizzle-orm` had an SQL injection through table and column names. Engram never builds those from input, so we know of no way to use it here.
+  - **Embeddings**: `@xenova/transformers` is no longer maintained and installed old versions of `sharp`, `onnxruntime-web` and `protobufjs`. Engram never gave them any data. They are no longer installed: Engram ships the text part of that library inside core. The same model produces exactly the same vectors.
+
+### Changed
+
+- Embedding models are kept in `~/.engram/models`, so updates no longer touch them. Installs made with `engram setup` go on using the model they have. npm and `npx` installs download it once more on first use (about 135 MB for the default model) and need a connection for that.
+- An npm install of the CLI and MCP server takes about half the disk space.
+
 ## [0.20.0] — 2026-12-20
 
 Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.20.0. Private workspace versions unchanged.

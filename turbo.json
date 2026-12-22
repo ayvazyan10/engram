@@ -39,7 +39,7 @@
     },
     "test:coverage": {
       "dependsOn": [
-        "^build"
+        "build"
       ],
       "outputs": [
         "coverage/**"

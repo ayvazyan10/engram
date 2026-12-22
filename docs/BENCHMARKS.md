@@ -31,7 +31,7 @@ memories belongs to one of the question's `answer_session_ids`.
   <https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned>. The file is
   not stored in this repository.
 - Embedding model: `Xenova/all-MiniLM-L6-v2` (384-dimensional), run locally with
-  ONNX through `@xenova/transformers`. Remote model fetching is disabled during
+  ONNX through the bundled `@xenova/transformers`. Remote model fetching is disabled during
   the benchmark, so the model must already be cached.
 - Historical setup used an AMD Ryzen 7 5800X (8 cores / 12 threads), 31 GiB RAM, CPU only,
   WSL2 Linux.

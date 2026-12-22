@@ -1,10 +1,13 @@
 /**
- * Embedder — wraps @xenova/transformers for local WASM-based text embeddings.
+ * Embedder — wraps the bundled @xenova/transformers for local text embeddings.
  *
  * Uses Xenova/paraphrase-multilingual-MiniLM-L12-v2 (384-dim), cached after first use.
- * No server round-trip required; runs entirely in Node.js via ONNX/WASM.
+ * No server round-trip required; runs entirely in Node.js via ONNX Runtime.
+ * `#transformers` is built by scripts/bundle-transformers.mjs.
  */
 
+import os from 'os';
+import path from 'path';
 import { readEnvString } from '../lifecycle/envConfig.js';
 
 // Dynamic import to support both CommonJS and ESM environments
@@ -56,7 +59,12 @@ export async function getEmbedder(): Promise<typeof embedder> {
 
   const load = (async () => {
     if (!pipeline) {
-      const transformers = await import('@xenova/transformers');
+      const transformers = await import('#transformers');
+      // Outside the package folder, which every update replaces.
+      transformers.env.cacheDir = path.join(os.homedir(), '.engram', 'models');
+      // Checkouts already hold models here from 0.20.0 and earlier: read them
+      // instead of downloading again. npm installs have no such folder.
+      transformers.env.localModelPath = path.join(__dirname, '../../node_modules/@xenova/transformers/.cache');
       pipeline = transformers.pipeline;
     }
 

@@ -380,8 +380,8 @@ Embedding inference runs locally via ONNX Runtime on the CPU. Uncached weights d
 | Setting | Value | Notes |
 |---|---|---|
 | New database model | `Xenova/paraphrase-multilingual-MiniLM-L12-v2` | 384-dim, multilingual |
-| Runtime | ONNX Runtime via `@xenova/transformers` | Runs in Node.js, no GPU required |
-| Cache dir | `.cache` inside the `@xenova/transformers` package | Reused after the first download |
+| Runtime | ONNX Runtime via a bundled `@xenova/transformers` | Runs in Node.js, no GPU required |
+| Cache dir | `~/.engram/models` | Reused after the first download, kept by updates. A checkout also reads models that 0.20.0 and earlier downloaded inside the `@xenova/transformers` package |
 | Quantization | Quantized ONNX weights, FP16 stored | FP16 halves the vector bytes compared with FP32 |
 
 ### `ENGRAM_EMBEDDING_MODEL`

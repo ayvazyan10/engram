@@ -47,11 +47,10 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: 'pnpm'
 
-      # transformers.js caches models inside its own package directory.
       - name: Cache Xenova embedding models
         uses: actions/cache@v5
         with:
-          path: node_modules/.pnpm/@xenova+transformers@*/node_modules/@xenova/transformers/.cache
+          path: ~/.engram/models
           key: xenova-multilingual-and-minilm-v2
 
       - name: Install dependencies
@@ -84,8 +83,8 @@ jobs:
       # Download the models once, before any test's 10 s hook timeout can hit it.
       - name: Download embedding models
         run: >-
-          pnpm --filter @engram-ai-memory/core exec node -e "import('@xenova/transformers').then(async ({ pipeline }) => {
-          for (const m of ['Xenova/paraphrase-multilingual-MiniLM-L12-v2', 'Xenova/all-MiniLM-L6-v2']) await pipeline('feature-extraction', m); })"
+          pnpm --filter @engram-ai-memory/core exec node -e "import('./dist/index.js').then(async ({ switchEmbeddingModel, embed }) => {
+          for (const m of ['Xenova/paraphrase-multilingual-MiniLM-L12-v2', 'Xenova/all-MiniLM-L6-v2']) { switchEmbeddingModel(m); await embed('warm up'); } })"
 
       - name: Test with coverage
         run: pnpm turbo run test:coverage

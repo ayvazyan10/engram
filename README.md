@@ -583,7 +583,7 @@ Engram is local-first and privacy-preserving by design:
 
 - **Local by default.** Engram stores memories in SQLite (`~/.engram/engram.db`). Recalled content is returned to the connected AI client or, with the proxy, sent to the configured upstream.
 - **Cloud sync is opt-in.** Setting `ENGRAM_SYNC_URL` enables replication to your PostgreSQL database. The stdio MCP server and SessionStart hook also check the package version on GitHub’s master branch using a local cache. See [Cloud Sync](docs/CLOUD-SYNC.md).
-- **All embeddings run on-device.** The configured embedding model runs locally via `@xenova/transformers` — no external embedding API calls.
+- **All embeddings run on-device.** The configured embedding model runs locally via a bundled `@xenova/transformers` — no external embedding API calls.
 - **Local logs.** Recall history and dashboard analytics stay local. The [prompt hook log](docs/CONFIGURATION.md#cli-packagescli) can include project paths, timestamps, word counts, shortened prompt hashes, ID prefixes, scores and injected matches. It omits prompt text. The code map logs usage, including queries or paths. The index, links and usage logs stay local even when memories sync.
 - **Hook requests.** The local Claude Code prompt hook sends eligible prompts to the configured REST API. For code hints the scripts can send prompt text, search patterns or matching shell commands. Disabling sync only stops replication. Client integrations, hooks, the proxy, model downloads, update checks and configured webhooks can still make network requests.
 - **Webhooks are opt-in.** If you configure webhooks, memory events are sent to your chosen URL — fully under your control.

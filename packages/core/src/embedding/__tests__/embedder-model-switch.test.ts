@@ -17,7 +17,8 @@ interface PendingLoad {
 
 const loads: PendingLoad[] = [];
 
-vi.mock('@xenova/transformers', () => ({
+vi.mock('#transformers', () => ({
+  env: {},
   pipeline: (_task: string, model: string) =>
     new Promise((resolve) => {
       loads.push({ model, finish: () => resolve({ model }) });

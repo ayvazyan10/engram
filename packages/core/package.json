@@ -18,9 +18,15 @@
       "default": "./dist/globalRules.js"
     }
   },
+  "imports": {
+    "#transformers": {
+      "types": "@xenova/transformers",
+      "default": "./dist/embedding/transformers.mjs"
+    }
+  },
   "scripts": {
     "bench:longmemeval": "tsx bench/longmemeval.ts",
-    "build": "tsc && pnpm run copy:pg-migrations",
+    "build": "tsc && node scripts/bundle-transformers.mjs && pnpm run copy:pg-migrations",
     "copy:pg-migrations": "node -e \"const fs=require('fs');const src='src/db/pg/migrations';if(fs.existsSync(src)){fs.cpSync(src,'dist/db/pg/migrations',{recursive:true});}\"",
     "dev": "tsc --watch",
     "test": "vitest run",
@@ -35,11 +41,11 @@
   },
   "dependencies": {
     "@vscode/tree-sitter-wasm": "0.3.1",
-    "@xenova/transformers": "^2.17.2",
     "better-sqlite3": "^12.11.1",
-    "drizzle-orm": "^0.40.0",
+    "drizzle-orm": "^0.45.4",
     "lz4js": "^0.2.0",
-    "uuid": "^11.1.0",
+    "onnxruntime-node": "1.14.0",
+    "uuid": "^11.1.1",
     "web-tree-sitter": "0.27.3"
   },
   "optionalDependencies": {
@@ -53,7 +59,9 @@
     "@types/pg": "^8.11.0",
     "@types/uuid": "^10.0.0",
     "@vitest/coverage-v8": "^3.1.1",
+    "@xenova/transformers": "2.17.2",
     "drizzle-kit": "^0.30.0",
+    "esbuild": "^0.25.12",
     "eslint": "^9.39.0",
     "testcontainers": "^12.1.0",
     "tsx": "^4.19.4",
