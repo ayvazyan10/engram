@@ -23,6 +23,7 @@ import type { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
 import { and, asc, count, eq, getTableColumns, gt, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
+import { databaseError } from '../db/pg/connection.js';
 import * as pgSchema from '../db/pg/schema.js';
 import { pgMemories, pgMemoryConnections, pgSessions } from '../db/pg/schema.js';
 import type { PgMemory, PgMemoryConnection, PgSession } from '../db/pg/schema.js';
@@ -728,7 +729,7 @@ export class PgSyncClient {
       await tx.insert(pgSchema.pgSyncMetadata).values({ key: MODEL_META_KEY, value: targetModel })
         .onConflictDoUpdate({ target: pgSchema.pgSyncMetadata.key, set: { value: targetModel, updatedAt: sql`now()` } });
       return migrated;
-    }, { isolationLevel: 'read committed' });
+    }, { isolationLevel: 'read committed' }).catch((err) => { throw databaseError(err); });
   }
 
   // ─── sync metadata (E2E encryption, Phase 6) ─────────────────────────────

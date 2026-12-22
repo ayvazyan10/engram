@@ -24,7 +24,7 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { getDb, schema } from '../db/index.js';
 import type { PgMemory, PgMemoryConnection, PgSession } from '../db/pg/schema.js';
-import { createPgSyncConnection, redactSyncUrl } from '../db/pg/connection.js';
+import { createPgSyncConnection, databaseError, redactSyncUrl } from '../db/pg/connection.js';
 import type { PgSyncConnection } from '../db/pg/connection.js';
 import { getEmbeddingModelId } from '../embedding/Embedder.js';
 import { DEFAULT_DECAY_CONFLICT_WINDOW_MS } from '../lifecycle/DecayPolicy.js';
@@ -280,7 +280,8 @@ export class SyncEngine {
       this.currentPhase = null;
       this.config.onSyncStatus?.(this.status());
       return result;
-    } catch (err) {
+    } catch (caught) {
+      const err = databaseError(caught);
       this.currentPhase = null;
       this.handleSyncError(err);
       this.config.onSyncStatus?.(this.status());

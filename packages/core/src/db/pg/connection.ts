@@ -12,6 +12,7 @@
  * the compiler and never touch the filesystem at runtime.
  */
 
+import { DrizzleQueryError } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { Pool as PgPool } from 'pg';
 import * as pgSchema from './schema.js';
@@ -56,6 +57,15 @@ export function validateSyncUrl(url: string): void {
 /** pg accepts literal percent signs; escape them before decoding target components. */
 export function parseSyncUrl(url: string): URL {
   return new URL(url.trim().replace(/%(?![\da-f]{2})/gi, '%25'));
+}
+
+/**
+ * PostgreSQL's own error behind a failed Drizzle query. Drizzle's message is
+ * the SQL text plus every bound value, memory content included, and it hides
+ * the reason. Neither belongs in a log or in the sync status.
+ */
+export function databaseError(err: unknown): unknown {
+  return err instanceof DrizzleQueryError && err.cause ? err.cause : err;
 }
 
 function validatedConnectionString(url: string, defaultSslMode: boolean): string {

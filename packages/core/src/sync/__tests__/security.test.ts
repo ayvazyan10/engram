@@ -11,7 +11,8 @@
  * See `.claude/PRPs/plans/postgres-cloud-sync.md` (section 5, Phase 4).
  */
 
-import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
+import { DrizzleQueryError } from 'drizzle-orm';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -188,5 +189,29 @@ describeWithPg('SyncEngine — password redaction (Phase 4)', () => {
     await engine.dispose();
 
     expect(status.lastError).not.toContain(secretPassword);
+  });
+});
+
+describe('a failed remote query', () => {
+  it('reports the PostgreSQL error, not the SQL and its values', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'engram-sync-error-test-'));
+    closeDatabase();
+    process.env['ENGRAM_DB_PATH'] = path.join(dir, 'test.db');
+    _resetMemoizedDeviceIdForTests();
+    getDb();
+    const failure = new DrizzleQueryError('update "memories" set "content" = $1', ['private memory text'],
+      new Error('permission denied for table memories'));
+    vi.spyOn(SyncEngine.prototype as unknown as { connect: () => Promise<void> }, 'connect').mockRejectedValue(failure);
+    const engine = new SyncEngine({ syncUrl: 'postgres://user:pass@localhost/db?sslmode=require', mode: 'manual' });
+    try {
+      await expect(engine.sync()).rejects.toThrow(/^permission denied for table memories$/);
+      expect(engine.status().lastError).toBe('permission denied for table memories');
+    } finally {
+      vi.restoreAllMocks();
+      await engine.dispose();
+      closeDatabase();
+      delete process.env['ENGRAM_DB_PATH'];
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

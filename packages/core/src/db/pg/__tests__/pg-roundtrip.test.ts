@@ -321,7 +321,7 @@ describeWithPg('PostgreSQL sync schema — round-trip integration', () => {
 
       await expect(
         conn.db.insert(pgMemoryConnections).values({ id: randomUUID(), ...shared })
-      ).rejects.toThrow(/duplicate key|unique constraint/i);
+      ).rejects.toHaveProperty('cause.message', expect.stringMatching(/duplicate key|unique constraint/i));
     });
 
     it('cascades deletes from memories to their connections', async () => {
