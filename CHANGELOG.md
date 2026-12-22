@@ -9,6 +9,10 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ## [Unreleased]
 
+## [0.20.1] — 2026-12-22
+
+Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.20.1. Private workspace versions unchanged.
+
 ### Security
 
 - Engram's dependencies no longer carry known vulnerabilities. Run `engram update`, or reinstall the npm packages, and restart your AI clients. Your memories stay as they are: no migration and no re-embedding.
