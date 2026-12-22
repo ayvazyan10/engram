@@ -8,6 +8,8 @@
  * nothing downstream could tell it apart from a current one.
  */
 
+import os from 'os';
+import path from 'path';
 import { describe, it, expect, vi } from 'vitest';
 
 interface PendingLoad {
@@ -16,9 +18,10 @@ interface PendingLoad {
 }
 
 const loads: PendingLoad[] = [];
+const env = vi.hoisted(() => ({ cacheDir: '' }));
 
 vi.mock('#transformers', () => ({
-  env: {},
+  env,
   pipeline: (_task: string, model: string) =>
     new Promise((resolve) => {
       loads.push({ model, finish: () => resolve({ model }) });
@@ -51,5 +54,8 @@ describe('getEmbedder during switchEmbeddingModel', () => {
     const cached = (await getEmbedder()) as { model: string };
     expect(cached.model).toBe('Xenova/bge-base-en-v1.5');
     expect(loads).toHaveLength(2);
+
+    // Models live outside the package, so an update does not download them again.
+    expect(env.cacheDir).toBe(path.join(os.homedir(), '.engram', 'models'));
   });
 });
