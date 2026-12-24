@@ -37,7 +37,7 @@ function digestExcerpt(text: string, limit: number, suffix: string, preferSenten
 }
 
 export function sessionLines(hits: SessionMemory[], source: string, now = Date.now()): string {
-  const transcript = /^\s*(?:user\s*:|assistant\s*:|claude code session [^:\n]+:|session summary\s*:)/im;
+  const transcript = /^\s*(?:user\s*:|assistant\s*:|claude code session [^:\n]+:|session summary\s*:)/i;
   const candidates = hits.flatMap((hit) => {
     const tags: string[] = JSON.parse(hit.tags);
     if (tags.includes('import:markdown') && tags.some((tag) => tag.toLowerCase() === 'memory.md')) return [];

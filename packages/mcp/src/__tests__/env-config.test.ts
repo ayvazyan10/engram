@@ -10,9 +10,9 @@
  * immediately, forever, against the user's sync server.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { resolveNamespaceSettings } from '../namespaceEnv.ts';
@@ -50,6 +50,28 @@ describe('resolveNamespaceSettings', () => {
     execFileSync('git', ['init', '--quiet', directory], { stdio: 'ignore' });
     expect(resolveNamespaceSettings({ ENGRAM_NAMESPACE_MODE: 'none' }, directory))
       .toEqual({ namespaceMode: 'none', namespace: undefined });
+  });
+
+  it('waits for a git that needs a second, and says so when it never answers', () => {
+    const bin = path.join(directory, 'bin');
+    mkdirSync(bin);
+    const git = (seconds: number) => writeFileSync(path.join(bin, 'git'),
+      `#!/bin/sh\nsleep ${seconds}\ncase "$*" in *is-bare*) echo false ;; *) echo ${directory}/.git ;; esac\n`, { mode: 0o755 });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubEnv('PATH', `${bin}:${process.env['PATH']}`);
+    try {
+      git(1);
+      expect(resolveNamespaceSettings({}, bin).namespace).toBe(directory);
+      expect(error).not.toHaveBeenCalled();
+      git(10);
+      const started = Date.now();
+      expect(resolveNamespaceSettings({}, bin).namespace).toBe(bin);
+      expect(Date.now() - started).toBeLessThan(6000); // asked once, not three times
+      expect(error).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('git did not answer'));
+    } finally {
+      vi.unstubAllEnvs();
+      error.mockRestore();
+    }
   });
 
   it('derives filter mode from a bare namespace', () => {

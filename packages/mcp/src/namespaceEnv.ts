@@ -54,9 +54,20 @@ export function resolveNamespaceSettings(env: NamespaceEnv, cwdArg?: string): Na
       // The working directory was deleted (uv_cwd ENOENT): fall back to the global namespace.
       return { namespaceMode: 'filter', namespace: undefined };
     }
-    const git = (...args: string[]) => execFileSync('git', args, {
-      encoding: 'utf8', timeout: 500, stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim();
+    let slow = false;
+    const git = (...args: string[]) => {
+      if (slow) throw new Error('git is not answering');
+      try {
+        return execFileSync('git', args, { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+      } catch (err: unknown) {
+        slow = (err as NodeJS.ErrnoException).code === 'ETIMEDOUT';
+        if (slow) {
+          console.error(`[engram] git did not answer within 3 seconds, so the project is taken to be ${cwd}. ` +
+            'Memories of the repository it belongs to may be missing. Restart, or set ENGRAM_NAMESPACE.');
+        }
+        throw err;
+      }
+    };
     try {
       const commonDir = git('-C', cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir');
       if (path.isAbsolute(commonDir)) {
