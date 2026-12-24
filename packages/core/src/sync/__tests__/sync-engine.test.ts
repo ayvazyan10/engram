@@ -371,7 +371,7 @@ describeWithPg('SyncEngine — multi-device convergence (Phase 2)', () => {
     // Local write is durable on its own — no sync involved yet.
     expect(readMemory('mem-offline')?.content).toBe('written while offline');
 
-    const badUrl = 'postgres://postgres:wrong_password_xyz@localhost:5432/engram_sync_test?sslmode=disable';
+    const badUrl = Object.assign(new URL(PG_URL), { username: 'engram_no_such_role', password: 'wrong' }).toString();
     activateDevice(a);
     const badEngine = new SyncEngine({ syncUrl: badUrl, mode: 'manual' });
     try {
