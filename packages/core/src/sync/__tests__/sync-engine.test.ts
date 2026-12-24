@@ -23,7 +23,7 @@ import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { eq } from 'drizzle-orm';
+import { eq, like } from 'drizzle-orm';
 
 import { getDb, closeDatabase } from '../../db/index.js';
 import * as schema from '../../db/schema.js';
@@ -496,6 +496,36 @@ describeWithPg('SyncEngine — multi-device convergence (Phase 2)', () => {
 
     const rows = await pgConn.pool.query<{ id: string }>('SELECT id FROM memories ORDER BY id');
     expect(rows.rows.map((r) => r.id)).toEqual(['mem-lost', 'mem-new']);
+  });
+
+  const LONG_AGO = '2026-01-01T00:00:00.000Z';
+
+  it('sends every row of a retired device on the first push to a new Postgres, beyond one page (B2-01)', async () => {
+    const a = device();
+    activateDevice(a);
+    const theirs = 'device-retired';
+    getDb().transaction(() => {
+      for (let i = 0; i < 1100; i++) {
+        const n = String(i).padStart(4, '0');
+        const updatedAt = new Date(Date.parse(LONG_AGO) + i).toISOString();
+        insertMemory({ id: `mem-${n}`, deviceId: theirs, updatedAt });
+        insertSession({ id: `session-${n}`, deviceId: theirs, updatedAt });
+        if (i > 0) insertConnection({ id: `edge-${n}`, sourceId: 'mem-0000', targetId: `mem-${n}`, deviceId: theirs, updatedAt });
+      }
+    });
+    await syncAsDevice(a);
+    const count = async () => (await pgConn.pool.query(`SELECT (SELECT count(*)::int FROM memories) AS memories,
+      (SELECT count(*)::int FROM memory_connections) AS connections, (SELECT count(*)::int FROM sessions) AS sessions`)).rows[0];
+    expect(await count()).toEqual({ memories: 1100, connections: 1099, sessions: 1100 });
+
+    // What 0.21.0 left behind on such a move: only the first page, and the push recorded as complete.
+    await pgConn.pool.query("DELETE FROM memory_connections WHERE id > 'edge-0500'; DELETE FROM sessions WHERE id > 'session-0500'");
+    activateDevice(a);
+    const { key } = schema.localMeta;
+    getDb().delete(schema.localMeta).where(like(key, 'sync_first_scan:%')).run();
+    getDb().insert(schema.localMeta).values({ key: `sync_connection_pairs:${computeSyncId(PG_URL)}`, value: 'done' }).run();
+    await syncAsDevice(a);
+    expect(await count()).toEqual({ memories: 1100, connections: 1099, sessions: 1100 });
   });
 
   it('pulls back what a restored backup lost, although this device wrote it', async () => {

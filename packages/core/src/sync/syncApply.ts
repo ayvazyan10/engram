@@ -143,7 +143,7 @@ export function applyPulledConnection(
       // Keep the original LWW version eligible even if an older client already
       // checkpointed the failed push, or this process exits before retrying it.
       const value = `retry:${local.id}`;
-      tx.insert(schema.localMeta).values({ key: `sync_connection_pairs:${syncId}`, value })
+      tx.insert(schema.localMeta).values({ key: `sync_first_scan:${syncId}`, value })
         .onConflictDoUpdate({ target: schema.localMeta.key, set: { value } }).run();
     }
     return { applied: true, conflict: true, pendingPush };

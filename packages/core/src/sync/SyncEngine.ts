@@ -494,9 +494,10 @@ export class SyncEngine {
       startCursor,
       LOCAL_BATCH_SIZE
     );
-    // Older clients checkpointed skipped pair collisions. Revisit those edges
-    // once per target, even when both ordinary cursors have moved past them.
-    const pairsKey = `sync_connection_pairs:${this.syncId}`;
+    // Older clients checkpointed skipped pair collisions, and 0.21.0 a first scan
+    // that sent other devices' rows on its first page only. Revisit links and
+    // sessions once per target, even when the ordinary cursors have moved past them.
+    const pairsKey = `sync_first_scan:${this.syncId}`;
     const pairScan = this.db.select({ value: schema.localMeta.value }).from(schema.localMeta)
       .where(eq(schema.localMeta.key, pairsKey)).get();
     let appliedEdge = false;
@@ -528,6 +529,15 @@ export class SyncEngine {
       pairScan?.value === 'done' ? startCursor : null,
       LOCAL_BATCH_SIZE
     );
+    if (appliedEdge) await this.config.onIndexRebuildNeeded?.();
+    const sessions = await drainPushBatches(
+      (c) => selectSessionsBatch(this.db, c, LOCAL_BATCH_SIZE, this.deviceId, overlapMs),
+      (rows) => client.pushSessions(encryptSessionsForPush(this.encryptionManager, rows)),
+      (row) => row.updatedAt,
+      (row) => row.id,
+      pairScan ? startCursor : null,
+      LOCAL_BATCH_SIZE
+    );
     if (pairScan?.value !== 'done') {
       // A concurrent pull can rekey another edge while this scan is in flight.
       // Acknowledge only the scan we started, so that edge stays eligible.
@@ -536,15 +546,6 @@ export class SyncEngine {
         setWhere: eq(schema.localMeta.value, pairScan?.value ?? 'done'),
       }).run();
     }
-    if (appliedEdge) await this.config.onIndexRebuildNeeded?.();
-    const sessions = await drainPushBatches(
-      (c) => selectSessionsBatch(this.db, c, LOCAL_BATCH_SIZE, this.deviceId, overlapMs),
-      (rows) => client.pushSessions(encryptSessionsForPush(this.encryptionManager, rows)),
-      (row) => row.updatedAt,
-      (row) => row.id,
-      startCursor,
-      LOCAL_BATCH_SIZE
-    );
 
     const accesses = await this.pushAccessCounters(client);
 

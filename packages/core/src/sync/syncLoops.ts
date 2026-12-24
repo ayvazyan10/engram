@@ -28,6 +28,8 @@ export function maxNullable(a: string | null, b: string | null): string | null {
 export interface PushCursor {
   ts: string;
   id: string | null;
+  /** Later pages of a target's first scan, which sends every row whoever wrote it. */
+  everyone?: boolean;
 }
 
 /**
@@ -71,7 +73,7 @@ export async function drainPushBatches<T>(
     // the same page forever.
     if (last === undefined || lastUpdatedAt === null) break;
 
-    const next: PushCursor = { ts: lastUpdatedAt, id: getId(last) };
+    const next: PushCursor = { ts: lastUpdatedAt, id: getId(last), everyone: startCursor === null };
     if (cursor !== null && cursor.ts === next.ts && cursor.id === next.id) break;
     cursor = next;
   }

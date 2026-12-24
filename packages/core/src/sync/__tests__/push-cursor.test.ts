@@ -103,6 +103,15 @@ describe('push selection — device scoping (D1)', () => {
     expect((await drainPush(null)).pushedIds).toEqual(['mem-ours', 'mem-theirs']);
   });
 
+  it('keeps sending every row after the first page of that scan (B2-01)', async () => {
+    getDb().transaction(() => {
+      for (let i = 0; i < BATCH_SIZE * 2 + 10; i++) {
+        insertMemory(`mem-${String(i).padStart(4, '0')}`, i % 2 ? OUR_DEVICE : OTHER_DEVICE, new Date(Date.parse(PUSHED) + i).toISOString());
+      }
+    });
+    expect((await drainPush(null)).pushedIds).toHaveLength(BATCH_SIZE * 2 + 10);
+  });
+
   it('never selects a row written by another device after that', async () => {
     insertMemory('mem-ours', OUR_DEVICE, '2026-01-01T12:00:00.000Z');
     insertMemory('mem-theirs', OTHER_DEVICE, '2026-01-01T12:30:00.000Z');
