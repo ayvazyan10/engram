@@ -81,6 +81,16 @@ describe('stop()', () => {
     expect(events).toBe(0);
   });
 
+  it('stops the loop when called from inside a listener', async () => {
+    vi.useFakeTimers();
+    const engine = makeEngine(0.05);
+    let calls = 0;
+    engine.onActivation(() => { calls++; engine.stop(); });
+    engine.trigger('a', 1);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(calls).toBe(1);
+  });
+
   it('is idempotent', () => {
     const engine = makeEngine(0.1);
     engine.trigger('a', 1);
