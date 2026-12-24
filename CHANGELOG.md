@@ -20,6 +20,7 @@ Versioning: [Semantic Versioning](https://semver.org/)
   - After `engram import`, a restored correction is still newer than what it corrected, and events keep their day.
   - An event that happens again is found and shown under its new date.
 - Editing or redacting a memory that holds half an emoji no longer freezes the server for good, and `re_embed` no longer skips such a memory. The Ollama proxy and the automatic label cut a text in front of an emoji, not through it.
+- A new project in `isolated` mode uses the embedding model of the store it joins. In a store kept on the former model, the dashboard and other clients could not find what such a project stored. Projects that already have memories keep their model; run `re_embed` for those.
 - npm library: shutting down one brain no longer closes the database for the others on the same file. A call that is still running when its own brain shuts down fails with an error; it used to answer "nothing found" and write the question into the default database.
 - Cloud sync: an edit of a memory that was written while the clock ran ahead is no longer undone at the next start, and reaches your other computers. A correction made that way with an earlier version is kept too.
 

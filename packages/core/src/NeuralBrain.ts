@@ -476,9 +476,11 @@ export class NeuralBrain {
     const count = (conditions: SQL[]) => getDb()
       .select({ model: schema.memories.embeddingModel, count: sql<number>`count(*)` })
       .from(schema.memories)
-      .where(and(...this.liveConditions(), sql`${schema.memories.embedding} IS NOT NULL`))
+      .where(and(...conditions, sql`${schema.memories.embedding} IS NOT NULL`))
       .groupBy(schema.memories.embeddingModel)
       .orderBy(desc(sql`count(*)`), schema.memories.embeddingModel);
+    const own = await count(this.liveConditions());
+    const modelCounts = own.length > 0 ? own : await count([isNull(schema.memories.archivedAt)]);
     return modelCounts.find((row) => row.model !== null)?.model
       ?? (modelCounts.length > 0 ? LEGACY_MODEL_ID : undefined);
   }
@@ -1033,11 +1035,11 @@ export class NeuralBrain {
     const concept = input.concept ?? extractConcept(input.content);
     const model = precomputed?.model ?? getEmbeddingModelId();
     const embedding = precomputed?.vector ?? await embed(memoryEmbeddingText({ ...input, type, concept }));
+    this.assertInitialized();
     this.vectorSearch.assertModel(model);
     const embeddingBuf = packFP16(embedding);
     // No awaits before the transaction: a slow embed must not backdate the
     // memory and its auto-link edges behind another process's sync cursor.
-    this.assertInitialized();
     const now = new Date().toISOString();
     const record: NewMemory = {
       id: uuidv4(),
@@ -1356,11 +1358,11 @@ export class NeuralBrain {
 
     const model = getEmbeddingModelId();
     const queryVec = await embed(query);
+    this.assertInitialized();
     this.vectorSearch.assertModel(model);
     const crossNamespace = this.resolveCrossNamespace(options.crossNamespace);
     const topK = options.topK ?? 10;
     if (!(topK >= 1)) return [];
-    this.assertInitialized();
     const exactNamespace = options.global ? null : options.namespace;
     if (exactNamespace !== undefined && !crossNamespace && !this.canAccessNamespace(exactNamespace)) return [];
     const includeGlobal = exactNamespace === undefined && this.namespaceMode === 'filter';
@@ -1501,6 +1503,7 @@ export class NeuralBrain {
       const text = memoryEmbeddingText({ ...existing, ...updates });
       const model = getEmbeddingModelId();
       const newVector = text !== memoryEmbeddingText(existing) ? await embed(text) : null;
+      this.assertInitialized();
       if (newVector) {
         updates.embedding = packFP16(newVector);
         updates.embeddingDim = newVector.length;
@@ -2301,13 +2304,13 @@ export class NeuralBrain {
 
       try {
         const embeddings = await embedBatch(contents, currentModel);
+        this.assertInitialized();
 
         for (let j = 0; j < batch.length; j++) {
           const memory = batch[j]!;
           const newEmbedding = embeddings[j]!;
           const embeddingBuf = packFP16(newEmbedding);
 
-        this.assertInitialized();
           try {
             this.checkIndexClaimBeforeWrite();
             const live = and(eq(schema.memories.id, memory.id), isNull(schema.memories.archivedAt));

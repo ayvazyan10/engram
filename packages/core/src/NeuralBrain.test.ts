@@ -6,7 +6,7 @@ import { eq } from 'drizzle-orm';
 import { NeuralBrain, type StoreInput } from './NeuralBrain.ts';
 import { getDb, schema } from './db/index.ts';
 import { decideResolution, statementDate } from './lifecycle/contradictionResolution.ts';
-import { embed, unpackFP16 } from './embedding/Embedder.ts';
+import { embed, getEmbeddingModelId, switchEmbeddingModel, unpackFP16 } from './embedding/Embedder.ts';
 import { getDeviceId } from './sync/deviceId.ts';
 
 vi.mock('./embedding/Embedder.ts', async (importOriginal) => ({
@@ -536,4 +536,35 @@ it('never cuts the automatic label through an emoji', async () => {
   // A label that an earlier version cut through the emoji still follows the text.
   getDb().update(schema.memories).set({ concept: `${'a'.repeat(59)}\ud83d` }).where(eq(schema.memories.id, memory.id)).run();
   expect((await brain.updateMemory(memory.id, { content: 'The build has a short name' })).concept).toBe('The build has a short');
+});
+
+it('starts a new isolated project on the model that the rest of the store uses', async () => {
+  const usual = getEmbeddingModelId();
+  const former = 'Xenova/bge-small-en-v1.5';
+  const isolated = (namespace: string) => new NeuralBrain({ dbPath: join(directory, 'test.db'), namespaceMode: 'isolated', namespace });
+  try {
+    await brain.store({ content: 'The shop uses Stripe for payments.', type: 'semantic', namespace: '/code/shop' });
+    getDb().update(schema.memories).set({ embeddingModel: former }).run();
+    brain.shutdown();
+    const shop = isolated('/code/shop');
+    await shop.initialize();
+    expect(await shop.search('payments')).toHaveLength(1);
+
+    switchEmbeddingModel(usual); // another process
+    const blog = isolated('/code/blog');
+    await blog.initialize();
+    const { memory } = await blog.store({ content: 'The blog is published with Hugo.', type: 'semantic' });
+    expect(memory.embeddingModel).toBe(former);
+    expect(await shop.search('payments')).toHaveLength(1);
+
+    // A project that already has memories keeps its own model.
+    getDb().update(schema.memories).set({ embeddingModel: usual }).where(eq(schema.memories.id, memory.id)).run();
+    blog.shutdown();
+    await blog.initialize();
+    expect(blog.getEmbeddingModel()).toBe(usual);
+    blog.shutdown();
+    shop.shutdown();
+  } finally {
+    switchEmbeddingModel(usual);
+  }
 });
