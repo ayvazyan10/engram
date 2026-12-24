@@ -79,6 +79,72 @@ export const schema = `
   );
 `;
 
+// `import logging` means Python's own module, not some logging.py of the project.
+const pythonModules = new Set((
+  'abc aifc antigravity argparse array ast asyncio atexit audioop base64 bdb binascii bisect ' +
+  'builtins bz2 cProfile calendar cgi cgitb chunk cmath cmd code codecs codeop collections colorsys ' +
+  'compileall concurrent configparser contextlib contextvars copy copyreg crypt csv ctypes curses ' +
+  'dataclasses datetime dbm decimal difflib dis doctest email encodings ensurepip enum errno ' +
+  'faulthandler fcntl filecmp fileinput fnmatch fractions ftplib functools gc genericpath getopt ' +
+  'getpass gettext glob graphlib grp gzip hashlib heapq hmac html http idlelib imaplib imghdr ' +
+  'importlib inspect io ipaddress itertools json keyword lib2to3 linecache locale logging lzma ' +
+  'mailbox mailcap marshal math mimetypes mmap modulefinder msilib msvcrt multiprocessing netrc nis ' +
+  'nntplib nt ntpath nturl2path numbers opcode operator optparse os ossaudiodev pathlib pdb pickle ' +
+  'pickletools pipes pkgutil platform plistlib poplib posix posixpath pprint profile pstats pty pwd ' +
+  'py_compile pyclbr pydoc pydoc_data pyexpat queue quopri random re readline reprlib resource ' +
+  'rlcompleter runpy sched secrets select selectors shelve shlex shutil signal site smtplib sndhdr ' +
+  'socket socketserver spwd sqlite3 sre_compile sre_constants sre_parse ssl stat statistics string ' +
+  'stringprep struct subprocess sunau symtable sys sysconfig syslog tabnanny tarfile telnetlib ' +
+  'tempfile termios textwrap this threading time timeit tkinter token tokenize tomllib trace ' +
+  'traceback tracemalloc tty turtle turtledemo types typing unicodedata unittest urllib uu uuid ' +
+  'venv warnings wave weakref webbrowser winreg winsound wsgiref xdrlib xml xmlrpc zipapp zipfile ' +
+  'zipimport zlib zoneinfo'
+).split(' '));
+
+/**
+ * Python resolves an absolute import from any folder on its path, such as the
+ * script's own or src/. Take the nearest one above the importing file, else the
+ * only one that holds the module. Folders that are packages are never on the path.
+ * Returns every module path some folder could provide.
+ */
+function linkPythonModules(db: Database, namespace: string, listed: string[]): Set<string> {
+  const files = new Set(listed);
+  const known = new Set(listed);
+  const folders = new Map<string, string[]>();
+  for (const file of listed) {
+    if (!file.endsWith('.py')) continue;
+    const parts = file.split('/');
+    for (let i = 0; i < parts.length; i++) {
+      const name = parts.slice(i).join('/');
+      const folder = parts.slice(0, i).map((part) => part + '/').join('');
+      known.add(name);
+      if (i < parts.length - 1) known.add(parts.slice(i, -1).join('/') + '/__init__.py');
+      if (folder && files.has(folder + '__init__.py')) continue;
+      const found = folders.get(name);
+      if (found) found.push(folder);
+      else folders.set(name, [folder]);
+    }
+  }
+
+  const imports = db.prepare<[string], { id: number; path: string; candidates: string }>(`
+    SELECT s.rowid AS id, f.path, s.candidates FROM sources s JOIN nodes f ON f.id = s.file_id
+    WHERE f.namespace = ? AND f.lang = 'python' AND s.bindings ->> '$[0].aliasOnly'
+  `).all(namespace);
+  const link = db.prepare(`
+    UPDATE sources SET target = (SELECT id FROM nodes WHERE namespace = ? AND kind = 'file' AND path = ?) WHERE rowid = ?
+  `);
+  for (const { id, path, candidates } of imports) {
+    const names = JSON.parse(candidates) as string[];
+    if (pythonModules.has(names[0]!.split('/')[0]!.replace(/\.py$/, ''))) continue;
+    const matches = names.flatMap((name) => (folders.get(name) ?? []).map((folder) => ({ folder, file: folder + name })))
+      .filter(({ file }) => file !== path);
+    const above = matches.filter(({ folder }) => path.startsWith(folder)).sort((a, b) => b.folder.length - a.folder.length)[0];
+    const match = above ?? (matches.length === 1 ? matches[0] : undefined);
+    if (match) link.run(namespace, match.file, id);
+  }
+  return known;
+}
+
 // Re-link the namespace in SQL. Even files with no direct import can gain or
 // lose a candidate when the number of definitions of a name changes.
 export function resolveEdges(db: Database, namespace: string, listed: string[]) {
@@ -99,6 +165,8 @@ export function resolveEdges(db: Database, namespace: string, listed: string[]) 
     `
   ).run({ ns: namespace });
 
+  const known = linkPythonModules(db, namespace, listed);
+
   db.prepare(
     `
       INSERT OR IGNORE INTO edges(src, dst, kind)
@@ -106,18 +174,6 @@ export function resolveEdges(db: Database, namespace: string, listed: string[]) 
       JOIN nodes f ON f.id = s.file_id WHERE f.namespace = ? AND s.target IS NOT NULL
     `
   ).run(namespace);
-
-  // Python resolves an absolute import from any folder on its path, such as
-  // src/. A module found under some folder may be ours, so keep matching by name.
-  const known = new Set(listed);
-  for (const file of listed) {
-    if (!file.endsWith('.py')) continue;
-    const parts = file.split('/');
-    for (let i = 0; i < parts.length; i++) {
-      known.add(parts.slice(i).join('/'));
-      if (i < parts.length - 1) known.add(parts.slice(i, -1).join('/') + '/__init__.py');
-    }
-  }
 
   // Prefer same-file definitions (.9), then resolved bindings (.8). Otherwise
   // use a unique project name (.5), 2–3 candidates (.3 each), or omit the call.

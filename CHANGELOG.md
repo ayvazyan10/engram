@@ -24,6 +24,7 @@ Versioning: [Semantic Versioning](https://semver.org/)
 - Cloud sync: the first sync finishes on a slow line again. Since 0.21.0 every page had 30 seconds, too little for 500 long sessions below about 1 Mbit/s, and it started over each time.
 - Facts from a session outside a project, such as one in your home folder, stay available everywhere. They used to land in whichever project cleared the upkeep, and were missing at home.
 - Code map: an AI that works in a linked worktree and passes absolute paths gets answers for them, and its `code_refs` appear at the function they name.
+- Code map: `impact` finds what imports a Python file whose package lies under `src/`, `backend/` or another folder. It said that nothing depends on it. The map rebuilds itself at the next start or commit.
 - Cloud sync: an edit of a memory that was written while the clock ran ahead is no longer undone at the next start, and reaches your other computers. A correction made that way with an earlier version is kept too.
 
 ### Changed
