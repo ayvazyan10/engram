@@ -142,16 +142,29 @@ function mergeMcpEnv(existing: Record<string, unknown>, configured: Record<strin
 }
 
 function writeJsonMcpConfig(file: string, key: string, server: Record<string, unknown>): string | null {
-  return updateJsonConfig(file, (current) => {
+  const changes: string[] = [];
+  const backup = updateJsonConfig(file, (current) => {
     const servers = configObject(current[key], key);
     const existing = configObject(servers.engram, `${key}.engram`);
-    const env = mergeMcpEnv(configObject(existing.env, `${key}.engram.env`), configObject(server.env, 'MCP env'));
+    const oldEnv = configObject(existing.env, `${key}.engram.env`);
+    const env = mergeMcpEnv(oldEnv, configObject(server.env, 'MCP env'));
+    for (const name of ['ENGRAM_DB_PATH', 'ENGRAM_NAMESPACE_MODE', 'ENGRAM_NAMESPACE']) {
+      if (oldEnv[name] !== undefined && oldEnv[name] !== env[name]) {
+        changes.push(`${name}: ${String(oldEnv[name])} -> ${String(env[name] ?? '(not set)')}`);
+      }
+    }
     return {
       ...current, [key]: { ...servers, engram: {
         ...existing, ...server, env,
       } },
     };
   });
+  if (changes.length > 0) {
+    warn(`The Engram entry in ${file} had other values. It now uses those from config.json:`);
+    detail(changes);
+    console.log('  To use other values: engram configure set <dbPath|namespaceMode|namespace> <value>, then engram update');
+  }
+  return backup;
 }
 
 /** Write each client's native entry, sharing the backup and no-op writer. */

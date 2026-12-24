@@ -360,6 +360,23 @@ describe('setupClaudeCode', () => {
     expect(refreshed.ENGRAM_CODEMAP).toBe(value);
   });
 
+  it('names the values an update replaces in a hand-written entry', () => {
+    const home = tempDir('home');
+    const paths = claudePathsIn(home);
+    fs.writeFileSync(paths.userJson, JSON.stringify({ mcpServers: { engram: { env: {
+      ENGRAM_DB_PATH: '/data/own.db', ENGRAM_NAMESPACE_MODE: 'isolated', ENGRAM_NAMESPACE: 'client-a',
+    } } } }));
+    const config = defaultConfig(home);
+    refreshClaudeHooks(config, path.join(home, 'hooks'), paths, []);
+    expect(output()).toContain(`ENGRAM_DB_PATH: /data/own.db -> ${config.dbPath}`);
+    expect(output()).toContain('ENGRAM_NAMESPACE_MODE: isolated -> project');
+    expect(output()).toContain('ENGRAM_NAMESPACE: client-a -> (not set)');
+
+    printed = [];
+    refreshClaudeHooks(config, path.join(home, 'hooks'), paths, []);
+    expect(output()).not.toContain('had other values');
+  });
+
   it.each([true, false])('update refreshes hooks only when registered: %s', (registered) => {
     const home = tempDir('home');
     const paths = claudePathsIn(home);

@@ -163,6 +163,28 @@ async function api<T>(method: string, path: string, body?: unknown): Promise<T> 
   return res.json() as Promise<T>;
 }
 
+/** Does the running server demand an API key this shell does not have? */
+async function rejectsOurKey(config: EngramConfig): Promise<boolean> {
+  const key = process.env['ENGRAM_API_KEY'];
+  try {
+    const res = await fetch(`${getApiBase(config)}/api/stats`, {
+      headers: key ? { Authorization: `Bearer ${key}` } : {},
+      signal: AbortSignal.timeout(10_000),
+    });
+    return res.status === 401;
+  } catch {
+    return false; // Not answering at all: a restart is what it needs.
+  }
+}
+
+/**
+ * NODE_ENV=production makes pnpm leave out the build tools. An undefined value
+ * is not passed on, and the dashboard build picks production by itself.
+ */
+function buildEnv(): NodeJS.ProcessEnv {
+  return { ...process.env, NODE_NO_WARNINGS: '1', NODE_ENV: undefined };
+}
+
 // ─── Claude Code auto-memory ───────────────────────────────────────────────────
 
 const HOOKS_DIR = path.join(ENGRAM_HOME, 'hooks');
@@ -261,7 +283,7 @@ program
       }
 
       requireEngramWorkspace(config.repoPath);
-      const execEnv = { ...process.env, NODE_NO_WARNINGS: '1' };
+      const execEnv = buildEnv();
 
       step('Installing dependencies...');
       try {
@@ -346,6 +368,8 @@ program
     console.log();
   });
 
+const STILL_STARTING = 'It was left running: a first start can take minutes while it downloads the embedding model. Check: engram status';
+
 // ─── start ───────────────────────────────────────────────────────────────────
 
 program
@@ -411,7 +435,8 @@ program
         }
       }
       const release = (): void => releasePidFileIfOwnedBy(child.pid);
-      child.on('exit', (code) => { release(); process.exit(code ?? 0); });
+      // Killed by a signal: no code. A supervisor must see that as a failure.
+      child.on('exit', (code) => { release(); process.exit(code ?? 1); });
       // A supervisor can signal just the wrapper. Keep the pidfile until the child exits.
       for (const signal of ['SIGINT', 'SIGTERM'] as const) {
         process.on(signal, () => child.kill(signal));
@@ -449,13 +474,16 @@ program
       console.log(`  Swagger:   ${C}${getApiBase(config)}/docs${X}`);
       console.log(`  Logs:      ${D}${LOG_PATH}${X}`);
     } else {
-      // Remove the pidfile only if it still points at OUR child, so we cannot
-      // delete a pidfile another start already replaced.
-      releasePidFileIfOwnedBy(child.pid);
-      if (!result.exited && child.pid) { try { process.kill(child.pid, 'SIGTERM'); } catch {} }
-      fail(result.exited
-        ? `Server exited during startup${result.exitCode !== null ? ` (exit code ${result.exitCode})` : ''} — the port may already be in use. Check logs:`
-        : `Server did not become healthy on :${config.port}. Check logs:`);
+      if (result.exited) {
+        // Remove the pidfile only if it still points at OUR child, so we cannot
+        // delete a pidfile another start already replaced.
+        releasePidFileIfOwnedBy(child.pid);
+        fail(`Server exited during startup${result.exitCode !== null ? ` (exit code ${result.exitCode})` : ''} — the port may already be in use. Check logs:`);
+      } else {
+        warn(`Engram (PID ${child.pid}) is still starting and does not answer on :${config.port} yet.`);
+        console.log(`  ${STILL_STARTING}`);
+        console.log('  Its log:');
+      }
       console.log(`  ${D}cat ${LOG_PATH}${X}`);
       process.exit(1);
     }
@@ -467,11 +495,13 @@ program
  * Signal the server and wait for it to actually go, verifying first that the
  * pidfile still points at OUR process. Shared by `stop` and `update --restart`.
  */
-async function stopRunningServer(pid: number, host: string, port: number): Promise<boolean> {
+async function stopRunningServer(pid: number, port: number): Promise<boolean> {
   const outcome = await stopProcess(pid, port, {
     alive: pidAlive,
-    portOwner: portListenerPid,
-    portOpen: () => isPortOpen(host, port),
+    // isServerRunning() has recognised the process by its command line. So it can
+    // be stopped without lsof, and while it still starts and does not listen yet.
+    portOwner: (p) => portListenerPid(p) ?? pid,
+    portOpen: () => Promise.resolve(true),
     kill: (target, signal) => process.kill(target, signal),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   });
@@ -494,7 +524,7 @@ program
 
     // Exit code follows reality: the old command printed "Server stopped" and
     // exited 0 the instant it had sent a signal, whether or not anything died.
-    if (!await stopRunningServer(pid!, config.host, config.port)) process.exit(1);
+    if (!await stopRunningServer(pid!, config.port)) process.exit(1);
   });
 
 // ─── doctor ──────────────────────────────────────────────────────────────────
@@ -1022,7 +1052,7 @@ program
   .action(async (opts) => {
     console.log(`\n${B}  ⬡  Engram Update${X}\n`);
 
-    const config = loadConfig();
+    const config = loadConfig(true);
     const repoPath = config.repoPath;
     const globalRules = opts.globalRules !== false && process.env['ENGRAM_GLOBAL_RULES'] !== '0';
 
@@ -1075,7 +1105,7 @@ program
       ok('Repository updated');
     }
 
-    const execEnv = { ...process.env, NODE_NO_WARNINGS: '1' };
+    const execEnv = buildEnv();
 
     step('Installing dependencies...');
     try {
@@ -1119,7 +1149,10 @@ program
         // still holding the port met its own replacement on the way out — and a
         // stale pidfile got an unrelated process signalled.
         const service = systemdServiceForPid(pid!);
-        const stopped = !service && await stopRunningServer(pid!, config.host, config.port);
+        // The new server gets this shell's environment. Without the key the old
+        // one was started with, everybody who can reach the port could read it.
+        const keyMissing = !service && await rejectsOurKey(config);
+        const stopped = !service && !keyMissing && await stopRunningServer(pid!, config.port);
         if (service) {
           try {
             restartedPid = await restartSystemdServer(service, config.host, config.port);
@@ -1127,6 +1160,9 @@ program
           } catch (err) {
             degraded.push(err instanceof Error ? err.message : String(err));
           }
+        } else if (keyMissing) {
+          degraded.push('the server still runs the previous build: it needs an API key that ENGRAM_API_KEY does not hold here.\n'
+            + '      Where the key is set, run: engram stop, then engram start');
         } else if (!stopped) {
           // Starting a second server against the same database and port while
           // the first is still alive is worse than not restarting at all.
@@ -1175,13 +1211,14 @@ program
             restartedPid = child.pid;
             ok(`Server restarted (PID ${child.pid})`);
           } else {
-            releasePidFileIfOwnedBy(child.pid);
-            if (!result.exited && child.pid) { try { process.kill(child.pid, 'SIGTERM'); } catch {} }
+            if (result.exited) releasePidFileIfOwnedBy(child.pid);
             warn(result.exited
               ? `Server exited during restart${result.exitCode !== null ? ` (exit code ${result.exitCode})` : ''}. Check logs:`
-              : 'Server may not have restarted cleanly. Check logs:');
+              : `The server (PID ${child.pid}) is still starting. ${STILL_STARTING} Its log:`);
             console.log(`  ${D}cat ${LOG_PATH}${X}`);
-            degraded.push('the server did not come back up — Engram is not answering');
+            degraded.push(result.exited
+              ? 'the server did not come back up — Engram is not answering'
+              : 'the server is still starting — Engram is not answering yet');
           }
         }
       } else {
