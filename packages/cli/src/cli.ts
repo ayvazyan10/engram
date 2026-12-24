@@ -1738,7 +1738,7 @@ program
     }
     const { processed, merged, skipped, firstError } = await postImport(memories, Boolean(opts.from));
     const counts = opts.from ? `Processed: ${processed}` : `Imported: ${processed - merged}`;
-    console.log(`${counts}${merged ? `  Merged: ${merged}` : ''}  Skipped: ${skipped + parseFailures}`);
+    console.log(`${counts}${merged ? `  Merged: ${merged}` : ''}  Skipped: ${skipped + parseFailures}  Server: ${getApiBase()}`);
     if (firstError) fail(`First failure: ${firstError}`);
     if (firstError || parseFailures > 0) process.exitCode = 1;
   });

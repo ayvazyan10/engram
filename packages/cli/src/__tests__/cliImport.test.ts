@@ -145,6 +145,12 @@ describe('import', () => {
     expect(result.stdout).not.toContain('Rate limit');
   });
 
+  it.each([['stdin', []], ['--from', ['--from', 'claude']]])('says which server took the memories (%s)', async (_label, args) => {
+    const from = args.length > 0 ? [...args, fixture('facts.txt', 'Use pnpm')] : [];
+    const result = await runImport(memory({ content: 'a' }), from);
+
+    expect(result.stdout).toContain(`: 1  Skipped: 0  Server: http://127.0.0.1:${(server.address() as AddressInfo).port}\n`);
+  });
 
   it.each(['JSON', 'NDJSON'])('stores a newest-first %s export oldest first', async (format) => {
     const memories = ['2026-03-01', '2026-02-01', '2026-01-01'].map((day) => ({ content: day, createdAt: `${day}T10:00:00.000Z` }));
