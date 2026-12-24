@@ -26,7 +26,7 @@ import {
 } from '../setupSteps.ts';
 import { buildArtifactPaths, parseBuildStamp } from '../buildState.js';
 import { defaultConfig } from '../engramConfig.js';
-import { mcpServerConfig, resolveMcpClient, upsertCodexMcp } from '../mcpClients.ts';
+import { globalRulesFiles, mcpServerConfig, resolveMcpClient, upsertCodexMcp } from '../mcpClients.ts';
 
 let printed: string[] = [];
 let logSpy: ReturnType<typeof vi.spyOn>;
@@ -173,6 +173,49 @@ describe('configureMcpClient', () => {
     const off = upsertCodexMcp(original.replace('"0"', '"1"'), { ...server, env: { ENGRAM_CODEMAP: '0' } });
     expect(off.match(/ENGRAM_CODEMAP"? = "\d"/g)).toEqual([expect.stringContaining('"0"')]);
     expect(upsertCodexMcp('', server)).not.toContain('ENGRAM_CODEMAP');
+  });
+
+  it.each([
+    ['cursor', { url: 'http://host:4901/mcp', headers: { 'X-API-Key': 'k' }, disabled: false }],
+    ['claude-code', { type: 'http', url: 'http://host:4901/mcp', disabled: false }],
+    ['windsurf', { serverUrl: 'http://host:4901/mcp', disabled: false }],
+  ])('turns a remote %s entry into a local one', (source, remote) => {
+    const home = tempDir('home');
+    const target = resolveMcpClient(source, home);
+    if (target.kind !== 'file') throw new Error(source);
+    fs.mkdirSync(path.dirname(target.path), { recursive: true });
+    fs.writeFileSync(target.path, JSON.stringify({ mcpServers: { engram: remote } }));
+    configureMcpClient(source, server, home, []);
+    expect(JSON.parse(fs.readFileSync(target.path, 'utf8')).mcpServers.engram).toEqual({ ...server, disabled: false });
+  });
+
+  it('keeps the type of a local entry, so a second setup changes nothing', () => {
+    const home = tempDir('home');
+    const file = path.join(home, '.claude.json');
+    const before = JSON.stringify({ mcpServers: { engram: { type: 'stdio', ...server } } });
+    fs.writeFileSync(file, before);
+    configureMcpClient('claude-code', server, home, []);
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
+  });
+
+  it('refuses a Codex table that points to a remote server', () => {
+    const table = '[mcp_servers.engram]\nurl = "http://host:4901/mcp"\n';
+    expect(() => upsertCodexMcp(table, server)).toThrow(/remote server/);
+    expect(upsertCodexMcp('[mcp_servers.other]\nurl = "http://host/mcp"\n', server)).toContain('command = "node"');
+  });
+
+  it('writes to CLAUDE_CONFIG_DIR when Claude Code uses it', () => {
+    const home = tempDir('home');
+    const account = path.join(home, 'work-account');
+    vi.stubEnv('CLAUDE_CONFIG_DIR', account);
+    try {
+      expect(globalRulesFiles(home, 'claude-code')).toEqual([path.join(account, 'CLAUDE.md')]);
+      configureMcpClient('claude-code', server, home, []);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(JSON.parse(fs.readFileSync(path.join(account, '.claude.json'), 'utf8')).mcpServers.engram).toEqual(server);
+    expect(fs.existsSync(path.join(home, '.claude.json'))).toBe(false);
   });
 
   it('writes the file the named client actually loads', () => {
@@ -435,6 +478,21 @@ describe('setupClaudeCode', () => {
     expect(skipped).toEqual([]);
     expect(output()).toContain('Engram plugin is active — setup leaves Claude Code MCP and hooks to it.');
     expect(output()).not.toContain('/plugin install');
+  });
+
+  it('names what an earlier setup left next to the plugin', () => {
+    const home = tempDir('home');
+    const paths = claudePathsIn(home);
+    fs.mkdirSync(paths.dir);
+    fs.writeFileSync(paths.settings, JSON.stringify({ enabledPlugins: { 'engram@engram': true },
+      hooks: { SessionEnd: [{ hooks: [{ command: "'/x/engram-session-end.sh'" }] }] } }));
+    fs.writeFileSync(paths.userJson, JSON.stringify({ mcpServers: { engram: { command: 'node' } } }));
+
+    refreshClaudeHooks(defaultConfig(home), path.join(home, 'hooks'), paths, []);
+
+    expect(output()).toContain('stored twice');
+    expect(output()).toContain(`engram-*.sh in ${paths.settings}`);
+    expect(output()).toContain(`mcpServers.engram in ${paths.userJson}`);
   });
 
   it('reports malformed settings without writing MCP or hooks', () => {

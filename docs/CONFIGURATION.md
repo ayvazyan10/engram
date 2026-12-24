@@ -113,6 +113,7 @@ Put this entry in `~/.claude.json` for user scope. `~/.claude/settings.json` hol
 | `ENGRAM_RECALL_MIN_SIM` | `0.55` | Minimum similarity for the Claude Code prompt hook, from 0 to 1. Invalid values skip recall. |
 | `ENGRAM_RECALL_MAX_GAP` | `0.05` | Maximum gap from the best qualifying match, from 0 to 1. Invalid values skip recall. |
 | `ENGRAM_API` | Configured server URL | Overrides the REST base URL for the SessionStart check, prompt recall, code hints, memory mirroring and session capture. |
+| `CLAUDE_CONFIG_DIR` | `~/.claude` | Claude Code's own setting for its config folder. When it is set, setup, update and doctor use its `settings.json`, `.claude.json` and `CLAUDE.md`. |
 | `CODEX_HOME` | `~/.codex` | Directory for the managed Codex `AGENTS.md` rules. CLI setup writes the MCP entry to `~/.codex/config.toml`. |
 
 The CLI reads `dbPath` and `indexPath` from `${ENGRAM_HOME}/config.json` and exports them to the server it starts. Its one-shot cloud commands also use the configured database directly. `engram map` prefers a nonempty `ENGRAM_DB_PATH` over `dbPath` and uses `ENGRAM_NAMESPACE` or the Git project independently of the CLI’s `namespace` setting.

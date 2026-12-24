@@ -10,9 +10,17 @@ import path from 'path';
 import os from 'os';
 import { isDeepStrictEqual } from 'node:util';
 
-export const CLAUDE_DIR = path.join(os.homedir(), '.claude');
+/** Claude Code keeps everything in $CLAUDE_CONFIG_DIR when it is set, .claude.json included. */
+export function claudeConfigDir(home: string): string {
+  return process.env['CLAUDE_CONFIG_DIR'] || path.join(home, '.claude');
+}
+export function claudeUserJson(home: string): string {
+  return path.join(process.env['CLAUDE_CONFIG_DIR'] || home, '.claude.json');
+}
+
+export const CLAUDE_DIR = claudeConfigDir(os.homedir());
 export const CLAUDE_SETTINGS = path.join(CLAUDE_DIR, 'settings.json');
-export const CLAUDE_JSON = path.join(os.homedir(), '.claude.json');
+export const CLAUDE_JSON = claudeUserJson(os.homedir());
 
 /** Hooks installed for automatic memory, keyed by Claude Code event. */
 export const CLAUDE_HOOKS: ReadonlyArray<{ event: string; file: string; timeout: number; matcher?: string }> = [
@@ -221,8 +229,8 @@ export function installHookScript(
   const body = renderHook(fs.readFileSync(path.join(templateDir, file), 'utf8'), apiBase, repoPath, dbPath, mcpEnv);
   fs.mkdirSync(hooksDir, { recursive: true });
   const dest = path.join(hooksDir, file);
-  fs.writeFileSync(dest, body);
-  fs.chmodSync(dest, 0o755);
+  // Renamed into place: the SessionStart hook replaces itself while bash reads it.
+  atomicWriteConfig(dest, body, 0o755);
   return dest;
 }
 

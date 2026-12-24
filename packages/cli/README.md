@@ -91,11 +91,13 @@ engram configure path        # Print the config file path
 be used in scripts:
 
 - **`stop`** waits for the process to exit and returns 1 if it may still be
-  running. It refuses to signal a PID that does not own the configured port —
+  running. It only signals a process that runs Engram's server script —
   after a reboot a stale pidfile can point at an unrelated process of yours.
-- **`doctor`** returns 1 when the report counts an issue.
+- **`doctor`** returns 1 when the report counts an issue. After `setup --npx` it
+  skips the checks for a checkout and hooks, which that setup does not install.
 - **`update`** returns 1 when the repository moved but the build, the global CLI
-  refresh or the restart did not complete. A missing artifact, missing stamp or
+  refresh or the restart did not complete. If the running server needs an
+  `ENGRAM_API_KEY` that this shell lacks, it is left running and reported. A missing artifact, missing stamp or
   stamp for a different revision also triggers a rebuild.
 
 `start --foreground` writes a pidfile too, so `status` and `stop` can see a

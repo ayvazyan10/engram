@@ -1,5 +1,5 @@
 /**
- * `engram start`, `stop` and `update` against a stand-in checkout: a small git
+ * `engram start`, `stop`, `update`, `doctor` and `configure` against a stand-in checkout: a small git
  * repository with a fake server script, and pnpm and npm as stubs on PATH.
  */
 
@@ -24,7 +24,7 @@ const FAKE_SERVER = `
 const key = process.env.ENGRAM_API_KEY;
 require('node:fs').appendFileSync(process.env.PIDS, process.pid + '\\n');
 setTimeout(() => require('node:http').createServer((req, res) => {
-  const refused = req.url === '/api/stats' && key && req.headers.authorization !== 'Bearer ' + key;
+  const refused = req.url === '/api/decay/policy' && key && req.headers.authorization !== 'Bearer ' + key;
   res.writeHead(refused ? 401 : 200).end('{}');
 }).listen(Number(process.env.PORT), process.env.HOST), Number(process.env.START_DELAY ?? 0));
 `;
@@ -99,7 +99,7 @@ describe('update', () => {
     expect(result.status).toBe(1);
     expect(result.output).toContain('needs an API key');
     expect(serverPid()).toBe(before);
-    expect((await fetch(`http://127.0.0.1:${port}/api/stats`)).status).toBe(401);
+    expect((await fetch(`http://127.0.0.1:${port}/api/decay/policy`)).status).toBe(401);
   });
 
   it('restarts a protected server with the key of this shell', async () => {
@@ -110,7 +110,7 @@ describe('update', () => {
 
     expect(result.status, result.output).toBe(0);
     expect(serverPid()).not.toBe(before);
-    expect((await fetch(`http://127.0.0.1:${port}/api/stats`)).status).toBe(401);
+    expect((await fetch(`http://127.0.0.1:${port}/api/decay/policy`)).status).toBe(401);
   });
 
   it('refuses a config.json it cannot read and builds without NODE_ENV', async () => {
@@ -157,5 +157,32 @@ describe('start and stop', () => {
     process.kill(serverPid(), 'SIGKILL');
 
     expect((await wrapper).status).toBe(1);
+  });
+});
+
+describe('doctor and configure', () => {
+  it('has nothing to complain about after an npx setup', async () => {
+    fs.writeFileSync(path.join(bin, 'npx'), '#!/bin/bash\necho 10\n', { mode: 0o755 });
+    fs.mkdirSync(path.join(home, '.claude'));
+    fs.rmSync(repo, { recursive: true });
+    expect((await engram(['setup', '--npx', '--source', 'claude-code'])).status).toBe(0);
+    const result = await engram(['doctor']);
+    expect(result.status, result.output).toBe(0);
+    expect(result.output).toContain('All checks passed');
+
+    // Hooks come from a local setup only: then a missing checkout is a fault.
+    fs.writeFileSync(path.join(home, '.claude', 'settings.json'),
+      JSON.stringify({ hooks: { SessionEnd: [{ hooks: [{ command: '/x/engram-session-end.sh' }] }] } }));
+    expect((await engram(['doctor'])).output).toContain('The checkout is not built');
+  });
+
+  it('writes through a linked config.json', async () => {
+    const file = path.join(home, '.engram', 'config.json');
+    const dotfile = path.join(home, 'dotfiles.json');
+    fs.renameSync(file, dotfile);
+    fs.symlinkSync(dotfile, file);
+    expect((await engram(['configure', 'set', 'deviceName', 'laptop'])).status).toBe(0);
+    expect(fs.lstatSync(file).isSymbolicLink()).toBe(true);
+    expect(JSON.parse(fs.readFileSync(dotfile, 'utf8')).deviceName).toBe('laptop');
   });
 });

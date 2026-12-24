@@ -19,7 +19,7 @@ import {
   pidAlive, isPortOpen, awaitServerHealthy, verifyServer, portListenerPid, serverUrl, staleServerPids,
   systemdServiceForPid, restartSystemdServer,
 } from './serverControl.js';
-import { CLAUDE_DIR, CLAUDE_SETTINGS, CLAUDE_HOOKS, atomicWriteConfig, configObject, readJson, claudeHookCommands } from './claudeSetup.js';
+import { CLAUDE_DIR, CLAUDE_SETTINGS, CLAUDE_HOOKS, atomicWriteConfig, configObject, readJson, claudeHookCommands, hasClaudeHooks } from './claudeSetup.js';
 import { syncRepo, nonInteractiveEnv } from './gitUpdate.js';
 import { currentGlobalPrefix, globalInstallCommand } from './globalInstall.js';
 import {
@@ -33,7 +33,7 @@ import {
 } from './mcpClients.js';
 import {
   shortHead, checkPrerequisites, requireEngramWorkspace, recordBuild, currentBuildStatus, configureMcpClient, setupClaudeCode, refreshClaudeHooks,
-  CLAUDE_PATHS, hasMcpClientConfig, claudePluginEnabled, restHookDependencyIssue, writeGlobalRules,
+  CLAUDE_PATHS, hasMcpClientConfig, claudePluginEnabled, restHookDependencyIssue, warnPluginLeftovers, writeGlobalRules,
 } from './setupSteps.js';
 import {
   choosePassphraseSource, passphraseWarning, readHiddenLine, encryptionInstructions, PASSPHRASE_ENV,
@@ -101,7 +101,9 @@ function loadConfig(forWrite = false): EngramConfig {
 
 function saveConfig(config: EngramConfig): void {
   fs.mkdirSync(ENGRAM_HOME, { recursive: true });
-  atomicWriteConfig(CONFIG_PATH, JSON.stringify(config, null, 2) + '\n', 0o600);
+  // A dotfiles manager may have linked the file: write where the link points.
+  const file = fs.existsSync(CONFIG_PATH) ? fs.realpathSync(CONFIG_PATH) : CONFIG_PATH;
+  atomicWriteConfig(file, JSON.stringify(config, null, 2) + '\n', 0o600);
 }
 
 function getApiBase(config = loadConfig()): string {
@@ -167,7 +169,7 @@ async function api<T>(method: string, path: string, body?: unknown): Promise<T> 
 async function rejectsOurKey(config: EngramConfig): Promise<boolean> {
   const key = process.env['ENGRAM_API_KEY'];
   try {
-    const res = await fetch(`${getApiBase(config)}/api/stats`, {
+    const res = await fetch(`${getApiBase(config)}/api/decay/policy`, {
       headers: key ? { Authorization: `Bearer ${key}` } : {},
       signal: AbortSignal.timeout(10_000),
     });
@@ -540,6 +542,10 @@ program
     if (parseInt(nodeVer.split('.')[0]!, 10) >= 22) { ok(`Node.js ${nodeVer}`); }
     else { fail(`Node.js ${nodeVer} — requires 22+`); issues++; }
 
+    const config = loadConfig();
+    const hasConfig = fs.existsSync(CONFIG_PATH);
+    // The plugin and `setup --npx` work without a checkout, a server and local hooks.
+    let npxOnly = hasConfig && !fs.existsSync(config.repoPath);
     let pluginEnabled = false;
     if (fs.existsSync(CLAUDE_DIR)) {
       try {
@@ -547,7 +553,10 @@ program
         pluginEnabled = claudePluginEnabled(settings);
         if (pluginEnabled) {
           ok('Claude Code MCP and hooks provided by the enabled Engram plugin.');
-        } else {
+          npxOnly ||= !hasConfig && !fs.existsSync(config.repoPath);
+          if (warnPluginLeftovers(CLAUDE_PATHS)) { npxOnly = false; issues++; }
+        } else if (!npxOnly || hasClaudeHooks(CLAUDE_SETTINGS)) {
+          npxOnly = false; // Hooks of a local setup: its checkout must be there.
           for (const h of CLAUDE_HOOKS) {
             const registeredPath = claudeHookCommands(settings, h.event, h.matcher).find((command) => path.basename(command) === h.file);
             if (registeredPath && fs.existsSync(registeredPath)) ok(`Claude Code hook: ${h.event} (${h.file})`);
@@ -562,17 +571,14 @@ program
       }
     }
 
-    const config = loadConfig();
-    const hasConfig = fs.existsSync(CONFIG_PATH);
-    const pluginOnly = pluginEnabled && !hasConfig && !fs.existsSync(config.repoPath);
-    const tool = pluginOnly ? 'npx' : 'pnpm';
+    const tool = npxOnly ? 'npx' : 'pnpm';
     try { ok(`${tool} ${execSync(`${tool} --version`, { encoding: 'utf8' }).trim()}`); }
     catch { fail(`${tool} not found`); issues++; }
 
-    if (!pluginOnly) {
-      if (hasConfig) { ok(`Config: ${CONFIG_PATH}`); }
-      else { fail('Config not found — run: engram setup'); issues++; }
+    if (hasConfig) { ok(`Config: ${CONFIG_PATH}`); }
+    else if (!npxOnly) { fail('Config not found — run: engram setup'); issues++; }
 
+    if (!npxOnly) {
       const build = currentBuildStatus(config.repoPath, BUILD_STAMP_PATH);
       if (build.current) { ok(`Build current: ${config.repoPath}`); }
       else {
@@ -595,7 +601,7 @@ program
         const data = await res.json() as { status: string; uptime: number };
         ok(`API healthy: ${data.status} (uptime: ${Math.round(data.uptime)}s)`);
       } catch { fail(`Server running but API not responding on :${config.port}`); issues++; }
-    } else if (!pluginOnly) { warn('Server not running — start with: engram start'); }
+    } else if (!npxOnly) { warn('Server not running — start with: engram start'); }
 
     // Report the client config files that are actually loaded. ~/.mcp.json was
     // reported as "MCP: configured" for a year and is read by nothing — Claude
@@ -617,10 +623,10 @@ program
     }
 
     const legacyGlobalMcp = path.join(os.homedir(), LEGACY_GLOBAL_MCP_FILE);
-    const legacyClaudeSettings = path.join(os.homedir(), '.claude', 'settings.json');
+    const legacyClaudeSettings = CLAUDE_SETTINGS;
     for (const { file, message } of [
       { file: legacyGlobalMcp, message: `Legacy: ${legacyGlobalMcp} holds an engram entry, but no MCP client reads that file — it can be removed` },
-      { file: legacyClaudeSettings, message: 'Legacy: engram found in ~/.claude/settings.json — Claude Code reads MCP servers from ~/.claude.json' },
+      { file: legacyClaudeSettings, message: `Legacy: engram found in ${CLAUDE_SETTINGS} — Claude Code reads MCP servers from ${CLAUDE_PATHS.userJson}` },
     ]) {
       try {
         if (configObject(readJson(file).mcpServers, 'mcpServers').engram) warn(message);

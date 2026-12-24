@@ -4,6 +4,9 @@
 
 DEFAULT_API='__API_BASE__'
 ENGRAM_API="${ENGRAM_API:-$DEFAULT_API}"
+# A proxy named in the environment must not see requests to the local server.
+no_proxy="${no_proxy:-$NO_PROXY}"
+[ "$no_proxy" = "*" ] || export no_proxy="${no_proxy:+$no_proxy,}localhost,127.0.0.1,::1"
 NAMESPACE_MODE=__NAMESPACE_MODE__
 PROJECT=__NAMESPACE__
 # An older `engram update` leaves these two unrendered: behave as project mode.
@@ -15,7 +18,17 @@ command -v jq >/dev/null 2>&1 || { printf '%s\n' 'Engram memory-mirror hook requ
 set -o pipefail
 INPUT=$(cat) || exit 0
 FILE=$(printf '%s' "$INPUT" | jq -er '.tool_input.file_path | strings') || exit 0
-[[ "$FILE" =~ /\.claude/projects/[^/]+/memory/[^/]*\.md$ ]] || exit 0
+CONFIG_DIR=$CLAUDE_CONFIG_DIR
+# Windows paths arrive with backslashes.
+[[ "$FILE" = [A-Za-z]:* ]] && { FILE=${FILE//\\//}; CONFIG_DIR=${CONFIG_DIR//\\//}; }
+CONFIG_DIR=${CONFIG_DIR%/}
+if [ -n "$CONFIG_DIR" ] && [[ "$FILE" = "$CONFIG_DIR"/projects/* ]]; then
+  MEMORY_FILE=${FILE#"$CONFIG_DIR"/projects/}
+else
+  [[ "$FILE" = */.claude/projects/* ]] || exit 0
+  MEMORY_FILE=${FILE##*/.claude/projects/}
+fi
+[[ "$MEMORY_FILE" =~ ^[^/]+/memory/[^/]*\.md$ ]] || exit 0
 BASENAME=${FILE##*/}
 [ "$BASENAME" != MEMORY.md ] && [ -f "$FILE" ] && [ ! -L "$FILE" ] || exit 0
 
@@ -39,6 +52,11 @@ case "$NAMESPACE_MODE" in
       fi
       if [ -z "$PROJECT" ]; then
         case "$CWD" in /|"$HOME") PROJECT="" ;; *) PROJECT="$CWD" ;; esac
+        # Git Bash on Windows: name the folder as the MCP server does.
+        if [ -n "$PROJECT" ] && command -v cygpath >/dev/null 2>&1; then
+          PROJECT=$(cygpath -w "$PROJECT")
+          [[ "$PROJECT" = ?:\\ ]] && PROJECT=""
+        fi
       fi
     fi
     ;;
@@ -49,7 +67,7 @@ esac
 
 # The project directory distinguishes same-named files even in a shared namespace.
 BODY=$(jq -cne --rawfile content "$FILE" --arg name "$BASENAME" \
-  --arg file "${FILE##*/.claude/projects/}" --arg ns "$PROJECT" '
+  --arg file "$MEMORY_FILE" --arg ns "$PROJECT" '
   select($content | length > 0)
   | {content:$content, type:"semantic", source:"claude-code",
      tags:["memory-file", ("memory-file:" + $name)], metadata:{claudeMemoryFile:$file}}

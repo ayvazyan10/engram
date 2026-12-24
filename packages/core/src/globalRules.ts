@@ -6,7 +6,7 @@ import path from 'node:path';
 /** The client running an MCP server identifies itself through ENGRAM_SOURCE. */
 export function globalRulesPath(source: string, home = os.homedir()): string | undefined {
   switch (source) {
-    case 'claude-code': return path.join(home, '.claude', 'CLAUDE.md');
+    case 'claude-code': return path.join(process.env['CLAUDE_CONFIG_DIR'] || path.join(home, '.claude'), 'CLAUDE.md');
     case 'codex': return path.join(process.env['CODEX_HOME'] || path.join(home, '.codex'), 'AGENTS.md');
     case 'opencode': return path.join(home, '.config', 'opencode', 'AGENTS.md');
     case 'windsurf': return path.join(home, '.codeium', 'windsurf', 'memories', 'global_rules.md');

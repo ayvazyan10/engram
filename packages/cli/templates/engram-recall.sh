@@ -13,6 +13,9 @@
 
 DEFAULT_API='__API_BASE__'
 ENGRAM_API="${ENGRAM_API:-$DEFAULT_API}"
+# A proxy named in the environment must not see requests to the local server.
+no_proxy="${no_proxy:-$NO_PROXY}"
+[ "$no_proxy" = "*" ] || export no_proxy="${no_proxy:+$no_proxy,}localhost,127.0.0.1,::1"
 MIN_SIM="${ENGRAM_RECALL_MIN_SIM:-0.55}"
 GAP="${ENGRAM_RECALL_MAX_GAP:-0.05}"
 SOURCE="${ENGRAM_SOURCE:-claude-code}"
@@ -48,6 +51,11 @@ case "$NAMESPACE_MODE" in
       fi
       if [ -z "$PROJECT" ]; then
         case "$CWD" in /|"$HOME") PROJECT="" ;; *) PROJECT="$CWD" ;; esac
+        # Git Bash on Windows: name the folder as the MCP server does.
+        if [ -n "$PROJECT" ] && command -v cygpath >/dev/null 2>&1; then
+          PROJECT=$(cygpath -w "$PROJECT")
+          [[ "$PROJECT" = ?:\\ ]] && PROJECT=""
+        fi
       fi
     fi
     ;;

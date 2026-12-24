@@ -3,6 +3,8 @@ import { defineConfig, coverageConfigDefaults } from 'vitest/config';
 export default defineConfig({
   test: {
     testTimeout: 30000,
+    // Tests use throwaway homes. A real config folder in the shell must not win over them.
+    env: { CLAUDE_CONFIG_DIR: '' },
     coverage: {
       provider: 'v8',
       // Every module in src, so the numbers describe the package rather than
