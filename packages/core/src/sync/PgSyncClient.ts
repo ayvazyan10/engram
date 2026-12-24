@@ -19,7 +19,7 @@
  */
 
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import type { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
+import type { Pool, PoolClient, QueryConfig, QueryResult, QueryResultRow } from 'pg';
 import { and, asc, count, eq, getTableColumns, gt, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
@@ -197,6 +197,17 @@ function buildUpsertQuery(spec: UpsertSpec, rows: readonly unknown[][]): { text:
   `;
 
   return { text, values };
+}
+
+/**
+ * A statement that may take 30 seconds plus the time its values need on a line
+ * of 80 kbit/s (10 bytes per ms). A page of long sessions is several megabytes.
+ */
+function timed(text: string, values: unknown[] = []): QueryConfig {
+  const bytes = values.reduce<number>((sum, value) =>
+    sum + (typeof value === 'string' || Buffer.isBuffer(value) ? Buffer.byteLength(value) : 0), 0);
+  // `pg` accepts the limit per query, but its types do not list it.
+  return { text, values, query_timeout: 30_000 + bytes / 10 } as QueryConfig;
 }
 
 // ─── pull cursor ───────────────────────────────────────────────────────────
@@ -382,12 +393,12 @@ export class PgSyncClient {
   // ─── push ─────────────────────────────────────────────────────────────
 
   private async writeBatch<T extends QueryResultRow>(text: string, values: unknown[], model?: string): Promise<QueryResult<T>> {
-    if (!this.requireUnencrypted && model === undefined) return this.pool.query<T>(text, values);
+    if (!this.requireUnencrypted && model === undefined) return this.pool.query<T>(timed(text, values));
 
     const client = await this.pool.connect();
     let failed: Error | undefined;
     try {
-      await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
+      await client.query(timed('BEGIN ISOLATION LEVEL READ COMMITTED'));
       // Bootstrap's first INSERT takes ROW EXCLUSIVE on this same table
       // until commit. SHARE also protects an empty metadata table.
       const needsClaim = model !== undefined && await this.getSyncMeta(MODEL_META_KEY, client) === null;
@@ -395,7 +406,7 @@ export class PgSyncClient {
         : 'LOCK TABLE sync_metadata IN SHARE MODE');
       if (this.requireUnencrypted) await this.assertUnencrypted(client);
       if (model !== undefined) await this.assertEmbeddingModel(model, client);
-      const result = await client.query<T>(text, values);
+      const result = await client.query<T>(timed(text, values));
       if (model !== undefined) {
         // Check the LWW winner. After a fleet migration an older local model
         // can legitimately lose the upsert and then pull the migrated row.
@@ -574,11 +585,15 @@ export class PgSyncClient {
   // plain `ne()` would silently exclude it — `isNull(...) OR ne(...)` covers
   // both cases explicitly.
 
-  /** Upper bound for the shared checkpoint, sampled before any table is scanned. */
+  /**
+   * Upper bound for the shared checkpoint, sampled before any table is scanned.
+   * Also the first statement of an idle cycle, so its short limit is what
+   * finds a line that died since the last one.
+   */
   async getPullStartTime(): Promise<string> {
-    const result = await this.pool.query<{ ts: string }>(
+    const result = await this.pool.query<{ ts: string }>(timed(
       "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', $1) AS ts", [CURSOR_TS_FORMAT]
-    );
+    ));
     return result.rows[0]!.ts;
   }
 

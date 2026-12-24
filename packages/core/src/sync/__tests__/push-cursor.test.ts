@@ -28,7 +28,7 @@ import { eq } from 'drizzle-orm';
 
 import { getDb, closeDatabase } from '../../db/index.js';
 import * as schema from '../../db/schema.js';
-import type { Memory, NewMemory } from '../../db/schema.js';
+import type { Memory, NewMemory, Session } from '../../db/schema.js';
 import { cleanupTestDb } from '../../test-helpers/cleanupTestDb.js';
 import { selectMemoriesBatch } from '../syncLocalReads.js';
 import { drainPushBatches } from '../syncLoops.js';
@@ -222,7 +222,7 @@ describe('connection push conflicts', () => {
     expect(await client.pushConnections([row, { ...row, id: 'fresh', targetId: 'c' }],
       (edge) => client.pushConnections([{ ...edge, id: 'persisted' }]))).toBe(2);
     expect(query).toHaveBeenCalledTimes(4);
-    expect(query.mock.calls[2]![0]).toContain('ON CONFLICT (id) DO UPDATE');
+    expect(query.mock.calls[2]![0].text).toContain('ON CONFLICT (id) DO UPDATE');
     expect(await client.pushConnections([{ ...row, id: 'next-cycle' }])).toBe(1);
   });
 
@@ -231,5 +231,23 @@ describe('connection push conflicts', () => {
     const query = vi.fn().mockRejectedValue(error);
     const client = new PgSyncClient({ pool: { query }, db: {} } as unknown as PgSyncClientOptions);
     await expect(client.pushConnections([{} as MemoryConnection])).rejects.toBe(error);
+  });
+});
+
+describe('time limits on a slow line (B2-07)', () => {
+  it('gives a statement the time its size needs, and the first one of a cycle 30 seconds', async () => {
+    const query = vi.fn().mockResolvedValue({ rowCount: 1, rows: [{ ts: '' }] });
+    const client = new PgSyncClient({ pool: { query }, db: {} } as unknown as PgSyncClientOptions);
+    const session: Session = { id: 's', source: 'test', context: 'x', namespace: null, startedAt: '2026-01-01',
+      endedAt: null, updatedAt: '2026-01-01', deletedAt: null, deviceId: OUR_DEVICE };
+    const limit = async (context: string): Promise<number> => {
+      await client.pushSessions([{ ...session, context }]);
+      return query.mock.lastCall![0].query_timeout;
+    };
+    expect(await limit('x')).toBeLessThan(31_000);
+    // Two bytes per letter: 5 MB, 40 seconds at 1 Mbit/s and more than eight minutes at 80 kbit/s.
+    expect(await limit('я'.repeat(2_500_000))).toBeGreaterThan(500_000);
+    await client.getPullStartTime();
+    expect(query.mock.lastCall![0].query_timeout).toBeLessThan(31_000);
   });
 });
