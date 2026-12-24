@@ -23,6 +23,7 @@ Versioning: [Semantic Versioning](https://semver.org/)
 - Facts that an AI stored with 0.20 or earlier no longer disappear after the update. Nothing tells them from the events of that time, so the first start tags all live events `protected`, except raw sessions. Real events of that time therefore no longer fade or get merged until you remove the tag. What was archived before stays archived. With cloud sync, update every device.
 - A new project in `isolated` mode uses the embedding model of the store it joins. In a store kept on the former model, the dashboard and other clients could not find what such a project stored. Projects that already have memories keep their model; run `re_embed` for those.
 - npm library: shutting down one brain no longer closes the database for the others on the same file. A call that is still running when its own brain shuts down fails with an error; it used to answer "nothing found" and write the question into the default database.
+- Review: "Pin" and "Tag" work for a selection in which a memory has been archived elsewhere. That memory is skipped.
 - Cloud sync: an edit of a memory that was written while the clock ran ahead is no longer undone at the next start, and reaches your other computers. A correction made that way with an earlier version is kept too.
 
 ### Changed

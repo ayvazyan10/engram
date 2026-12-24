@@ -7,7 +7,7 @@
  * inbound edges, and PATCH rewriting content without re-embedding.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import path from 'path';
 import fs from 'fs';
 import { getDb, schema } from '@engram-ai-memory/core';
@@ -268,6 +268,25 @@ describe('analytics', () => {
       payload: { importance: 42 },
     });
     expect(res.statusCode).toBe(400);
+  });
+
+  it('bulk tag skips archived and unknown ids and tags the rest (D2-05)', async () => {
+    const ids = await Promise.all(['one', 'two', 'three', 'four'].map((name) => storeMemory(`Bulk tag target ${name}`)));
+    await app.inject({ method: 'DELETE', url: `/api/memory/${ids[1]}` });
+    const tag = () => app.inject({ method: 'POST', url: '/api/memory/bulk/tag', payload: { ids: [...ids, 'unknown'], tag: 'pinned' } });
+    // Another client archives the third between the lookup and the write.
+    const addTag = brain.addTag.bind(brain);
+    const spy = vi.spyOn(brain, 'addTag').mockImplementation(async (id, value) => {
+      if (id === ids[2]) await brain.forget(id);
+      return addTag(id, value);
+    });
+    const res = await tag();
+    spy.mockRestore();
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ modified: 2, total: 5 });
+    const tags = getDb().select().from(schema.memories).all().filter((m) => ids.includes(m.id) && m.tags === '["pinned"]').map((m) => m.id);
+    expect(tags.sort()).toEqual([ids[0], ids[3]].sort());
+    expect((await tag()).json()).toEqual({ modified: 0, total: 5 });
   });
 
   it('bounds the bulk-tag id array', async () => {

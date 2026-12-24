@@ -342,22 +342,31 @@ export const analyticsRoutes: FastifyPluginAsync = async (app) => {
       const { ids, tag } = req.body;
       let modified = 0;
 
-      for (const id of ids) {
-        const [mem] = await db
-          .select()
-          .from(schema.memories)
-          .where(eq(schema.memories.id, id))
-          .limit(1);
-        if (!mem || !brain.canAccessNamespace(mem.namespace)) continue;
+      try {
+        for (const id of ids) {
+          const [mem] = await db
+            .select()
+            .from(schema.memories)
+            .where(and(eq(schema.memories.id, id), isNull(schema.memories.archivedAt)))
+            .limit(1);
+          if (!mem || !brain.canAccessNamespace(mem.namespace)) continue;
 
-        if (!(JSON.parse(mem.tags ?? '[]') as string[]).includes(tag)) {
-          // Core re-reads the tags under the write lock, so a tag another
-          // process adds in between survives.
-          await brain.addTag(id, tag);
-          modified++;
+          if (!(JSON.parse(mem.tags ?? '[]') as string[]).includes(tag)) {
+            try {
+              // Core re-reads the tags under the write lock, so a tag another
+              // process adds in between survives.
+              await brain.addTag(id, tag);
+              modified++;
+            } catch (err: unknown) {
+              // Archived by another caller since the lookup, as in bulk archive.
+              if (!isMemoryNotFound(err)) throw err;
+              req.log.warn({ err, id }, 'bulk tag skipped a memory');
+            }
+          }
         }
       }
-      if (modified > 0) notifySyncWrite();
+      } finally {
+        if (modified > 0) notifySyncWrite();
 
       return { modified, total: ids.length };
     },

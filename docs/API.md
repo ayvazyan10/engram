@@ -539,7 +539,7 @@ Add one tag to many memories.
 | `ids` | string[] (max 1000) | yes | Memory IDs |
 | `tag` | string (min 1) | yes | Tag to add |
 
-Memories that already carry the tag, do not exist, or fall outside the configured namespace are skipped rather than failing the request.
+Memories that already carry the tag, are archived, do not exist, or fall outside the configured namespace are skipped rather than failing the request.
 
 **Response `200`**
 ```json
