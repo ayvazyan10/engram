@@ -703,13 +703,21 @@ cloudCmd
 cloudCmd
   .command('disconnect')
   .description('Disconnect from cloud sync (local data is preserved)')
-  .action(() => {
+  .action(async () => {
     const config = loadConfig(true);
     delete config.syncUrl;
     delete config.syncInterval;
     delete config.syncMode;
     saveConfig(config);
-    console.log('✅ Cloud sync disconnected. Local database is unchanged.');
+    // Automatic cleanup waits for the next sync while the store knows a sync target.
+    applyDbPathEnv(process.env, config.dbPath);
+    const { clearSyncState, closeDb, getDb, resolveDbPath } = await import('@engram-ai-memory/core');
+    if (fs.existsSync(resolveDbPath(process.env['ENGRAM_DB_PATH']))) {
+      clearSyncState(getDb());
+      closeDb();
+    }
+    console.log('✅ Cloud sync disconnected. Local memories are unchanged.');
+    console.log('   A server or AI app that is still running keeps syncing: restart it, then run this command once more.');
   });
 
 cloudCmd

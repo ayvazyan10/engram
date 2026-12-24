@@ -32,7 +32,7 @@ import type { MemoryIndexSink, MemoryIndexWrite } from './memory/MemoryIndexSink
 import { DecayEngine } from './lifecycle/DecayEngine.js';
 import type { DecaySweepResult } from './lifecycle/DecayEngine.js';
 import type { DecayPolicyConfig } from './lifecycle/DecayPolicy.js';
-import { mergePolicy } from './lifecycle/DecayPolicy.js';
+import { DEFAULT_DECAY_CONFLICT_WINDOW_MS, mergePolicy } from './lifecycle/DecayPolicy.js';
 import { readDedupThreshold, readEnvString } from './lifecycle/envConfig.js';
 import { ContradictionDetector } from './lifecycle/ContradictionDetector.js';
 import { decideResolution, writeResolution } from './lifecycle/contradictionResolution.js';
@@ -1896,7 +1896,10 @@ export class NeuralBrain {
     return this.performDecaySweep(dryRun);
   }
 
-  /** Run a live sweep only when this scope is due and no other process claimed it. */
+  /**
+   * Run a live sweep only when this scope is due, no other process claimed it
+   * and, in a synced store, a sync succeeded within the conflict window.
+   */
   async runDecaySweepIfDue(): Promise<DecaySweepResult | null> {
     this.assertInitialized();
     if (!this.claimDecaySweep(true)) return null;
@@ -1919,6 +1922,13 @@ export class NeuralBrain {
           const age = now - Date.parse(run.value);
           if (age >= 0 && age < current.decayIntervalMs) return null;
         }
+        // Cleanup judges by the local copy. On a device that has not synced lately
+        // that copy is old, and its writes would undo corrections, forgets and uses
+        // from other devices. The newest target counts: an abandoned one never syncs.
+        const synced = tx.select({ at: schema.syncState.lastSyncAt }).from(schema.syncState).all()
+          .map(({ at }) => at ? Date.parse(at) : 0);
+        if (synced.length > 0
+          && Math.max(...synced) < now - (current.decayConflictWindowMs || DEFAULT_DECAY_CONFLICT_WINDOW_MS)) return null;
       }
       // Commit before the asynchronous work. A failed sweep retries next interval.
       const value = new Date(now).toISOString();

@@ -176,6 +176,18 @@ export function migrateLegacySyncState(
 }
 
 /**
+ * Drop every sync target with its queues, for a store that stops syncing.
+ * A remaining row would keep automatic cleanup waiting for the next sync.
+ */
+export function clearSyncState(db: BetterSQLite3Database<typeof schema>): void {
+  db.transaction((tx) => {
+    tx.delete(schema.syncState).run();
+    const key = schema.localMeta.key;
+    tx.delete(schema.localMeta).where(or(sql`${key} GLOB 'sync_access*'`, sql`${key} GLOB 'sync_decay:*'`)).run();
+  }, { behavior: 'immediate' });
+}
+
+/**
  * Create or update the cursor state.
  *
  * Only the fields actually present in `updates` are written. That is a

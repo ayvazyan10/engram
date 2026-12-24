@@ -3,9 +3,11 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
+import { eq, like } from 'drizzle-orm';
 import { NeuralBrain } from '../../NeuralBrain.ts';
 import { closeDb, getDb, schema } from '../../db/index.ts';
 import { DecayEngine } from '../DecayEngine.ts';
+import { clearSyncState } from '../../sync/cursor.ts';
 
 let directory: string;
 let dbPath: string;
@@ -72,6 +74,30 @@ it('keeps named and NULL scopes separate and respects a newer all-memories sweep
   expect(await unassigned.runDecaySweepIfDue()).toBeNull();
   vi.setSystemTime(Date.now() + 1000);
   expect(await named.runDecaySweepIfDue()).not.toBeNull();
+});
+
+it('waits for a recent sync in a synced store, by its newest target, until sync is disconnected', async () => {
+  const brain = new NeuralBrain({ dbPath });
+  await brain.initialize();
+  const db = getDb();
+  const synced = (id: string, minutesAgo: number | null) => db.insert(schema.syncState).values({
+    id, deviceId: 'this-device', createdAt: new Date().toISOString(),
+    lastSyncAt: minutesAgo === null ? null : new Date(Date.now() - minutesAgo * 60_000).toISOString(),
+  }).run();
+  synced('abandoned', 60 * 24 * 90);
+  synced('never-reached', null);
+  db.insert(schema.localMeta).values({ key: 'sync_access_seeded:abandoned', value: '1' }).run();
+  expect(await brain.runDecaySweepIfDue()).toBeNull();
+  synced('current', 59);
+  expect(await brain.runDecaySweepIfDue()).not.toBeNull();
+
+  db.delete(schema.localMeta).where(like(schema.localMeta.key, 'decay_last_run:%')).run();
+  db.delete(schema.syncState).where(eq(schema.syncState.id, 'current')).run();
+  synced('current', 61);
+  expect(await brain.runDecaySweepIfDue()).toBeNull();
+  clearSyncState(db);
+  expect(db.select().from(schema.localMeta).where(like(schema.localMeta.key, 'sync_access%')).all()).toEqual([]);
+  expect(await brain.runDecaySweepIfDue()).not.toBeNull();
 });
 
 it.each(['invalid', '2999-01-01T00:00:00.000Z'])('replaces a bad last run of %s', async (value) => {

@@ -429,7 +429,7 @@ console.log('Model cached.');
 
 ## Memory Decay
 
-Memory decay follows an Ebbinghaus forgetting curve. Memories lose retention over time and are archived once they fall below the threshold. The MCP stdio server checks for a due sweep shortly after the brain initializes and periodically during long sessions. The REST server checks shortly after startup and keeps its regular interval timer.
+Memory decay follows an Ebbinghaus forgetting curve. Memories lose retention over time and are archived once they fall below the threshold. The MCP stdio server checks for a due sweep shortly after the brain initializes and periodically during long sessions. The REST server does the same. With [cloud sync](CLOUD-SYNC.md#3-how-sync-works), automatic sweeps wait until a sync succeeded within the last hour.
 
 Engram records each live sweep's start time in the local database. Processes sharing that database use it to decide when cleanup is due, even after a restart. A sweep in `none` mode covers all memories and counts for every namespace. Otherwise, a sweep covers only the active namespace, or only memories without a namespace if none is active. Dry runs leave the schedule unchanged.
 
@@ -443,7 +443,7 @@ Engram records each live sweep's start time in the local database. Processes sha
 | `batchSize` | `200` | Memories evaluated per batch |
 | `importanceDecayRate` | `0.01` | Daily importance reduction rate for unused memories |
 | `importanceFloor` | `0.05` | Minimum importance value after decay |
-| `decayConflictWindowMs` | `3600000` (1 hour) | Core policy window for backdating decay edits during sync conflict resolution. |
+| `decayConflictWindowMs` | `3600000` (1 hour) | Core policy window for backdating decay edits during sync conflict resolution, and the age of the last sync above which automatic sweeps wait. |
 
 Both servers read `ENGRAM_DECAY_INTERVAL` in milliseconds and `ENGRAM_DECAY_THRESHOLD` as a score from 0 to 1. Set `ENGRAM_DECAY_INTERVAL=0` to disable automatic sweeps. An enabled interval must be a whole number from 1000 to 2147483647.
 
