@@ -24,6 +24,7 @@
 import { and, eq, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { type getDb, schema } from '../db/index.js';
 import type { Memory } from '../db/schema.js';
+import { editedAt } from '../sync/conflict.js';
 import { getDeviceId } from '../sync/deviceId.js';
 import type { Contradiction, ResolutionStrategy } from './ContradictionDetector.js';
 
@@ -195,12 +196,12 @@ export function writeResolution(
     tx.update(schema.memories)
       // updatedAt must move with archivedAt — see NeuralBrain.archiveAtomic
       // for why (a soft-delete invisible to a sync cursor never propagates).
-      .set({ archivedAt: resolvedAt, updatedAt: resolvedAt, deviceId })
+      .set({ archivedAt: resolvedAt, updatedAt: editedAt(schema.memories.updatedAt, resolvedAt), deviceId })
       .where(eq(schema.memories.id, archivedId))
       .run();
 
     tx.update(schema.memoryConnections)
-      .set({ deletedAt: resolvedAt, updatedAt: resolvedAt, deviceId })
+      .set({ deletedAt: resolvedAt, updatedAt: editedAt(schema.memoryConnections.updatedAt, resolvedAt), deviceId })
       .where(
         and(
           or(
@@ -215,7 +216,7 @@ export function writeResolution(
 
   for (const [a, b] of [[sourceId, targetId], [targetId, sourceId]] as const) {
     tx.update(schema.memoryConnections)
-      .set({ deletedAt: resolvedAt, updatedAt: resolvedAt, deviceId })
+      .set({ deletedAt: resolvedAt, updatedAt: editedAt(schema.memoryConnections.updatedAt, resolvedAt), deviceId })
       .where(
         and(
           eq(schema.memoryConnections.sourceId, a),

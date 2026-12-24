@@ -26,6 +26,7 @@ import {
 } from './embedding/Embedder.js';
 import { KnowledgeGraph } from './graph/KnowledgeGraph.js';
 import { contradictionStatus, insertContradictionCandidate, upsertConnections, visibleConnection } from './graph/connectionStore.js';
+import { editedAt } from './sync/conflict.js';
 import { deviceIdForWrite, getDeviceId } from './sync/deviceId.js';
 import { EpisodicMemory } from './memory/EpisodicMemory.js';
 import { ProceduralMemory } from './memory/ProceduralMemory.js';
@@ -1271,7 +1272,7 @@ export class NeuralBrain {
       // Said again counts as used, or the next sweep archives it by its old age.
       lastAccessedAt: record.updatedAt,
       ...(saidAgain ? { eventAt: record.eventAt, metadata: withContentUpdatedAt(saidAt) } : {}),
-      updatedAt: record.updatedAt!,
+      updatedAt: editedAt(schema.memories.updatedAt, record.updatedAt!),
       deviceId: deviceIdForWrite(),
     }).where(live).returning().get();
     if (!memory) return undefined;
@@ -1409,7 +1410,7 @@ export class NeuralBrain {
       }
       const archived = tx.update(schema.memories)
         // Archival must advance the sync timestamp as well as the tombstone.
-        .set({ archivedAt, updatedAt: archivedAt, deviceId })
+        .set({ archivedAt, updatedAt: editedAt(schema.memories.updatedAt, archivedAt), deviceId })
         .where(matches).run();
       if (!archived.changes) return false;
 
@@ -1421,7 +1422,7 @@ export class NeuralBrain {
       // pull. `isNull(deletedAt)` keeps this from re-touching (and re-dating)
       // edges that are already tombstoned.
       tx.update(schema.memoryConnections)
-        .set({ deletedAt: archivedAt, updatedAt: archivedAt, deviceId })
+        .set({ deletedAt: archivedAt, updatedAt: editedAt(schema.memoryConnections.updatedAt, archivedAt), deviceId })
         .where(
           and(
             or(
@@ -1491,7 +1492,7 @@ export class NeuralBrain {
         updates.embeddingModel = model;
       }
       const memory = db.update(schema.memories).set({
-        ...updates, updatedAt: sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`, deviceId: deviceIdForWrite(),
+        ...updates, updatedAt: editedAt(schema.memories.updatedAt, sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`), deviceId: deviceIdForWrite(),
       }).where(and(live, unchangedEmbeddingInputs(existing))).returning().get();
       if (!memory) continue;
       if (newVector) {
@@ -1557,7 +1558,7 @@ export class NeuralBrain {
     const now = new Date().toISOString();
     await db
       .update(schema.sessions)
-      .set({ endedAt: now, updatedAt: now, deviceId: deviceIdForWrite() })
+      .set({ endedAt: now, updatedAt: editedAt(schema.sessions.updatedAt, now), deviceId: deviceIdForWrite() })
       .where(this.activeNamespace
         ? and(eq(schema.sessions.id, sessionId), eq(schema.sessions.namespace, this.activeNamespace))
         : eq(schema.sessions.id, sessionId));
@@ -1740,7 +1741,7 @@ export class NeuralBrain {
         if (deduplicated) {
           tx.update(schema.memories).set({
             metadata: JSON.stringify({ ...metadata, episodesArchived: true }),
-            updatedAt: new Date().toISOString(), deviceId: getDeviceId(),
+            updatedAt: editedAt(schema.memories.updatedAt, new Date().toISOString()), deviceId: getDeviceId(),
           }).where(eq(schema.memories.id, current.id)).run();
         } else {
           results.push(current);
@@ -2145,7 +2146,7 @@ export class NeuralBrain {
       if (operation === 'add' && tags.includes(tag)) return tags;
       const updated = operation === 'add' ? [...tags, tag] : tags.filter((t) => t !== tag);
       tx.update(schema.memories)
-        .set({ tags: JSON.stringify(updated), updatedAt: new Date().toISOString(), deviceId: deviceIdForWrite() })
+        .set({ tags: JSON.stringify(updated), updatedAt: editedAt(schema.memories.updatedAt, new Date().toISOString()), deviceId: deviceIdForWrite() })
         .where(match).run();
       return updated;
     }, { behavior: 'immediate' });
@@ -2299,7 +2300,7 @@ export class NeuralBrain {
                 embedding: embeddingBuf,
                 embeddingDim: newEmbedding.length,
                 embeddingModel: currentModel,
-                updatedAt: new Date().toISOString(),
+                updatedAt: editedAt(schema.memories.updatedAt, new Date().toISOString()),
                 deviceId: deviceIdForWrite(),
               })
               .where(and(eq(schema.memories.id, memory.id),
@@ -2378,7 +2379,7 @@ export class NeuralBrain {
       // updatedAt/deviceId must move with the change — this write silently
       // mutated embeddingModel with no updatedAt bump, so a backfill would
       // never propagate to another device's sync cursor.
-      .set({ embeddingModel: LEGACY_MODEL_ID, updatedAt: now, deviceId: deviceIdForWrite() })
+      .set({ embeddingModel: LEGACY_MODEL_ID, updatedAt: editedAt(schema.memories.updatedAt, now), deviceId: deviceIdForWrite() })
       .where(
         and(
           ...this.liveConditions(),
@@ -2531,7 +2532,7 @@ export class NeuralBrain {
     const now = new Date().toISOString();
     const updated = getDb().update(schema.memoryConnections).set({
       metadata: JSON.stringify({ ...JSON.parse(edge.metadata), status: verdict === 'contradiction' ? 'confirmed' : 'dismissed' }),
-      deletedAt: verdict === 'none' ? now : null, updatedAt: now, deviceId: deviceIdForWrite(),
+      deletedAt: verdict === 'none' ? now : null, updatedAt: editedAt(schema.memoryConnections.updatedAt, now), deviceId: deviceIdForWrite(),
     }).where(and(eq(schema.memoryConnections.id, edge.id),
       ...this.contradictionConditions(undefined, undefined, 'candidate'))).run();
     if (!updated.changes) throw new Error('Contradiction candidate not found');

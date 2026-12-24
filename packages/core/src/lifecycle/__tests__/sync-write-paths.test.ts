@@ -26,6 +26,7 @@ import { eq } from 'drizzle-orm';
 
 import { NeuralBrain } from '../../NeuralBrain.js';
 import { getDb, closeDb, schema } from '../../db/index.js';
+import { upsertConnection } from '../../graph/connectionStore.js';
 import { getDeviceId, _resetMemoizedDeviceIdForTests } from '../../sync/deviceId.js';
 import { cleanupTestDb } from '../../test-helpers/cleanupTestDb.js';
 
@@ -395,5 +396,90 @@ describe('Phase 0 — device_id stays coherent across UPDATE paths', () => {
 
     const [row] = await db.select().from(schema.memories).where(eq(schema.memories.id, memory.id));
     expect(row!.deviceId).toBe(deviceId);
+  });
+});
+
+describe('an edit never goes back in time, or an older copy in Postgres beats it (B2-08)', () => {
+  let dbPath: string;
+  let brain: NeuralBrain;
+  /** Everything below was written while the clock ran two hours ahead. */
+  let ahead: string;
+  let fact: string;
+  let other: string;
+  let rule: string;
+  let session: string;
+
+  beforeEach(async () => {
+    _resetMemoizedDeviceIdForTests();
+    dbPath = createTestDb();
+    brain = new NeuralBrain({ dbPath, defaultSource: 'test' });
+    await brain.initialize();
+    fact = (await brain.store({ content: 'The API listens on port 4901', type: 'semantic', tags: ['old'] })).memory.id;
+    other = (await brain.store({ content: 'The API listens on port 4902', type: 'semantic' })).memory.id;
+    rule = (await brain.procedural.store({ triggerPattern: 'a build fails', actionPattern: 'read the log', content: 'Read the log first' })).id;
+    session = await brain.createSession('test');
+    ahead = new Date(Date.now() + 2 * 3_600_000).toISOString();
+    for (const table of [schema.memories, schema.memoryConnections, schema.sessions]) getDb().update(table).set({ updatedAt: ahead }).run();
+  });
+
+  afterEach(async () => {
+    brain.shutdown();
+    await closeDb();
+    _resetMemoizedDeviceIdForTests();
+    cleanupTestDb(dbPath);
+  });
+
+  it.each<[string, () => unknown, () => string]>([
+    ['a correction', () => brain.updateMemory(fact, { content: 'The API listens on port 4903' }), () => fact],
+    ['a hidden secret', () => brain.updateMemory(fact, { content: 'The API listens on [REDACTED]', redaction: true }), () => fact],
+    ['a tag', () => brain.addTag(fact, 'new'), () => fact],
+    ['a removed tag', () => brain.removeTag(fact, 'old'), () => fact],
+    ['the same text again', () => brain.store({ content: 'The API listens on port 4901', type: 'semantic' }), () => fact],
+    ['forgetting', () => brain.forget(fact), () => fact],
+    ['re-embedding', () => brain.reEmbed(false), () => fact],
+    ['labelling old vectors', () => {
+      getDb().update(schema.memories).set({ embeddingModel: null }).run();
+      return brain.backfillEmbeddingModel();
+    }, () => fact],
+    ['brain.semantic.update', () => brain.semantic.update(fact, { importance: 0.9 }), () => fact],
+    ['brain.procedural.updateConfidence', () => brain.procedural.updateConfidence(rule, 0.5), () => rule],
+    ['a resolved contradiction', async () => {
+      await brain.completeContradictionCheck(other, fact, 'contradiction');
+      await brain.resolveContradiction(other, fact, 'keep_oldest');
+    }, () => other],
+  ])('%s', async (_name, write, id) => {
+    await write();
+    const row = getDb().select().from(schema.memories).where(eq(schema.memories.id, id())).get()!;
+    expect(row.updatedAt > ahead).toBe(true);
+    // One millisecond is enough: the row must not run away from the clock.
+    expect(Date.parse(row.updatedAt) - Date.parse(ahead)).toBeLessThan(1000);
+    // The links that went with it, too.
+    for (const link of getDb().select().from(schema.memoryConnections).all()) expect(link.updatedAt! > ahead).toBe(link.deletedAt !== null);
+  });
+
+  it('links and sessions', async () => {
+    const links = (relationship: 'relates_to' | 'contradicts') => getDb().select().from(schema.memoryConnections)
+      .where(eq(schema.memoryConnections.relationship, relationship)).all();
+    expect(links('contradicts')).toHaveLength(1);
+    await brain.completeContradictionCheck(other, fact, 'contradiction');
+    expect(links('contradicts')[0]!.updatedAt! > ahead).toBe(true);
+    getDb().update(schema.memoryConnections).set({ updatedAt: ahead }).run();
+    await brain.resolveContradiction(other, fact, 'keep_both');
+    expect(links('contradicts')[0]).toMatchObject({ deletedAt: expect.any(String) });
+    expect(links('contradicts')[0]!.updatedAt! > ahead).toBe(true);
+
+    expect(links('relates_to').length).toBeGreaterThan(0);
+    await brain.forget(fact);
+    for (const link of links('relates_to')) expect(link.updatedAt! > ahead).toBe(true);
+    // A link that is made again takes the place of the deleted one.
+    const [gone] = links('relates_to');
+    getDb().update(schema.memoryConnections).set({ updatedAt: ahead }).run();
+    const now = new Date().toISOString();
+    upsertConnection(getDb(), { ...gone!, id: 'again', createdAt: now, updatedAt: now });
+    expect(links('relates_to')[0]).toMatchObject({ id: gone!.id, deletedAt: null });
+    expect(links('relates_to')[0]!.updatedAt! > ahead).toBe(true);
+
+    await brain.endSession(session);
+    expect(getDb().select().from(schema.sessions).get()!.updatedAt! > ahead).toBe(true);
   });
 });

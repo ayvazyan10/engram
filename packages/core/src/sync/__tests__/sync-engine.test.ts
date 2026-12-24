@@ -36,6 +36,7 @@ import { SyncEngine, type SyncResult } from '../SyncEngine.js';
 import { PgSyncClient } from '../PgSyncClient.js';
 import { EncryptionManager, type EncryptableRow } from '../encryption.js';
 import { computeSyncId, readCursor } from '../cursor.js';
+import { editedAt } from '../conflict.js';
 import { drainPullBatches } from '../syncLoops.js';
 import { deriveKey, encryptField, generateSalt, isEncrypted } from '../crypto.js';
 import type { FieldBinding } from '../crypto.js';
@@ -534,6 +535,24 @@ describeWithPg('SyncEngine — multi-device convergence (Phase 2)', () => {
     }
   });
 
+  it('notices a restored backup by a missing memory alone', async () => {
+    const a = device();
+    insertMemory({ id: 'mem-old', deviceId: activateDevice(a) });
+    await syncAsDevice(a);
+    insertMemory({ id: 'mem-later', deviceId: activateDevice(a) });
+    await syncAsDevice(a);
+    activateDevice(a);
+    getDb().delete(schema.memories).where(eq(schema.memories.id, 'mem-later')).run();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await syncAsDevice(a);
+      activateDevice(a);
+      expect(readMemory('mem-later')).toBeDefined();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('syncs while another process keeps storing related memories', async () => {
     const a = device();
     const b = device();
@@ -583,6 +602,49 @@ describeWithPg('SyncEngine — multi-device convergence (Phase 2)', () => {
     getDb().update(schema.syncState).set({ lastPushAt: new Date(Date.now() + 4 * 3_600_000).toISOString() }).run();
     insertMemory({ id: 'mem-corrected-clock', deviceId: deviceIdA });
     expect((await syncAsDevice(a)).pushed.memories).toBe(1);
+  });
+
+  it('keeps an edit of a row written while the clock ran ahead, here and on the other computer (B2-08)', async () => {
+    const [a, b] = [device(), device()];
+    const ahead = new Date(Date.now() + 2 * 3_600_000).toISOString();
+    insertMemory({ id: 'mem-ahead', deviceId: activateDevice(a), content: 'npm run deploy:old', createdAt: ahead, updatedAt: ahead });
+    await syncAsDevice(a);
+    activateDevice(a);
+    getDb().update(schema.memories)
+      .set({ content: 'npm run release', updatedAt: editedAt(schema.memories.updatedAt, new Date().toISOString()) }).run();
+    await syncAsDevice(a);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await syncAsDevice(a); // the next start
+      activateDevice(a);
+      expect(readMemory('mem-ahead')?.content).toBe('npm run release');
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+    await syncAsDevice(b);
+    activateDevice(b);
+    expect(readMemory('mem-ahead')?.content).toBe('npm run release');
+  });
+
+  it('does not take a correction that an earlier version stamped with the older time for a restored backup', async () => {
+    const a = device();
+    // Pushed while the clock ran ahead, corrected by 0.20 or 0.21.0 after it was put right.
+    const [written, pushed, corrected] = [-20, -10, -60].map((minutes) => new Date(Date.now() + minutes * 60_000).toISOString());
+    insertMemory({ id: 'mem-ahead', deviceId: activateDevice(a), content: 'npm run deploy:old', createdAt: written!, updatedAt: written! });
+    await syncAsDevice(a);
+    activateDevice(a);
+    getDb().update(schema.syncState).set({ lastPushAt: pushed! }).run();
+    getDb().update(schema.memories).set({ content: 'npm run release', updatedAt: corrected! }).run();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await syncAsDevice(a);
+      activateDevice(a);
+      expect(readMemory('mem-ahead')?.content).toBe('npm run release');
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('sends a write that is still waiting for its debounce when the process closes', async () => {

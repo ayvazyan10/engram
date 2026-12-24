@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { assertSyncText, getDb, schema } from '../db/index.js';
 import type { Memory, NewMemory } from '../db/schema.js';
 import { memoryEmbeddingText, embed, getEmbeddingModelId, packFP16, unpackFP16 } from '../embedding/Embedder.js';
+import { editedAt } from '../sync/conflict.js';
 import { deviceIdForWrite } from '../sync/deviceId.js';
 import type { MemoryIndexSink } from './MemoryIndexSink.js';
 import { namespaceScope } from './namespaceScope.js';
@@ -184,7 +185,7 @@ export class ProceduralMemory {
   async updateConfidence(id: string, newConfidence: number): Promise<void> {
     const written = getDb()
       .update(schema.memories)
-      .set({ confidence: newConfidence, updatedAt: new Date().toISOString(), deviceId: deviceIdForWrite() })
+      .set({ confidence: newConfidence, updatedAt: editedAt(schema.memories.updatedAt, new Date().toISOString()), deviceId: deviceIdForWrite() })
       .where(and(eq(schema.memories.id, id), namespaceScope(this.namespaceMode, this.namespace, true))).run();
     if (!written.changes && this.namespaceMode !== 'none') throw new Error(`Memory ${id} not found`);
   }

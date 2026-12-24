@@ -4,6 +4,7 @@ import { assertSyncText, getDb, schema } from '../db/index.js';
 import type { Memory, NewMemory, NewMemoryConnection, RelationshipType } from '../db/schema.js';
 import { memoryEmbeddingText, embed, getEmbeddingModelId, packFP16 } from '../embedding/Embedder.js';
 import { assertValidImportance } from '../retrieval/ImportanceScorer.js';
+import { editedAt } from '../sync/conflict.js';
 import { deviceIdForWrite, getDeviceId } from '../sync/deviceId.js';
 import { upsertConnections } from '../graph/connectionStore.js';
 import { withContentUpdatedAt } from '../lifecycle/contradictionResolution.js';
@@ -236,7 +237,7 @@ export class SemanticMemory {
     this.indexSink?.beforeMemoryWrite?.();
     const now = new Date().toISOString();
     db.update(schema.memories).set({
-      ...updateData, updatedAt: now, deviceId: deviceIdForWrite(),
+      ...updateData, updatedAt: editedAt(schema.memories.updatedAt, now), deviceId: deviceIdForWrite(),
       ...(corrected ? { metadata: withContentUpdatedAt(now) } : {}),
     }).where(writable).run();
 

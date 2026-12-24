@@ -30,6 +30,8 @@
  *    value on the other side.
  */
 
+import { sql, type SQL } from 'drizzle-orm';
+import type { SQLiteColumn } from 'drizzle-orm/sqlite-core';
 import type { Memory, MemoryConnection, Session } from '../db/schema.js';
 import type { PgMemory, PgMemoryConnection, PgSession } from '../db/pg/schema.js';
 
@@ -69,6 +71,16 @@ export function compareLWW(
   const byTimestamp = compareNullableStrings(aUpdatedAt, bUpdatedAt);
   if (byTimestamp !== 0) return byTimestamp;
   return compareNullableStrings(aDeviceId, bDeviceId);
+}
+
+/**
+ * The `updated_at` of a local edit made `at` that time: later than what the row
+ * had, or an older copy in Postgres would win over the edit after a clock that
+ * ran ahead was put right. For last-write-wins only. Which of two memories says
+ * the newer thing is `statementDate` in ../lifecycle/contradictionResolution.ts.
+ */
+export function editedAt(updatedAt: SQLiteColumn, at: string | SQL): SQL<string> {
+  return sql<string>`max(${at}, coalesce(strftime('%Y-%m-%dT%H:%M:%fZ', ${updatedAt}, '+0.001 seconds'), ''))`;
 }
 
 /** Later of two nullable ISO timestamps. `null` loses to any non-null value. */

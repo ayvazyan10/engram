@@ -23,6 +23,7 @@
 import { and, eq, ne, or, sql } from 'drizzle-orm';
 import { assertSyncText, getDb, schema } from '../db/index.js';
 import type { NewMemoryConnection } from '../db/schema.js';
+import { editedAt } from '../sync/conflict.js';
 
 /** Either the top-level drizzle db or a `db.transaction()` callback's `tx`. */
 type ConnectionWriter = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update'>;
@@ -63,7 +64,7 @@ export function upsertConnection(db: ConnectionWriter, connection: NewMemoryConn
       bidirectional: connection.bidirectional ?? false,
       metadata: connection.metadata ?? '{}',
       deletedAt: null,
-      updatedAt: connection.updatedAt ?? new Date().toISOString(),
+      updatedAt: editedAt(schema.memoryConnections.updatedAt, connection.updatedAt ?? new Date().toISOString()),
       deviceId: connection.deviceId ?? null,
     })
     .where(eq(schema.memoryConnections.id, existing.id))

@@ -395,12 +395,20 @@ export class SyncEngine {
    * A backup copied over the database file keeps its path and inode, so the
    * fingerprint in `./deviceId.ts` cannot see it. Postgres can: it holds
    * newer rows under our own id, which every pull would skip as an echo.
+   *
+   * A newer row from before our last push is no such sign. This database sent
+   * it, so its own older one is an edit made after a clock that ran ahead was
+   * put right, stamped by a version without `editedAt`.
    */
   private async detectRestoredBackup(): Promise<void> {
     const remote = await this.pgClient!.listOwnRevisions(this.deviceId);
     const { id, updatedAt } = schema.memories;
     const local = new Map(this.db.select({ id, updatedAt }).from(schema.memories).all().map((row) => [row.id, row.updatedAt]));
-    if (remote.every((row) => (local.get(row.id) ?? '') >= row.updatedAt)) return;
+    const lastPushAt = readCursor(this.db, this.syncId)?.lastPushAt ?? '';
+    if (remote.every((row) => {
+      const ours = local.get(row.id);
+      return ours !== undefined && (ours >= row.updatedAt || row.updatedAt <= lastPushAt);
+    })) return;
 
     console.warn('[engram] Postgres holds newer memories of this device than the local database, as after ' +
       'restoring a backup. A fresh device id has been generated so that they are pulled again.');

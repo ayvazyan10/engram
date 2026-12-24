@@ -19,6 +19,7 @@ Versioning: [Semantic Versioning](https://semver.org/)
   - Recall dates and ranks a corrected memory by its correction, and hits in the dashboard search show that date. A handover you keep up to date stays in the session digest.
   - After `engram import`, a restored correction is still newer than what it corrected, and events keep their day.
   - An event that happens again is found and shown under its new date.
+- Cloud sync: an edit of a memory that was written while the clock ran ahead is no longer undone at the next start, and reaches your other computers. A correction made that way with an earlier version is kept too.
 
 ### Changed
 
