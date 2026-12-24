@@ -268,6 +268,8 @@ export function verifyServer(pid: number, port: number, serverScript?: string): 
         // Small containers have no ps.
         : process.platform === 'linux' ? fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ')
           : execFileSync('ps', ['-ww', '-p', String(pid), '-o', 'args='], processLookupOptions);
+      // Kernel threads have no command line. After a restart of the computer one of them can hold the recorded PID.
+      if (!args && process.platform === 'linux') return { state: 'stopped' };
       if (args.trim()) {
         const command = /^(?:"([^"]+)"|(\S+))\s+(.+)$/.exec(args.trim());
         const executable = path.basename(command?.[1] ?? command?.[2] ?? '');

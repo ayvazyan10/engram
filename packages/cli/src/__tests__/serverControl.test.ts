@@ -335,6 +335,18 @@ describe('verifyServer', () => {
     expect(verifyServer(pid, 4901, '/checkout/index.js')).toEqual({ state: 'stopped' });
   });
 
+  it.runIf(process.platform === 'linux')('is stopped when the PID now belongs to a process without a command line, as kernel threads are', () => {
+    const child = track(spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)']));
+    const read = fs.readFileSync;
+    vi.spyOn(fs, 'readFileSync').mockImplementation(((file: string, ...rest: []) =>
+      file === `/proc/${child.pid}/cmdline` ? '' : read(file, ...rest)) as typeof fs.readFileSync);
+    try {
+      expect(verifyServer(child.pid!, 1, '/checkout/index.js')).toEqual({ state: 'stopped' });
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it('is running when our pid owns the port and unknown when lsof cannot tell', async () => {
     const { port, close } = await listenTcp();
     const result = verifyServer(process.pid, port);
