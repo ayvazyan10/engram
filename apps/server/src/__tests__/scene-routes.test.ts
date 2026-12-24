@@ -15,12 +15,12 @@ import path from 'path';
 import os from 'os';
 import type { FastifyInstance } from 'fastify';
 import { cleanupTestDb } from '../test-helpers/cleanupTestDb.js';
-import { WORLD_HALF_EXTENT } from '../routes/scene.js';
 
 const dbPath = path.join(os.tmpdir(), `engram-scene-test-${Date.now()}.db`);
 
 let app: FastifyInstance;
 let brain: typeof import('../index.js')['brain'];
+let WORLD_HALF_EXTENT: number;
 
 beforeAll(async () => {
   process.env['ENGRAM_DB_PATH'] = dbPath;
@@ -28,6 +28,8 @@ beforeAll(async () => {
 
   const mod = await import('../index.js');
   brain = mod.brain;
+  // Not a static import: that would create the brain before ENGRAM_DB_PATH is set.
+  ({ WORLD_HALF_EXTENT } = await import('../routes/scene.js'));
   await brain.initialize();
   app = await mod.buildApp();
   await app.ready();
