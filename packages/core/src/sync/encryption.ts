@@ -102,6 +102,8 @@ const MEMORY_COLUMNS = {
 export class EncryptionManager {
   private key: Buffer | null = null;
   private client: PgSyncClient;
+  /** Refuse plaintext: this database was encrypted before its first row, so none of it is ours. */
+  ciphertextOnly = false;
 
   constructor(client: PgSyncClient) {
     this.client = client;
@@ -149,6 +151,8 @@ export class EncryptionManager {
         return createSentinel(key);
       },
     });
+
+    this.ciphertextOnly = established.ciphertextOnly ?? false;
 
     // Defensive: a client implementation that never invoked the callback
     // would otherwise leave us "initialized" with no key at all.
@@ -255,7 +259,8 @@ export class EncryptionManager {
    * Every string field is gated on being a well-formed envelope, so a row
    * that was pushed in plaintext (by a client running without a passphrase,
    * or from before encryption existed) passes through untouched rather than
-   * failing GCM and being dropped. The embedding has no marker of its own,
+   * failing GCM and being dropped, unless the database has been encrypted
+   * from the start (`ciphertextOnly`). The embedding has no marker of its own,
    * so it follows `content`: encrypted row ⇒ encrypted embedding, and the
    * row's format version decides whether its embedding was bound to the row
    * or predates binding.
@@ -268,13 +273,13 @@ export class EncryptionManager {
     const key = this.requireKey();
     const bind = (column: string): FieldBinding => ({ table: TABLE_MEMORIES, id: row.id, column });
     const field = (value: string | null, column: string): string | null =>
-      value !== null && isEncrypted(value) ? decryptField(value, key, bind(column)) : value;
+      value !== null && isEncrypted(value) ? decryptField(value, key, bind(column)) : this.plaintext(value);
 
     const version = encryptedFieldVersion(row.content);
 
     return {
       id: row.id,
-      content: version === null ? row.content : decryptField(row.content, key, bind(MEMORY_COLUMNS.content)),
+      content: version === null ? this.plaintext(row.content) : decryptField(row.content, key, bind(MEMORY_COLUMNS.content)),
       summary: field(row.summary, MEMORY_COLUMNS.summary),
       metadata: field(row.metadata, MEMORY_COLUMNS.metadata),
       tags: field(row.tags, MEMORY_COLUMNS.tags),
@@ -314,7 +319,7 @@ export class EncryptionManager {
       context:
         row.context !== null && isEncrypted(row.context)
           ? decryptField(row.context, key, binding)
-          : row.context,
+          : this.plaintext(row.context),
     };
   }
 
@@ -340,7 +345,7 @@ export class EncryptionManager {
       metadata:
         row.metadata !== null && isEncrypted(row.metadata)
           ? decryptField(row.metadata, key, binding)
-          : row.metadata,
+          : this.plaintext(row.metadata),
     };
   }
 
@@ -363,6 +368,14 @@ export class EncryptionManager {
   /** `decryptConnection`, returning `null` instead of throwing. */
   tryDecryptConnection(row: EncryptableConnection): EncryptableConnection | null {
     return tryOrNull(() => this.decryptConnection(row));
+  }
+
+  /** A value without an envelope: legacy plaintext, or something this database cannot hold. */
+  private plaintext<T extends string | null>(value: T): T {
+    if (value !== null && this.ciphertextOnly) {
+      throw new EncryptionError('Plaintext in a database that has been encrypted from the start', 'DECRYPT_FAILED');
+    }
+    return value;
   }
 
   /** The derived key, or throw if `initialize()` hasn't run. */

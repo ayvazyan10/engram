@@ -295,6 +295,8 @@ const SENTINEL_META_KEY = 'encryption_sentinel';
  * legacy cost for exactly those.
  */
 const KDF_META_KEY = 'encryption_kdf';
+/** Present when encryption was set up on an empty database, so nothing in it may ever be plaintext. */
+const CIPHERTEXT_ONLY_META_KEY = 'encryption_ciphertext_only';
 const MODEL_META_KEY = 'embedding_model';
 const MODEL_MISMATCH_GUIDANCE =
   'Run "engram cloud sync --re-embed" if this device holds the up-to-date data. ' +
@@ -360,6 +362,8 @@ export interface EncryptionBootstrapResult {
   saltHex: string;
   kdfParams: string;
   sentinel: string;
+  /** Encryption was set up before the first row, so plaintext content is not ours. */
+  ciphertextOnly?: boolean;
 }
 
 export class PgSyncClient {
@@ -381,6 +385,7 @@ export class PgSyncClient {
     if (!this.requireUnencrypted && model === undefined) return this.pool.query<T>(text, values);
 
     const client = await this.pool.connect();
+    let failed: Error | undefined;
     try {
       await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
       // Bootstrap's first INSERT takes ROW EXCLUSIVE on this same table
@@ -400,10 +405,12 @@ export class PgSyncClient {
       await client.query('COMMIT');
       return result;
     } catch (err) {
-      await client.query('ROLLBACK').catch(() => {});
+      // Only a connection that answered with an error can take a ROLLBACK.
+      if ((err as { code?: string }).code) await client.query('ROLLBACK').catch((e: Error) => { failed = e; });
+      else failed = err as Error;
       throw err;
     } finally {
-      client.release();
+      client.release(failed);
     }
   }
 
@@ -472,6 +479,12 @@ export class PgSyncClient {
       [rows.map((r) => r.id), rows.map((r) => r.accessCount), rows.map((r) => r.lastAccessedAt)]
     );
     return result.rowCount ?? 0;
+  }
+
+  /** Every memory Postgres attributes to this device, with the time of its last edit. */
+  async listOwnRevisions(deviceId: string): Promise<{ id: string; updatedAt: string }[]> {
+    const { id, updatedAt } = pgMemories;
+    return this.db.select({ id, updatedAt }).from(pgMemories).where(eq(pgMemories.deviceId, deviceId));
   }
 
   /** Which of these memories Postgres does not hold. */
@@ -830,6 +843,7 @@ export class PgSyncClient {
     request: EncryptionBootstrapRequest
   ): Promise<EncryptionBootstrapResult> {
     const client = await this.pool.connect();
+    let failed: Error | undefined;
     try {
       await client.query('BEGIN');
       const salt = await insertMetaFirstWins(client, SALT_META_KEY, request.candidateSaltHex);
@@ -843,13 +857,20 @@ export class PgSyncClient {
         SENTINEL_META_KEY,
         await request.deriveSentinel(salt.value, kdf.value)
       );
+      if (salt.inserted) {
+        await client.query(`INSERT INTO sync_metadata (key, value) SELECT $1, 'true'
+          WHERE NOT EXISTS (SELECT 1 FROM memories) AND NOT EXISTS (SELECT 1 FROM memory_connections)
+            AND NOT EXISTS (SELECT 1 FROM sessions)
+          ON CONFLICT DO NOTHING`, [CIPHERTEXT_ONLY_META_KEY]);
+      }
+      const ciphertextOnly = await this.getSyncMeta(CIPHERTEXT_ONLY_META_KEY, client) !== null;
       await client.query('COMMIT');
-      return { saltHex: salt.value, kdfParams: kdf.value, sentinel: sentinel.value };
+      return { saltHex: salt.value, kdfParams: kdf.value, sentinel: sentinel.value, ciphertextOnly };
     } catch (err) {
-      await client.query('ROLLBACK').catch(() => {});
+      failed = err as Error;
       throw err;
     } finally {
-      client.release();
+      client.release(failed);
     }
   }
 }

@@ -32,9 +32,14 @@ export ENGRAM_SYNC_URL="postgres://user:pass@host/db?sslmode=require"
 
 Direct connections add `sslmode=require` when the URL omits it. Include it explicitly for `engram cloud connect` (see [Security](#7-security)).
 
+`sslmode=require` also checks the server's certificate. A self-hosted Postgres with its own certificate authority therefore needs one more parameter, or sync fails with `self-signed certificate` or `unable to verify the first certificate`:
+
+- `&sslrootcert=/path/to/ca.crt` checks the certificate against your own CA file. This is the safe choice.
+- `&uselibpqcompat=true` encrypts without checking the certificate, as `psql` does with the same URL.
+
 ### Step 3 — Start Engram
 
-The first connection applies pending sync migrations automatically. A PostgreSQL advisory lock serializes upgrades, and each migration’s SQL and journal entry commit together. Start whichever surface you use normally:
+The first connection applies pending sync migrations automatically. A PostgreSQL advisory lock serializes upgrades, and each migration’s SQL and journal entry commit together. Engram keeps its journal in its own table, `drizzle.__engram_migrations`, so it can share a database with an app that uses Drizzle. Versions up to 0.20.1 do not know that table: update Engram on every device before you create a new sync database. Start whichever surface you use normally:
 
 **MCP** — This example uses Claude Code (`~/.claude.json`). For Cursor (`~/.cursor/mcp.json`) set `ENGRAM_SOURCE` to `cursor`. For Windsurf (`~/.codeium/windsurf/mcp_config.json`) use `windsurf`. Use the appropriate identifier for other clients. A copied `claude-code` value overrides detection and can affect decay protection.
 
@@ -81,8 +86,8 @@ Repeat step 2–3 on every device you want in the mesh, pointing at the **same**
 In `auto` mode, the REST server starts the scheduler at startup. The stdio MCP server starts it when its brain first initializes.
 
 - **Interval:** a full sync cycle runs every 30 seconds by default (`ENGRAM_SYNC_INTERVAL`).
-- **Debounce:** after a local write, a sync is also triggered a couple of seconds later (independent of the interval), so changes don't sit around for a full 30s before propagating.
-- **Retries:** the interval and debounced writes share an exponential backoff after failures (1 second up to 60 seconds). An explicit sync can retry immediately. Overlapping calls on the same engine share the active cycle.
+- **Debounce:** after a local write, a sync is also triggered a couple of seconds later (independent of the interval), so changes don't sit around for a full 30s before propagating. When the process closes before that, it still tries to send them for up to three seconds.
+- **Retries:** the interval and debounced writes share an exponential backoff after failures (1 second up to 60 seconds). An explicit sync can retry immediately. A query without an answer fails after 60 seconds, so a line that died silently does not stop sync. Overlapping calls on the same engine share the active cycle.
 - **Push:** local changes are read from SQLite and sent to Postgres, batched 500 rows at a time. The first push to a database sends everything this device holds, including rows other devices wrote, so a move to a new Postgres needs only one complete device.
 - **Pull:** remote changes are read from Postgres and applied to local SQLite, also batched 500 rows at a time. Pull uses a **5-minute overlap window** behind the last-seen cursor, to catch late commits whose timestamps still fall in that window.
 
@@ -208,8 +213,10 @@ The command never prints the passphrase. Before syncing, set `ENGRAM_SYNC_ENCRYP
 
 - **Search runs locally.** PostgreSQL stores embeddings as bytes. Engram searches its local vector index with either sync encryption setting.
 - **No passphrase recovery.** The passphrase is never stored anywhere, only verified via the sentinel. If it's lost, encrypted rows in Postgres are permanently unreadable — there is no reset or recovery path. Local SQLite data is unaffected either way, since sync only ever encrypts the copy that leaves the device.
-- **Mixed content is handled gracefully, not rejected.** If some rows were pushed before encryption was enabled, they remain plaintext in Postgres and are pulled as-is — the encrypted-value check looks for the `enc:v1:` / `enc:v2:` prefix and leaves unprefixed values alone. If a row cannot be decrypted, valid rows can still be applied, but the cycle fails and keeps the previous checkpoint for all three tables. The next pull retries from there.
-- **Metadata is not authenticated.** Timestamps, `archived_at`, `device_id` and `namespace` stay outside the binding for the reason given above, so a Postgres operator can still reorder or re-attribute rows even though they cannot read or move content. Closing that needs a per-row MAC column, which does not exist yet.
+- **Mixed content is handled gracefully, not rejected.** If some rows were pushed before encryption was enabled, they remain plaintext in Postgres and are pulled as-is — the encrypted-value check looks for the `enc:v1:` / `enc:v2:` prefix and leaves unprefixed values alone. In such a database an operator can also add or replace memories with plaintext of their own, and every device takes them over.
+- **A database encrypted from the start refuses plaintext.** If encryption was set up while the database was still empty, by a version after 0.20.1, Postgres holds a mark for it and every device remembers it after its first sync. A plaintext value is then treated like a row that cannot be decrypted. Only a device that connects for the first time has to trust the mark in Postgres. To move an older encrypted database to this rule, point your devices at a new, empty one.
+- **Rows that cannot be decrypted.** If a row cannot be decrypted, valid rows can still be applied, but the cycle fails and keeps the previous checkpoint for all three tables. The next pull retries from there.
+- **Metadata is not authenticated.** Timestamps, `archived_at`, `device_id` and `namespace` stay outside the binding for the reason given above, so a Postgres operator can still reorder or re-attribute rows even though they cannot read or move content. Whether they can add content of their own depends on the point above. Closing that needs a per-row MAC column, which does not exist yet.
 
 ---
 
@@ -221,6 +228,8 @@ The command never prints the passphrase. Before syncing, set `ENGRAM_SYNC_ENCRYP
 - **`project`:** the default for stdio MCP and CLI setup. MCP resolves the project to a local `filter` scope. `engram start` maps this mode to `none` for the dashboard.
 - **`filter`:** normal searches include the configured project and global memories. Callers can request cross-namespace search and specify a namespace on new memories.
 - **`isolated`:** the local brain requires a fixed namespace and rejects conflicting overrides and cross-namespace searches.
+
+**The same project on two computers.** In `project` mode a project is the absolute path of its repository. `/home/ann/app` and `/Users/ann/app` are therefore two projects: sync succeeds, the rows arrive, and search on the second computer finds nothing. If the paths differ, set the same `ENGRAM_NAMESPACE` for that project on every device, for example the path or name the first device already uses. It belongs in the project's own MCP configuration, because a global setting would join all projects.
 
 **Separate tenants need separate databases and credentials.** Even an isolated client replicates other namespaces into its local SQLite file. Anyone with access to that file or the shared Postgres credentials can bypass local scoping.
 
@@ -256,6 +265,7 @@ Run `engram cloud sync` after the local edit to retry the pending page.
 **Data isn't appearing on another device**
 - Verify that both URLs connect to the intended PostgreSQL database. Engram creates tables inside an existing database. A different existing database forms a separate sync target.
 - Check the last sync time and errors on both sides (`engram cloud status` or `GET /api/sync/status`). For background sync, also check that each process was started in `auto` mode.
+- Check that both devices use the same project name. If the repository has another path on the second computer, its memories arrive but stay invisible there. See [the same project on two computers](#9-namespace--tenant-isolation).
 - Give it one full interval (default 30s) — or force it immediately, see below.
 
 **Force a sync cycle manually:**
@@ -273,6 +283,8 @@ curl http://localhost:4901/api/sync/status
 Copying a database to another machine — a backup restore, a disk clone, a plain `cp` — used to duplicate the device id onto both installations. The pull filter is "not written by me", so with a shared id every row from the twin looks like an echo of this device's own push and is skipped, **in both directions**: the two installations sit there exchanging nothing while `engram cloud status` reports no error, because nothing failed.
 
 Each installation now also records a fingerprint of the database file its id was minted for — hostname, resolved path, and the file's device and inode numbers. Older databases without a recorded fingerprint adopt the current fingerprint and keep their ID. A fingerprint that no longer matches means this file is not the one the id belongs to, and a fresh id is minted automatically, with every locally-owned row re-stamped onto it in the same transaction so nothing pending is stranded. Because the resolved path is part of the fingerprint, `mv` to a new path re-mints the id too — even within one filesystem, where device and inode are preserved.
+
+A backup copied over the existing file with `cp` keeps path and inode, so the fingerprint cannot see it. On connecting, Engram therefore also compares the memories Postgres holds under this device's ID with the local ones. If a newer one is missing or older here, it mints a fresh ID and pulls everything again.
 
 A spurious re-mint costs one new UUID and a log line; a missed collision is silent data divergence, which is why the check errs toward re-minting. `resetDeviceId()` in `@engram-ai-memory/core` triggers the same recovery explicitly.
 

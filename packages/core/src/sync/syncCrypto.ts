@@ -147,7 +147,7 @@ export function decryptPulledSessions(
  * Decrypts one pulled page, dropping rows that fail.
  *
  * A row whose fields carry no encryption envelope is legacy plaintext and
- * decrypts to itself, so the only rows that land here are genuinely
+ * decrypts to itself (a database encrypted from the start refuses it), so the only rows that land here are genuinely
  * undecryptable ones — ciphertext under some other key, tampered bytes, or a
  * value the server moved in from another row or column (see `FieldBinding`).
  * Those are dropped, but the page is also marked `blocked`, which pins the
@@ -172,7 +172,8 @@ function decryptPage<TRow extends { id: string }>(
     if (decrypted === null) {
       blocked = true;
       console.warn(
-        `[engram] Could not decrypt ${label} ${row.id} — it is encrypted under a different key. ` +
+        `[engram] Could not decrypt ${label} ${row.id} — it is encrypted under a different key, or was ` +
+          'written without encryption by something other than your devices. ' +
           'Holding the pull cursor before it rather than skipping past it; check ' +
           'ENGRAM_SYNC_ENCRYPTION_KEY, or remove the row, to let sync move on.'
       );

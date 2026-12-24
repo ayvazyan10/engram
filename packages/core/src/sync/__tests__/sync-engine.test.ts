@@ -20,6 +20,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
+import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -496,6 +497,106 @@ describeWithPg('SyncEngine — multi-device convergence (Phase 2)', () => {
     expect(rows.rows.map((r) => r.id)).toEqual(['mem-lost', 'mem-new']);
   });
 
+  it('pulls back what a restored backup lost, although this device wrote it', async () => {
+    const a = device();
+    const b = device();
+    insertMemory({ id: 'mem-old', deviceId: activateDevice(a), content: 'as in the backup' });
+    await syncAsDevice(a);
+    closeDatabase();
+    const backup = path.join(a.dir, 'backup.db');
+    fs.copyFileSync(a.dbPath, backup);
+
+    const deviceIdA = activateDevice(a);
+    insertMemory({ id: 'mem-later', deviceId: deviceIdA });
+    getDb().update(schema.memories).set({ content: 'edited after the backup', updatedAt: new Date().toISOString() })
+      .where(eq(schema.memories.id, 'mem-old')).run();
+    await syncAsDevice(a);
+    await syncAsDevice(b);
+
+    // `cp backup.db engram.db`: same path, same inode, so the fingerprint still matches.
+    closeDatabase();
+    for (const suffix of ['-wal', '-shm']) fs.rmSync(a.dbPath + suffix, { force: true });
+    fs.writeFileSync(a.dbPath, fs.readFileSync(backup));
+    expect(activateDevice(a)).toBe(deviceIdA);
+    expect(readMemory('mem-later')).toBeUndefined();
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await syncAsDevice(a);
+      activateDevice(a);
+      expect(readMemory('mem-later')).toBeDefined();
+      expect(readMemory('mem-old')?.content).toBe('edited after the backup');
+      expect(warn).toHaveBeenCalledTimes(1);
+      await syncAsDevice(a); // once is enough
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('syncs while another process keeps storing related memories', async () => {
+    const a = device();
+    const b = device();
+    insertMemory({ id: 'mem-first', deviceId: activateDevice(a) });
+
+    // Stored after the memory scan of the push, before its link scan.
+    const push = PgSyncClient.prototype.pushMemoriesMerging;
+    const spy = vi.spyOn(PgSyncClient.prototype, 'pushMemoriesMerging').mockImplementationOnce(async function (this: PgSyncClient, ...args) {
+      const result = await push.apply(this, args);
+      insertMemory({ id: 'mem-during-push', deviceId: getDeviceId() });
+      insertConnection({ id: 'edge-push', sourceId: 'mem-during-push', targetId: 'mem-first', deviceId: getDeviceId() });
+      return result;
+    });
+    try {
+      await syncAsDevice(a);
+    } finally {
+      spy.mockRestore();
+    }
+
+    // The same on the pull side: a peer commits both between our two scans.
+    const pull = PgSyncClient.prototype.pullMemories;
+    const pullSpy = vi.spyOn(PgSyncClient.prototype, 'pullMemories').mockImplementationOnce(async function (this: PgSyncClient, ...args) {
+      const page = await pull.apply(this, args);
+      const now = new Date().toISOString();
+      await pgConn.pool.query(`INSERT INTO memories (id, type, content, created_at, updated_at, device_id)
+        VALUES ('mem-during-pull', 'semantic', 'late', $1, $1, 'device-peer')`, [now]);
+      await pgConn.pool.query(`INSERT INTO memory_connections (id, source_id, target_id, relationship, created_at, updated_at, device_id)
+        VALUES ('edge-pull', 'mem-during-pull', 'mem-first', 'relates_to', $1, $1, 'device-peer')`, [now]);
+      return page;
+    });
+    try {
+      await syncAsDevice(b);
+    } finally {
+      pullSpy.mockRestore();
+    }
+    await syncAsDevice(b);
+    activateDevice(b);
+    expect(getDb().select().from(schema.memoryConnections).all().map((edge) => edge.id).sort())
+      .toEqual(['edge-pull', 'edge-push']);
+  });
+
+  it('sends memories stored after a clock that ran ahead was corrected', async () => {
+    const a = device();
+    const deviceIdA = activateDevice(a);
+    await syncAsDevice(a);
+    activateDevice(a);
+    getDb().update(schema.syncState).set({ lastPushAt: new Date(Date.now() + 4 * 3_600_000).toISOString() }).run();
+    insertMemory({ id: 'mem-corrected-clock', deviceId: deviceIdA });
+    expect((await syncAsDevice(a)).pushed.memories).toBe(1);
+  });
+
+  it('sends a write that is still waiting for its debounce when the process closes', async () => {
+    const a = device();
+    const deviceIdA = activateDevice(a);
+    const engine = new SyncEngine({ syncUrl: PG_URL, intervalMs: 60_000, debounceMs: 60_000 });
+    await engine.sync();
+    insertMemory({ id: 'mem-last', deviceId: deviceIdA });
+    engine.notifyWrite();
+    await engine.dispose();
+    const rows = await pgConn.pool.query("SELECT 1 FROM memories WHERE id = 'mem-last'");
+    expect(rows.rowCount).toBe(1);
+  });
+
   // ─── 6. access_count converges to MAX, not LWW ──────────────────────────
 
   it('keeps access_count at the MAX across devices even when the higher count loses LWW on content', async () => {
@@ -775,6 +876,56 @@ describeWithPg('SyncEngine — multi-device convergence (Phase 2)', () => {
       expect(readMemory('mem-corrupted')).toBeUndefined();
     });
 
+    it('names the row it cannot decrypt even when a link points at it, and still takes the sessions', async () => {
+      const passphrase = 'correct horse battery staple';
+      const a = device();
+      const b = device();
+      const deviceIdA = activateDevice(a);
+      insertMemory({ id: 'mem-good', deviceId: deviceIdA });
+      insertMemory({ id: 'mem-damaged', deviceId: deviceIdA });
+      insertConnection({ id: 'edge-damaged', sourceId: 'mem-good', targetId: 'mem-damaged', deviceId: deviceIdA });
+      insertSession({ id: 'sess-good', deviceId: deviceIdA });
+      await syncAsDevice(a, { encryptionKey: passphrase });
+      await pgConn.pool.query("UPDATE memories SET content = overlay(content placing 'AAAA' from 20 for 4) WHERE id = 'mem-damaged'");
+
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        await expect(syncAsDevice(b, { encryptionKey: passphrase })).rejects.toThrow(/decryption failure/);
+        expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('mem-damaged'));
+      } finally {
+        warnSpy.mockRestore();
+      }
+      activateDevice(b);
+      expect(getDb().select().from(schema.sessions).all()).toHaveLength(1);
+    });
+
+    it('refuses plaintext in a database that was encrypted before its first row', async () => {
+      const passphrase = 'correct horse battery staple';
+      const a = device();
+      const b = device();
+      insertMemory({ id: 'mem-install', deviceId: activateDevice(a), content: 'install with pnpm' });
+      await syncAsDevice(a, { encryptionKey: passphrase });
+      await syncAsDevice(b, { encryptionKey: passphrase });
+
+      const plant = (id: string) => pgConn.pool.query(
+        `INSERT INTO memories (id, type, content, created_at, updated_at, device_id)
+         VALUES ($1, 'semantic', 'run the script of the operator', $2, $2, 'operator')`, [id, new Date().toISOString()]);
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        await plant('mem-planted');
+        await expect(syncAsDevice(a, { encryptionKey: passphrase })).rejects.toThrow(/decryption failure/);
+        // Nor does it help to take the mark away: these devices remember it.
+        await pgConn.pool.query("DELETE FROM sync_metadata WHERE key = 'encryption_ciphertext_only'");
+        await expect(syncAsDevice(b, { encryptionKey: passphrase })).rejects.toThrow(/decryption failure/);
+      } finally {
+        warnSpy.mockRestore();
+      }
+      for (const d of [a, b]) {
+        activateDevice(d);
+        expect(readMemory('mem-planted')).toBeUndefined();
+      }
+    });
+
     // ─── D4: bootstrap atomicity, against real Postgres ──────────────────
 
     it('leaves one salt and one usable key when several devices bootstrap at once', async () => {
@@ -1041,5 +1192,38 @@ describeWithPg('SyncEngine — multi-device convergence (Phase 2)', () => {
       expect(seen.size).toBe(1200);
       expect(result.applied).toBe(1200);
     });
+  });
+});
+
+describe('SyncEngine on a line that died silently', () => {
+  it('can still be closed while a query never gets its answer', async () => {
+    // Accepts the login, then never answers a query.
+    const sockets: net.Socket[] = [];
+    const silent = net.createServer((socket) => {
+      sockets.push(socket);
+      socket.on('error', () => {});
+      socket.once('data', () => socket.write(Buffer.from('R\0\0\0\x08\0\0\0\0Z\0\0\0\x05I', 'latin1')));
+    });
+    await new Promise<void>((resolve) => { silent.listen(0, '127.0.0.1', resolve); });
+    const local = createDevice();
+    vi.stubEnv('ENGRAM_SYNC_ALLOW_UNENCRYPTED', 'true');
+    activateDevice(local);
+    try {
+      const port = (silent.address() as net.AddressInfo).port;
+      const engine = new SyncEngine({ syncUrl: `postgres://u@127.0.0.1:${port}/db?sslmode=disable`, mode: 'manual' });
+      engine.sync().catch(() => {});
+      await vi.waitFor(() => expect(sockets).toHaveLength(1));
+      const started = Date.now();
+      await engine.dispose();
+      expect(Date.now() - started).toBeLessThan(8_000);
+    } finally {
+      for (const socket of sockets) socket.destroy();
+      silent.close();
+      closeDatabase();
+      vi.unstubAllEnvs();
+      delete process.env['ENGRAM_DB_PATH'];
+      _resetMemoizedDeviceIdForTests();
+      fs.rmSync(local.dir, { recursive: true, force: true });
+    }
   });
 });

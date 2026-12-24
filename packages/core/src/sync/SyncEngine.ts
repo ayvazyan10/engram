@@ -30,7 +30,7 @@ import type { PgSyncConnection } from '../db/pg/connection.js';
 import { getEmbeddingModelId } from '../embedding/Embedder.js';
 import { DEFAULT_DECAY_CONFLICT_WINDOW_MS } from '../lifecycle/DecayPolicy.js';
 import type { DecayPolicyConfig } from '../lifecycle/DecayPolicy.js';
-import { getDeviceId } from './deviceId.js';
+import { getDeviceId, resetDeviceId } from './deviceId.js';
 import {
   computeSyncId, migrateLegacySyncState, pullCursorWithOverlap, readCursor, writeCursor,
 } from './cursor.js';
@@ -55,6 +55,8 @@ const DEFAULT_DEBOUNCE_MS = 2_000;
 const LOCAL_BATCH_SIZE = 500;
 const BACKOFF_INITIAL_MS = 1_000;
 const BACKOFF_MAX_MS = 60_000;
+/** How long closing may take, so that a dead line cannot keep the process alive. */
+const DISPOSE_TIMEOUT_MS = 3_000;
 
 export interface SyncConfig {
   /** Postgres connection string. */
@@ -230,18 +232,25 @@ export class SyncEngine {
     }
   }
 
-  /** Close the Postgres connection and clean up. */
+  /** Send a write that is still waiting for its debounce, close the Postgres connection and clean up. */
   async dispose(): Promise<void> {
-    await this.stop();
     process.removeListener('beforeExit', this.onBeforeExit);
+    const unsent = this.debounceTimer !== null && Date.now() >= this.nextRetryAt;
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      this.stop().then(() => (unsent ? this.sync().catch(() => {}) : undefined)).then(() => this.disconnect()),
+      new Promise((resolve) => { timer = setTimeout(resolve, DISPOSE_TIMEOUT_MS); }),
+    ]);
+    clearTimeout(timer);
     this.disposed = true;
+  }
 
-    if (this.pgConn) {
-      const conn = this.pgConn;
-      this.pgConn = null;
-      this.pgClient = null;
-      await conn.close().catch(() => {});
-    }
+  private async disconnect(): Promise<void> {
+    this.disposed = true;
+    const conn = this.pgConn;
+    this.pgConn = null;
+    this.pgClient = null;
+    await conn?.close().catch(() => {});
   }
 
   // ─── concurrency guard + error/backoff bookkeeping ───────────────────────
@@ -335,6 +344,7 @@ export class SyncEngine {
       });
       await this.checkEmbeddingModelCompatibility(skipEmbeddingModelCheck);
       await this.initializeEncryption();
+      await this.detectRestoredBackup();
       initializeAccessQueue(this.db, this.syncId);
     } catch (err) {
       this.connectingPromise = null;
@@ -371,7 +381,32 @@ export class SyncEngine {
 
     const manager = new EncryptionManager(this.pgClient);
     await manager.initialize(this.config.encryptionKey);
+    // Remember it here too, so that nobody can take the mark away in Postgres.
+    const key = `sync_ciphertext_only:${this.syncId}`;
+    if (manager.ciphertextOnly) {
+      this.db.insert(schema.localMeta).values({ key, value: '1' }).onConflictDoNothing().run();
+    } else if (this.db.select().from(schema.localMeta).where(eq(schema.localMeta.key, key)).get()) {
+      manager.ciphertextOnly = true;
+    }
     this.encryptionManager = manager;
+  }
+
+  /**
+   * A backup copied over the database file keeps its path and inode, so the
+   * fingerprint in `./deviceId.ts` cannot see it. Postgres can: it holds
+   * newer rows under our own id, which every pull would skip as an echo.
+   */
+  private async detectRestoredBackup(): Promise<void> {
+    const remote = await this.pgClient!.listOwnRevisions(this.deviceId);
+    const { id, updatedAt } = schema.memories;
+    const local = new Map(this.db.select({ id, updatedAt }).from(schema.memories).all().map((row) => [row.id, row.updatedAt]));
+    if (remote.every((row) => (local.get(row.id) ?? '') >= row.updatedAt)) return;
+
+    console.warn('[engram] Postgres holds newer memories of this device than the local database, as after ' +
+      'restoring a backup. A fresh device id has been generated so that they are pulled again.');
+    resetDeviceId();
+    this.deviceId = getDeviceId();
+    writeCursor(this.db, this.syncId, { pullCursor: null });
   }
 
   /**
@@ -423,7 +458,10 @@ export class SyncEngine {
     const policy = storedPolicy ? JSON.parse(storedPolicy.value) as Partial<DecayPolicyConfig> : {};
     const overlapMs = policy.decayConflictWindowMs ?? DEFAULT_DECAY_CONFLICT_WINDOW_MS;
     const cursor = readCursor(this.db, this.syncId);
-    const startCursor = cursor?.lastPushAt ?? null;
+    // A push time in the future means the clock was corrected since. Rows
+    // written after that would sort below it, so scan everything once.
+    const lastPushAt = cursor?.lastPushAt ?? null;
+    const startCursor = lastPushAt !== null && lastPushAt > scanStartedAt ? null : lastPushAt;
     const decayKey = eq(schema.localMeta.key, `sync_decay:${this.syncId}`);
     const decay = this.db.select({ value: schema.localMeta.value,
       stamp: sql<string>`json_extract(${schema.localMeta.value}, '$[0]')`,
@@ -558,10 +596,16 @@ export class SyncEngine {
       },
       baseCursor
     );
+    // A link written since the scan began may name a memory this scan has not
+    // seen, and so may any link once the memory scan stopped at a bad row.
+    const { id } = schema.memories;
+    const scanStart = new Date(scanStartedAt);
+    const endpointsKnown = (row: PgMemoryConnection): boolean => row.serverUpdatedAt < scanStart && (!memories.blocked
+      || [row.sourceId, row.targetId].every((end) => this.db.select({ id }).from(schema.memories).where(eq(id, end)).get()));
     const connections = await drainPullBatches<PgMemoryConnection>(
       (ts, id) => client.pullConnections(ts, id, this.deviceId).then((b) =>
         decryptPulledConnections(manager, { ...b, rows: b.connections })),
-      (row) => shouldApply(row.deviceId),
+      (row) => shouldApply(row.deviceId) && endpointsKnown(row),
       (row) => applyPulledConnection(this.db, row, this.syncId),
       baseCursor
     );

@@ -139,6 +139,10 @@ export async function createPgSyncConnection(url: string): Promise<PgSyncConnect
     max: 2,
     connectionTimeoutMillis: 10000,
     idleTimeoutMillis: 30000,
+    // Without these a line that dies silently leaves a query, and with it
+    // every later sync, waiting forever. A slow upload still fits.
+    keepAlive: true,
+    query_timeout: 60000,
   });
 
   // node-postgres pools emit 'error' for problems on an already-idle
@@ -147,6 +151,8 @@ export async function createPgSyncConnection(url: string): Promise<PgSyncConnect
   pool.on('error', (err) => {
     console.error(`[engram] PostgreSQL sync pool error: ${(err as Error).message}`);
   });
+  // The same for a client in use when its line drops. Its query rejects as well.
+  pool.on('connect', (client) => client.on('error', () => {}));
 
   const { drizzle } = await import('drizzle-orm/node-postgres');
   // The dynamically-imported `drizzle-orm/node-postgres` module resolves to
@@ -162,6 +168,10 @@ export async function createPgSyncConnection(url: string): Promise<PgSyncConnect
     await runPgSyncMigrations(db, pool);
   } catch (err) {
     await pool.end().catch(() => {});
+    if (/self.signed certificate|unable to (?:verify the first|get (?:local )?issuer) certificate/i.test((err as Error).message)) {
+      throw new Error(`${(err as Error).message}. This Postgres uses its own certificate. Add ` +
+        '&sslrootcert=<path to its CA file> to the sync URL, or &uselibpqcompat=true to encrypt without checking the certificate.');
+    }
     throw err;
   }
 
