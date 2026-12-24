@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -155,5 +155,37 @@ describe('storeSession in isolated mode', () => {
         ENGRAM_NAMESPACE_MODE: 'nonsense',
       }),
     ).rejects.toThrow(/ENGRAM_NAMESPACE_MODE/);
+  });
+});
+
+describe('engram-store-memory-file', () => {
+  it.each([
+    ['.claude', '', true],
+    ['accounts/work', 'accounts/work/', true],
+    ['.claude', 'accounts/work', true],
+    ['accounts/work', '', false],
+    ['client/projects/app', 'accounts/work', false],
+  ])('mirrors a file in %s with CLAUDE_CONFIG_DIR=%s: %s', async (folder, configDir, mirrored) => {
+    const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'engram-memory-file-')));
+    const file = path.join(home, folder, 'projects/-work/memory/deploy.md');
+    const dbPath = path.join(home, 'memory.db');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, 'Deploys go through the release branch.');
+    try {
+      // The built program: it reads stdin and stores as soon as it starts.
+      const result = spawnSync(process.execPath, [path.join(__dirname, '../../dist/store-memory-file.js')], {
+        input: file, encoding: 'utf8', cwd: home,
+        env: { ...process.env, ENGRAM_DB_PATH: dbPath, ENGRAM_NAMESPACE: 'test', CLAUDE_CONFIG_DIR: configDir && path.join(home, configDir) + (configDir.endsWith('/') ? '/' : '') },
+      });
+      expect(result.status, result.stderr).toBe(0);
+      expect(fs.existsSync(dbPath)).toBe(mirrored);
+      if (!mirrored) return;
+      const rows = await getDb(dbPath).select().from(schema.memories);
+      expect(rows.map((row) => JSON.parse(row.metadata))).toEqual([{ claudeMemoryFile: '-work/memory/deploy.md' }]);
+      expect(JSON.parse(rows[0]!.tags)).toEqual(['memory-file', 'memory-file:deploy.md']);
+    } finally {
+      closeDb();
+      fs.rmSync(home, { recursive: true, force: true });
+    }
   });
 });

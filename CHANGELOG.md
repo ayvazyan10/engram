@@ -15,6 +15,7 @@ Versioning: [Semantic Versioning](https://semver.org/)
 - Restoring a large backup no longer costs you the sessions that end meanwhile. `engram import` leaves a fifth of the rate limit to the hooks of running AI sessions, and the session hook saves to the database itself when the server refuses it for the rate limit. A restore takes about a minute per 240 memories.
 - With the server on a network address, the hooks no longer send prompts, sessions and the API key to a proxy from your environment.
 - The plugin's hooks fetch the Engram package with your own npm settings, never with the `.npmrc` or `node_modules` of the open project.
+- Nightly upkeep uses the Claude or Codex account of the shell you enabled it in (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). Run `engram nightly enable` once more to apply this. The plugin mirrors the memory files of such a second Claude account too.
 
 ### Changed
 

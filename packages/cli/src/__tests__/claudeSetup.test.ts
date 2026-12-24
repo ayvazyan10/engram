@@ -940,4 +940,17 @@ mv "$LOG.part" "$LOG"
       fs.rmSync(log + '.npx');
     }
   });
+
+  it('mirrors memory files of a second Claude account', async () => {
+    const account = path.join(dir, 'accounts', 'work');
+    const memory = path.join(account, 'projects/-work/memory/deploy.md');
+    const log = await plugin('PostToolUse', { tool_input: { file_path: memory } }, { CLAUDE_CONFIG_DIR: account + '/' });
+    await expect.poll(() => fs.existsSync(log), { timeout: 5000 }).toBe(true);
+    expect(JSON.parse(fs.readFileSync(log, 'utf8')).input).toBe(memory);
+    fs.rmSync(log);
+    // The same folder name inside a project is no memory of Claude Code.
+    await plugin('PostToolUse', { tool_input: { file_path: memory } });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(fs.existsSync(log)).toBe(false);
+  });
 });

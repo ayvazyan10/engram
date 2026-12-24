@@ -113,8 +113,8 @@ Put this entry in `~/.claude.json` for user scope. `~/.claude/settings.json` hol
 | `ENGRAM_RECALL_MIN_SIM` | `0.55` | Minimum similarity for the Claude Code prompt hook, from 0 to 1. Invalid values skip recall. |
 | `ENGRAM_RECALL_MAX_GAP` | `0.05` | Maximum gap from the best qualifying match, from 0 to 1. Invalid values skip recall. |
 | `ENGRAM_API` | Configured server URL | Overrides the REST base URL for the SessionStart check, prompt recall, code hints, memory mirroring and session capture. |
-| `CLAUDE_CONFIG_DIR` | `~/.claude` | Claude Code's own setting for its config folder. When it is set, setup, update and doctor use its `settings.json`, `.claude.json` and `CLAUDE.md`. |
-| `CODEX_HOME` | `~/.codex` | Directory for the managed Codex `AGENTS.md` rules. CLI setup writes the MCP entry to `~/.codex/config.toml`. |
+| `CLAUDE_CONFIG_DIR` | `~/.claude` | Claude Code's own setting for its config folder. When it is set, setup, update and doctor use its `settings.json`, `.claude.json` and `CLAUDE.md`, the hooks also mirror the memory files in it, and `engram nightly enable` keeps it in the schedule. |
+| `CODEX_HOME` | `~/.codex` | Directory for the managed Codex `AGENTS.md` rules. CLI setup writes the MCP entry to `~/.codex/config.toml`. `engram nightly enable` keeps it in the schedule. |
 
 The CLI reads `dbPath` and `indexPath` from `${ENGRAM_HOME}/config.json` and exports them to the server it starts. Its one-shot cloud commands also use the configured database directly. `engram map` prefers a nonempty `ENGRAM_DB_PATH` over `dbPath` and uses `ENGRAM_NAMESPACE` or the Git project independently of the CLI’s `namespace` setting.
 
@@ -490,7 +490,7 @@ At 04:30 local time, Engram goes through the projects with waiting work, busiest
 
 Interactive local `engram setup` asks once when it finds a client. The default is **No**. Saying yes sends session and memory text to the selected AI and spends tokens from your subscription. The client can use only Engram’s search, contradiction review and session distillation tools, plus reflection tools on Sundays. Setup with `--non-interactive` or `--npx` and `engram update` skip the question.
 
-Use `engram nightly enable [agent]` to install or replace the schedule on Linux with a working systemd user session or on macOS with a LaunchAgent. If you omit the agent, Engram checks your PATH for `claude-code` (the `claude` command) first, then `codex`. The `nightlyAgent` setting records your choice. `engram nightly disable` removes the schedule and records `off`.
+Use `engram nightly enable [agent]` to install or replace the schedule on Linux with a working systemd user session or on macOS with a LaunchAgent. If you omit the agent, Engram checks your PATH for `claude-code` (the `claude` command) first, then `codex`. The `nightlyAgent` setting records your choice. The schedule keeps `PATH`, `ENGRAM_HOME`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME` of the shell you run this in, so it uses the same account. Run it again after a change. Without such a scheduler the command prints what to schedule yourself. `engram nightly disable` removes the schedule and records `off`.
 
 Start a run by hand with `engram nightly run` while enabled. `engram nightly status` shows the agent, schedule and latest run from `~/.engram/logs/nightly.log`.
 
