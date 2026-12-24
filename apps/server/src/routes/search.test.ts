@@ -106,6 +106,14 @@ describe.each(['/api/search', '/api/recall', '/api/recall/explain'])('POST %s fi
   );
 });
 
+it('sends the name of a hit that its text does not begin with, for the prompt hook', async () => {
+  const [{ memory: named }, { memory: unnamed }] = [await brain.store({ content: 'Search hit', concept: 'web-1', type: 'semantic' }), await brain.store({ content: 'Search hit', type: 'semantic' })];
+  const { results } = (await app.inject({ method: 'POST', url: '/api/search', payload: { query: 'Search hit', threshold: 0, topK: 50 } })).json();
+  const name = (id: string) => results.find((hit: { id: string }) => hit.id === id)?.name;
+  expect([name(named.id), name(unnamed.id)]).toEqual(['web-1', undefined]);
+  await brain.forget(named.id); await brain.forget(unnamed.id);
+});
+
 it('applies filters before emitting any SSE memories', async () => {
   const query = new URLSearchParams({ query: 'query', since: filters.since, until: filters.until });
   for (const tag of filters.tags) query.append('tags', tag);

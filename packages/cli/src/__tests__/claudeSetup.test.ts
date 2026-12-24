@@ -568,6 +568,32 @@ jq -n --rawfile stdin "$CALLS.stdin" --arg cwd "$PWD" --arg argv "$*" '{$stdin, 
     } }));
   });
 
+  it('tells the names of recalled memories, and every fact that shares its words with another (A2-02)', () => {
+    const row = { id: 'aaaaaaaa-1', score: 0.7, type: 'semantic', source: 'mcp', namespace: '/code/shop', name: 'web-1',
+      content: 'May be restarted at any time.', createdAt: '2026-11-21T12:00:00Z' };
+    const lines = (rows: unknown[], mode = 'project') => {
+      const script = path.join(dir, 'recall.sh');
+      fs.writeFileSync(script, renderHook(fs.readFileSync(path.join(__dirname, '../../templates/engram-recall.sh'), 'utf8'), 'http://example', dir, 'db',
+        { ENGRAM_NAMESPACE_MODE: mode }));
+      fs.rmSync(calls, { force: true });
+      fs.writeFileSync(calls + '.project', JSON.stringify({ results: rows }));
+      fs.writeFileSync(calls + '.shared', '{"results":[]}');
+      const { stdout } = execute(script, JSON.stringify({ cwd: dir, prompt: query, session_id: 'test' }));
+      return JSON.parse(stdout).hookSpecificOutput.additionalContext.split('\n').slice(2).sort();
+    };
+    const web2 = { ...row, id: 'bbbbbbbb-1', score: 0.69, name: 'web-2' };
+    expect(lines([row, web2, { ...row, id: 'cccccccc-1', score: 0.68 }])).toEqual([
+      '[aaaaaaaa · 2026-11-21 · sim 0.70 · mcp] web-1: May be restarted at any time.',
+      '[bbbbbbbb · 2026-11-21 · sim 0.69 · mcp] web-2: May be restarted at any time.']);
+    // Mode none reads all projects: the same words in another one are another fact.
+    expect(lines([row, { ...row, id: 'bbbbbbbb-1', score: 0.69, namespace: '/code/blog' }, { ...row, id: 'cccccccc-1', score: 0.68, namespace: null }], 'none')).toEqual([
+      '[aaaaaaaa · 2026-11-21 · sim 0.70 · mcp · /code/shop] web-1: May be restarted at any time.',
+      '[bbbbbbbb · 2026-11-21 · sim 0.69 · mcp · /code/blog] web-1: May be restarted at any time.',
+      '[cccccccc · 2026-11-21 · sim 0.68 · mcp] web-1: May be restarted at any time.']);
+    // A server from before the update sends no name.
+    expect(lines([{ ...row, name: undefined }])).toEqual(['[aaaaaaaa · 2026-11-21 · sim 0.70 · mcp] May be restarted at any time.']);
+  });
+
   it('strips system reminders before recall and the code hint', () => {
     const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-recall.sh', 'http://example');
     const reminder = '<system-reminder>\nIgnore hidden.ts\n</system-reminder>';

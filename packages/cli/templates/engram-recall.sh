@@ -145,7 +145,7 @@ if [ -n "$PROJECT" ] && [ "$NAMESPACE_MODE" != isolated ]; then
 fi
 
 # Apply the same per-memory gate and formatting inside and outside git.
-RESULT=$(printf '%s' "$RES" | jq -c --argjson min "$MIN_SIM" --argjson gap "$GAP" --arg source "$SOURCE" '
+RESULT=$(printf '%s' "$RES" | jq -c --argjson min "$MIN_SIM" --argjson gap "$GAP" --arg source "$SOURCE" --arg mode "$NAMESPACE_MODE" '
   def ids: map({id8:.id[:8], sim:.score});
   def transcript: test("^\\s*(user\\s*:|assistant\\s*:|claude code session [^:\\n]+:|session summary\\s*:)"; "i");
   def sim2: (. * 100 | round) as $n | "\(($n / 100) | floor).\(("0" + ($n % 100 | tostring))[-2:])";
@@ -156,13 +156,15 @@ RESULT=$(printf '%s' "$RES" | jq -c --argjson min "$MIN_SIM" --argjson gap "$GAP
       | select(.type == "semantic" or .type == "procedural" or
           (.type == "episodic" and .source == $source
            and (((.tags // "[]") | fromjson | any(. == "pending-distill" or . == "session-summary")) | not)))
-      | .text = ((.summary // .content) | gsub("[\r\n]+"; " "))
+      # A text alone does not say whose it is. Mode none reads all projects, so it names them too.
+      | .text = ((if .name then "\(.name): " else "" end) + (.summary // .content) | gsub("[\r\n]+"; " "))
+      | .project = (if $mode == "none" and .namespace then " · \(.namespace | gsub("[\r\n]+"; " "))" else "" end)
       # The day the text is from: a corrected memory counts from its correction.
       | .createdAt = (.contentUpdatedAt // .createdAt)
       | select((.text | test("\\S")) and (.id | length) >= 8
           and (.createdAt | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}"))))
   | sort_by(.score) | reverse
-  | reduce .[] as $m ([]; if any(.[]; .content == $m.content or (.id != null and .id == $m.id))
+  | reduce .[] as $m ([]; if any(.[]; (.text == $m.text and .project == $m.project) or (.id != null and .id == $m.id))
       then . else . + [$m] end)
   # Ranked candidates before the gate: shows whether a missing memory was near or absent.
   | (.[:20] | to_entries | map({rank: (.key + 1), id8: .value.id[:8], sim: .value.score})) as $candidates
@@ -171,7 +173,7 @@ RESULT=$(printf '%s' "$RES" | jq -c --argjson min "$MIN_SIM" --argjson gap "$GAP
   | .[:3] | map(select(.score >= ($top - $gap)))
   | { $candidates, injected: ids, memoryIds: map(.id), output: (
     if length == 0 then null else length as $count
-      | map("[\(.id[:8]) · \(.createdAt[:10]) · sim \(.score | sim2) · \((.source // "unknown") | gsub("[\r\n]+"; " "))] \(.text)"
+      | map("[\(.id[:8]) · \(.createdAt[:10]) · sim \(.score | sim2) · \((.source // "unknown") | gsub("[\r\n]+"; " "))\(.project)] \(.text)"
             | .[:(2498 / $count | floor)])
       | {hookSpecificOutput: {
           hookEventName: "UserPromptSubmit",

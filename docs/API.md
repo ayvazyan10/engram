@@ -588,7 +588,7 @@ Search, recall, recall explain and recall stream skip memories tagged `auto-stor
 
 ### `POST /api/search`
 
-Search visible memories by retrieval relevance. Each result is a memory row plus `score` (cosine similarity). With hybrid search enabled, keyword matches can rank even below `threshold`.
+Search visible memories by retrieval relevance. Each result is a memory row plus `score` (cosine similarity) and, when the text alone does not say it, `name`: [the name it is told with](ARCHITECTURE.md#what-a-memory-says). `concept` is the stored field. With hybrid search enabled, keyword matches can rank even below `threshold`.
 
 **Request body**
 

@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import type { OutgoingHttpHeaders } from 'node:http';
 import { brain, realtime } from '../index.js';
-import { contentDates, type MemoryType, type RecallOptions } from '@engram-ai-memory/core';
+import { contentDates, memoryName, type MemoryType, type RecallOptions } from '@engram-ai-memory/core';
 import { dropNotGivenFields, strictObjectBody, strictQueryString } from '../lib/strictBody.js';
 
 const filterProperties = {
@@ -97,7 +97,7 @@ export const searchRoutes: FastifyPluginAsync = async (app) => {
       return {
         count: memories.length,
         latencyMs: Date.now() - start,
-        results: memories.map(({ embedding: _embedding, ...memory }) => ({ ...memory, ...contentDates(memory) })),
+        results: memories.map(({ embedding: _embedding, ...memory }) => ({ ...memory, ...contentDates(memory), name: memoryName(memory) })),
       };
     },
   });
