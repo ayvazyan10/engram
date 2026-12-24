@@ -49,9 +49,12 @@ export async function readContent(argv: readonly string[], stdin: AsyncIterable<
  * one kind of memory that ignored the user's isolation setting entirely.
  */
 export async function storeSession(content: string, env: NamespaceEnv): Promise<void> {
+  // The time of the session's last message. Its window can stay open for days, or be opened again just to look.
+  const endedAt = new Date(env['ENGRAM_SESSION_ENDED_AT'] ?? '');
   await storeLocalMemory({
     content,
     type: 'episodic',
+    eventAt: Number.isNaN(endedAt.getTime()) ? undefined : endedAt,
     tags: ['session-summary', 'auto-stored', 'pending-distill'],
     importance: 0.6,
     namespace: env['ENGRAM_NAMESPACE'] || undefined,

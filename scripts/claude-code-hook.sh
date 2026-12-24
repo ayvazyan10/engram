@@ -31,6 +31,12 @@ SUMMARY=$(jq -Rr '
 
 [ ${#SUMMARY} -lt 20 ] && exit 0
 
+# The last answer dates the session, not the closing of its window. Opened again just to look, a session
+# gets lines Claude Code wrote itself.
+ENGRAM_SESSION_ENDED_AT=$(jq -Rr 'fromjson? | objects | select(.type == "assistant")
+  | select(.message.model? != "<synthetic>") | .timestamp | strings' "$TRANSCRIPT_PATH" 2>/dev/null | tail -n 1)
+export ENGRAM_SESSION_ENDED_AT
+
 CONFIG_PATH="${ENGRAM_HOME:-$HOME/.engram}/config.json"
 
 # Read one key from the CLI's config file. Empty when the file is absent or

@@ -13,7 +13,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { NeuralBrain, getDb, closeDb, schema } from '@engram-ai-memory/core';
+import { NeuralBrain, getDb, closeDb, schema, statementDate } from '@engram-ai-memory/core';
 import { cleanupTestDb } from '../test-helpers/cleanupTestDb.js';
 import { resolveDbPath, readContent, storeSession } from '../store-session.ts';
 
@@ -83,6 +83,30 @@ async function* emptyStdin(): AsyncIterable<Buffer> {
 async function* stdinOf(text: string): AsyncIterable<Buffer> {
   yield Buffer.from(text, 'utf8');
 }
+
+describe('the date of a session', () => {
+  const rows = (dbPath: string) => {
+    try { return getDb(dbPath).select().from(schema.memories).all(); } finally { closeDb(); }
+  };
+  const summary = 'Session summary: The billing API runs on port 4901.';
+
+  it('is that of its last message, however late or often its window is closed', async () => {
+    const env = { ENGRAM_DB_PATH: tempDb('ended'), ENGRAM_NAMESPACE_MODE: 'none', ENGRAM_SESSION_ENDED_AT: '2026-01-12T18:00:00.000Z' };
+    await storeSession(summary, env);
+    await storeSession(summary, env);
+    const [row, ...others] = rows(env.ENGRAM_DB_PATH);
+    expect(others).toEqual([]);
+    expect(row!.createdAt > row!.eventAt!).toBe(true);
+    expect(statementDate(row!)).toBe('2026-01-12T18:00:00.000Z');
+  });
+
+  it.each([undefined, '', 'yesterday'])('is today when the hook does not know it (%j)', async (at) => {
+    const env = { ENGRAM_DB_PATH: tempDb('undated'), ENGRAM_NAMESPACE_MODE: 'none', ENGRAM_SESSION_ENDED_AT: at };
+    await storeSession(summary, env);
+    const [row] = rows(env.ENGRAM_DB_PATH);
+    expect(statementDate(row!)).toBe(row!.createdAt);
+  });
+});
 
 describe('storeSession in isolated mode', () => {
   it('stores a default session summary in the current project namespace', async () => {

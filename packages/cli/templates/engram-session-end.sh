@@ -62,6 +62,11 @@ TRANSCRIPT=$(printf '%s' "$INPUT" | jq -er '.transcript_path | if type == "strin
 
 { [ -z "$TRANSCRIPT" ] || [ ! -f "$TRANSCRIPT" ]; } && exit 0
 
+# The last answer dates the session: its window can stay open for days, or be opened again just to
+# look, and then gets lines Claude Code wrote itself. The API would refuse an invalid date.
+ENDED_AT=$(jq -Rr 'fromjson? | objects | select(.type == "assistant") | select(.message.model? != "<synthetic>") | .timestamp
+  | select(try (sub("\\.\\d+Z$"; "Z") | fromdateiso8601 | true) catch false)' "$TRANSCRIPT" | tail -n 1)
+
 # Concatenate the assistant's text messages, keep the tail (most recent).
 # Line by line: a line cut off by a crash must not cost the whole session.
 SUMMARY=$(jq -Rr '
@@ -75,10 +80,11 @@ SUMMARY=$(jq -Rr '
 [ "${#SUMMARY}" -lt 20 ] && exit 0
 
 # jq builds the body, including the namespace selected by the configured mode.
-BODY=$(printf '%s' "Claude Code session ${SESSION_ID:-unknown}: ${SUMMARY}" | jq -Rsc --arg ns "$PROJECT" '
+BODY=$(printf '%s' "Claude Code session ${SESSION_ID:-unknown}: ${SUMMARY}" | jq -Rsc --arg ns "$PROJECT" --arg ended "$ENDED_AT" '
   {content:., type:"episodic", source:"claude-code", importance:0.3,
    tags:["session","session-summary","auto-stored","pending-distill"]}
-  + if $ns == "" then {} else {namespace:$ns} end') || exit 0
+  + if $ns == "" then {} else {namespace:$ns} end
+  + if $ended == "" then {} else {eventAt:$ended} end') || exit 0
 curl -fsS --max-time 5 -X POST "${ENGRAM_API}/api/memory" \
   -H "Content-Type: application/json" -H @- -d "$BODY" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}" >/dev/null
 # Only a failed connection guarantees that the API did not already save it.
@@ -93,6 +99,7 @@ env "${MCP_ENV[@]}" ENGRAM_NAMESPACE_MODE="$NAMESPACE_MODE" ENGRAM_NAMESPACE="$P
   ENGRAM_SOURCE=claude-code node -e '
     const { storeLocalMemory } = require(process.argv[1]);
     const record = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+    if (record.eventAt) record.eventAt = new Date(record.eventAt);
     storeLocalMemory(record, process.env).catch(err => console.error("[engram-session-end]", err.message));
   ' __REPO_PATH__/packages/mcp/dist/store-session.js <<<"$BODY" >/dev/null || true
 exit 0

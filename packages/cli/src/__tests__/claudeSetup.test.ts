@@ -799,6 +799,58 @@ esac
     expect(bodies()[0].content).toContain('We kept the queue in Postgres. Then we fixed the retry counter.');
   });
 
+  describe('the date of a saved session', () => {
+    const said = '2026-01-12T18:00:00.000Z';
+    const line = (type: 'user' | 'assistant', timestamp: unknown, content: string, message = {}) =>
+      JSON.stringify({ type, timestamp, message: { role: type, content, ...message } });
+    /** Opened again two days later: Claude Code notes commands as user lines and its own words as assistant lines. */
+    const reopened = [
+      line('user', '2026-01-12T17:59:00.000Z', 'Which port?'),
+      line('assistant', said, 'The billing API runs on port 4901.'),
+      line('assistant', '2026-01-14T09:00:00.000Z', 'No response requested.', { model: '<synthetic>' }),
+      line('user', '2026-01-14T09:00:05.000Z', '<command-name>/exit</command-name>'),
+      JSON.stringify({ type: 'system', timestamp: '2026-01-14T09:00:06.000Z' }),
+    ];
+    const undated = [undefined, 5, 'yesterday', '2026-13-45T10:00:00.000Z'].map((at) => [line('assistant', at, 'The billing API runs on port 4901.')]);
+    const input = (lines: string[]) => {
+      const transcript = path.join(dir, 'transcript');
+      fs.writeFileSync(transcript, lines.join('\n'));
+      return JSON.stringify({ cwd: dir, session_id: 'test', transcript_path: transcript, reason: 'prompt_input_exit' });
+    };
+
+    it('is that of its last message in the hook of the CLI, with and without the server', () => {
+      const dist = path.join(dir, 'packages/mcp/dist');
+      fs.mkdirSync(dist, { recursive: true });
+      fs.writeFileSync(path.join(dist, 'store-session.js'), `exports.storeLocalMemory = async ({ eventAt }) => {
+        require('node:fs').writeFileSync(process.env.CALLS + '.local', String(eventAt?.toISOString()));
+      };`);
+      const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-session-end.sh', 'http://example', dir);
+      for (const [lines, expected] of [[reopened, said], ...undated.map((lines) => [lines, undefined])] as Array<[string[], string | undefined]>) {
+        fs.rmSync(calls + '.bodies', { force: true });
+        execute(script, input(lines), false, '', { FAIL_CURL: '7' });
+        expect(bodies()[0].content).toContain('port 4901');
+        expect(bodies()[0].eventAt, lines[0]).toBe(expected);
+        expect(fs.readFileSync(calls + '.local', 'utf8')).toBe(String(expected));
+      }
+    });
+
+    it.each(['the plugin', 'the standalone script'])('is that of its last message in %s', async (which) => {
+      const log = path.join(dir, 'ended');
+      fs.writeFileSync(path.join(dir, 'npx'), `#!/bin/bash\ncat > /dev/null\nprintf '%s' "$ENGRAM_SESSION_ENDED_AT" > "${log}.part"\nmv "${log}.part" "${log}"\n`, { mode: 0o755 });
+      const root = path.join(__dirname, '../../../..');
+      const command = JSON.parse(fs.readFileSync(path.join(root, 'plugins/engram/hooks/hooks.json'), 'utf8')).hooks.SessionEnd[0].hooks[0].command as string;
+      for (const [lines, expected] of [[reopened, said], [undated[0]!, '']] as const) {
+        fs.rmSync(log, { force: true });
+        const result = spawnSync('bash', which === 'the plugin' ? ['-c', command] : [path.join(root, 'scripts/claude-code-hook.sh')], {
+          input: input([...lines]), cwd: dir, timeout: 10_000, env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, HOME: dir, ENGRAM_HOME: dir },
+        });
+        expect(result.status).toBe(0);
+        await expect.poll(() => fs.existsSync(log), { timeout: 5000 }).toBe(true);
+        expect(fs.readFileSync(log, 'utf8')).toBe(expected);
+      }
+    });
+  });
+
   it('heals an update missing only the code hint script', () => {
     const script = installHookScript(path.join(__dirname, '../../templates'), dir,
       'engram-session-start.sh', 'http://example', dir);
