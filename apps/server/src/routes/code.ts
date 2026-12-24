@@ -66,21 +66,12 @@ export const codeRoutes: FastifyPluginAsync = async (app) => {
   const dbPath = defaultCodeMapPath(resolveDbPath(process.env['ENGRAM_DB_PATH']));
   let map: CodeMap;
   let db: CodeMap['db'];
-  let areasReady = false;
   app.addHook('onClose', async () => map?.close());
   app.addHook('preHandler', async (req, reply) => {
     const { ns } = (req.method === 'POST' ? req.body : req.query) as Partial<Scope>;
     if (!map && existsSync(dbPath)) {
       map = CodeMap.open(dbPath, 250);
       db = map['db'];
-    }
-    // A first hint during reindexing must not need a write lock for Atlas.
-    if (map && !areasReady && !req.routeOptions.url?.endsWith('/code/hint')) {
-      db.exec(`CREATE TABLE IF NOT EXISTS code_area_overrides (
-        ns TEXT NOT NULL, action TEXT NOT NULL, a TEXT NOT NULL, b TEXT NOT NULL, name TEXT,
-        PRIMARY KEY (ns, action, a, b)
-      )`);
-      areasReady = true;
     }
     if (ns !== undefined && (!map || !brain.canAccessNamespace(ns) ||
       !db.prepare("SELECT 1 FROM nodes WHERE namespace = ? AND kind = 'project'").get(ns))) {
@@ -151,6 +142,11 @@ export const codeRoutes: FastifyPluginAsync = async (app) => {
     if (pair && (!b || b === a)) return reply.code(400).send({ error: 'Two distinct areas are required' });
     if (action === 'rename' && !name?.trim()) return reply.code(400).send({ error: 'A name is required' });
     const updated = db.transaction(() => {
+      // Only here: a first read while an index run holds the write lock must not need one.
+      db.exec(`CREATE TABLE IF NOT EXISTS code_area_overrides (
+        ns TEXT NOT NULL, action TEXT NOT NULL, a TEXT NOT NULL, b TEXT NOT NULL, name TEXT,
+        PRIMARY KEY (ns, action, a, b)
+      )`);
       const { areas } = areaData(map, ns);
       if (action === 'reset') {
         const removed = db.prepare('DELETE FROM code_area_overrides WHERE ns = ? AND (a = ? OR b = ?)').run(ns, a, a);

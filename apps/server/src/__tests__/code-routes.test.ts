@@ -78,6 +78,17 @@ async function read(path: string) {
 }
 
 describe('Atlas Code routes', () => {
+  it('answers a first visit while an index run holds the write lock (D-24)', async () => {
+    const { db } = await index({ [engine]: source, [panel]: '' });
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      expect((await read('projects')).projects).toHaveLength(1);
+      expect((await read('overview?ns=work')).areas.length).toBeGreaterThan(0);
+    } finally { db.exec('ROLLBACK'); }
+    expect((await post({ ns, action: 'rename', a: 'cart', name: 'Basket' })).statusCode).toBe(200);
+    expect((await read('overview?ns=work')).areas.map((a: { name: string }) => a.name)).toContain('Basket');
+  });
+
   it('returns area, folder and file descriptions only in the contracted fields', async () => {
     await index({
       'AGENTS.md': [
