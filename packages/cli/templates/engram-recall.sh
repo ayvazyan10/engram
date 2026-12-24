@@ -13,9 +13,10 @@
 
 DEFAULT_API='__API_BASE__'
 ENGRAM_API="${ENGRAM_API:-$DEFAULT_API}"
-# A proxy named in the environment must not see requests to the local server.
+# A proxy named in the environment must not see requests to this server, whatever address it has.
+host=${DEFAULT_API#*://}; host=${host%:*}; host=${host#\[}; host=${host%\]}
 no_proxy="${no_proxy:-$NO_PROXY}"
-[ "$no_proxy" = "*" ] || export no_proxy="${no_proxy:+$no_proxy,}localhost,127.0.0.1,::1"
+[ "$no_proxy" = "*" ] || export no_proxy="${no_proxy:+$no_proxy,}localhost,127.0.0.1,::1,$host"
 MIN_SIM="${ENGRAM_RECALL_MIN_SIM:-0.55}"
 GAP="${ENGRAM_RECALL_MAX_GAP:-0.05}"
 SOURCE="${ENGRAM_SOURCE:-claude-code}"

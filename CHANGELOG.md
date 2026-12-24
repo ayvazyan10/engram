@@ -13,6 +13,7 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 - The session hook no longer shows the text of a session, and the prompt hook no longer shows recalled memories, in the process list that other users of the computer can read.
 - Restoring a large backup no longer costs you the sessions that end meanwhile. `engram import` leaves a fifth of the rate limit to the hooks of running AI sessions, and the session hook saves to the database itself when the server refuses it for the rate limit. A restore takes about a minute per 240 memories.
+- With the server on a network address, the hooks no longer send prompts, sessions and the API key to a proxy from your environment.
 
 ### Changed
 

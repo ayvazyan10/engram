@@ -24,6 +24,7 @@ import {
   writeJsonConfig,
   CLAUDE_HOOKS,
 } from '../claudeSetup.ts';
+import { serverUrl } from '../serverControl.ts';
 
 describe('renderHook', () => {
   it('replaces every API-base placeholder', () => {
@@ -796,11 +797,14 @@ esac
   });
 
   it.each([
-    [{ no_proxy: 'corp.example' }, 'corp.example,localhost,127.0.0.1,::1'],
-    [{ no_proxy: undefined, NO_PROXY: 'corp.example' }, 'corp.example,localhost,127.0.0.1,::1'],
-    [{ no_proxy: undefined, NO_PROXY: undefined }, 'localhost,127.0.0.1,::1'],
-    [{ no_proxy: '*' }, '*'],
-  ])('keeps requests to the local server away from a proxy: %j', (env, expected) => {
+    ['127.0.0.1', { no_proxy: 'corp.example' }, 'corp.example,localhost,127.0.0.1,::1,127.0.0.1'],
+    ['127.0.0.1', { no_proxy: undefined, NO_PROXY: 'corp.example' }, 'corp.example,localhost,127.0.0.1,::1,127.0.0.1'],
+    ['127.0.0.1', { no_proxy: undefined, NO_PROXY: undefined }, 'localhost,127.0.0.1,::1,127.0.0.1'],
+    ['127.0.0.1', { no_proxy: '*' }, '*'],
+    ['192.168.1.20', { no_proxy: 'corp.example' }, 'corp.example,localhost,127.0.0.1,::1,192.168.1.20'],
+    ['studio.lan', { no_proxy: undefined, NO_PROXY: undefined }, 'localhost,127.0.0.1,::1,studio.lan'],
+    ['fd00::20', { no_proxy: undefined, NO_PROXY: undefined }, 'localhost,127.0.0.1,::1,fd00::20'],
+  ])('keeps requests to the server at %s away from a proxy: %j', (host, env, expected) => {
     const memory = path.join(dir, '.claude/projects/-work/memory/deploy.md');
     fs.mkdirSync(path.dirname(memory), { recursive: true });
     fs.writeFileSync(memory, 'Deploys go through the release branch.');
@@ -814,7 +818,7 @@ esac
     };
     for (const [file, input] of Object.entries(inputs)) {
       fs.rmSync(calls + '.no_proxy', { force: true });
-      const script = installHookScript(path.join(__dirname, '../../templates'), dir, file, 'http://127.0.0.1:1', dir);
+      const script = installHookScript(path.join(__dirname, '../../templates'), dir, file, serverUrl(host, 1), dir);
       expect(execute(script, input, false, '', { CLAUDE_CONFIG_DIR: '', ...env }).status).toBe(0);
       const seen = fs.readFileSync(calls + '.no_proxy', 'utf8').trim().split('\n');
       expect(new Set(seen), file).toEqual(new Set([expected]));
