@@ -229,6 +229,8 @@ if (require.main === module) {
   });
 
   process.on('uncaughtException', (err: unknown) => {
+    // The client is gone. Reporting that to the same broken pipe would raise the next EPIPE, forever.
+    if ((err as NodeJS.ErrnoException | null)?.code === 'EPIPE') return void shutdown('EPIPE');
     console.error('[engram-mcp] uncaught exception:', err);
   });
 
