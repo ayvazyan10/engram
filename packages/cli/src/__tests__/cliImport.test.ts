@@ -27,6 +27,8 @@ let responseStatus: number;
 let refuseNext: number;
 /** The rate limit of the stand-in: `max` requests per 1.5 seconds, 0 for none. */
 let limit: { max: number; count: number; resetAt: number; lowest: number };
+/** How far the clock of the stand-in is off. */
+let clockMs: number;
 
 const runImport = (input: string, args: string[] = []): Promise<{ status: number | null; stdout: string; stderr: string }> =>
   new Promise((resolve, reject) => {
@@ -52,6 +54,7 @@ beforeEach(async () => {
   responseStatus = 201;
   refuseNext = 0;
   limit = { max: 0, count: 0, resetAt: 0, lowest: Infinity };
+  clockMs = 0;
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'engram-import-'));
   server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
@@ -73,7 +76,8 @@ beforeEach(async () => {
         const remaining = limit.max - ++limit.count;
         limit.lowest = Math.min(limit.lowest, remaining);
         res.setHeader('X-RateLimit-Limit', limit.max).setHeader('X-RateLimit-Remaining', remaining)
-          .setHeader('X-RateLimit-Reset', Math.ceil(limit.resetAt / 1000));
+          .setHeader('X-RateLimit-Reset', Math.ceil((limit.resetAt + clockMs) / 1000))
+          .setHeader('Date', new Date(Date.now() + clockMs).toUTCString());
       }
       res.writeHead(responseStatus, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ count: records.length }));
@@ -127,8 +131,9 @@ describe('import', () => {
     expect(result.stdout).toContain('Imported: 3  Skipped: 0');
   });
 
-  it('leaves a fifth of the rate limit to the hooks of AI sessions', async () => {
+  it.each([0, 3_600_000, -3_600_000])('leaves a fifth of the rate limit to the hooks of AI sessions (server clock off by %i ms)', async (off) => {
     limit.max = 10;
+    clockMs = off;
     const result = await runImport(JSON.stringify({ memories: Array.from({ length: 12 }, (_, i) => ({ content: `Fact ${i}` })) }));
 
     expect(result.status, result.stderr).toBe(0);
