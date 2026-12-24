@@ -198,7 +198,7 @@ Retrieval relevance uses cosine similarity by default. With hybrid search and ke
 
 One rule, `statementDate` in core, says which of two memories is newer. `keep_newest` and `keep_oldest`, ranking, Review, the session digest, reflection prompts, the code map and the dates an AI is shown all use it:
 
-1. The last correction of the text, or the last time the same text was stored again (`contentUpdatedAt` in the metadata). Reading the same notes or backup in again does not count, nor does a known fact that an AI finds in an old session: it may only have repeated there what recall showed it.
+1. The last correction of the text, or the last time the same text was stored again (`contentUpdatedAt` in the metadata). Reading the same notes or backup in again does not count, nor does a known fact that an AI finds in an old session: it may only have repeated there what recall showed it. A session that ends once more with the same text was only opened again, and does not count either.
 2. Otherwise the date of what the text was taken from (`eventAt`) if that is before the day it was stored: the event, the session a fact was extracted from, the newest of the merged events, or the memory in a backup. A session counts from its last answer, not from the closing of its window.
 3. Otherwise the day it was stored (`createdAt`).
 

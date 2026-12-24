@@ -476,6 +476,16 @@ it('does not count a known fact found in an old session as said again', async ()
   expect(newestOf(old.id, decision.id)).toBe(decision.id);
 });
 
+it('does not make a raw session newer when its window is closed a second time', async () => {
+  const session = { content: 'Session summary: The billing API runs on port 4901', tags: ['session-summary', 'pending-distill'] };
+  const { memory: first } = await brain.store(session);
+  getDb().update(schema.memories).set({ createdAt: daysAgo(3), eventAt: daysAgo(4) }).run();
+  const { memory, deduplicated } = await brain.store(session);
+  expect(deduplicated).toBe(true);
+  expect(memory.id).toBe(first.id);
+  expect(statementDate(memory).slice(0, 10)).toBe(day(4));
+});
+
 it('names the open conflicts of a text that is stored again', async () => {
   brain.updateContradictionConfig({ enabled: true });
   const old = (await brain.store({ content: 'The service listens on port 4901', type: 'semantic' })).memory;

@@ -1264,9 +1264,10 @@ export class NeuralBrain {
     const oldTags: string[] = JSON.parse(existing.tags);
     const newTags: string[] = JSON.parse(record.tags ?? '[]');
     // Said again, it holds anew, and an event happened again. Not when notes, a backup or an old session are
-    // read, nor within a second (a retry), nor when a reflection repeats an insight from the same memories.
+    // read, nor within a second (a retry), nor when a reflection repeats an insight from the same memories, nor
+    // when a session ends once more with the same text: it was only opened again.
     const saidAt = statementDate(record as Memory);
-    const saidAgain = !extracted && !['import', 'reflection'].includes(record.source ?? '')
+    const saidAgain = !extracted && !newTags.includes('pending-distill') && !['import', 'reflection'].includes(record.source ?? '')
       && Date.parse(saidAt) - Date.parse(statementDate(existing)) >= 1000;
     // An event still to come keeps its day, unless the repetition gives one.
     const comingUp = record.eventAt === record.createdAt && Date.parse(existing.eventAt ?? '') > Date.parse(record.createdAt!);
