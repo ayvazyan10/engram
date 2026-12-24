@@ -623,7 +623,7 @@ Optional integer `limit` (1–100, default 20). Returns text with a JSON list of
 
 #### `complete_distill`
 
-Pass the full raw session memory `id` returned by `get_distill_tasks` and `facts` (array, up to 100). A conversation’s `sessionId` and the ID of a REST session are different identifiers. Each fact requires nonblank `content` (string). Optional fields are `type` (episodic, semantic or procedural, default semantic), `importance` (number 0–1), `tags` (string array) and `global` (boolean). Project facts use the source session’s namespace when set. Every fact is dated by its session, so a decision made since then stays the newer one. A fact that is known already keeps its date. An empty list archives the session without retaining facts. Returns `{ id, storedIds, discardedIds, archived, message }`. If a later fact fails, earlier writes may remain and the raw session stays pending.
+Pass the full raw session memory `id` returned by `get_distill_tasks` and `facts` (array, up to 100). A conversation’s `sessionId` and the ID of a REST session are different identifiers. Each fact requires nonblank `content` (string). Optional fields are `type` (episodic, semantic or procedural, default semantic), `importance` (number 0–1), `tags` (string array) and `global` (boolean). Facts go to the project of their session. A session without a project, for example one in your home folder, gives facts that every project sees. Every fact is dated by its session, so a decision made since then stays the newer one. A fact that is known already keeps its date. An empty list archives the session without retaining facts. Returns `{ id, storedIds, discardedIds, archived, message }`. If a later fact fails, earlier writes may remain and the raw session stays pending.
 
 ---
 

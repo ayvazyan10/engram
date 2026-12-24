@@ -153,6 +153,14 @@ describe('complete_distill', () => {
     expect(notifyWrite).toHaveBeenCalledTimes(3);
   });
 
+  it('keeps the facts of a session without a project available everywhere (B2-04)', async () => {
+    const id = seed(null);
+    await call('complete_distill', { id, facts: [{ content: 'The office printer needs driver 7' }] });
+    expect(rows()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ content: 'The office printer needs driver 7', namespace: null }),
+    ]));
+  });
+
   it.each(['missing', 'untagged', 'foreign', 'archived'] as const)('refuses %s ids without storing facts', async (kind) => {
     const id = kind === 'missing' ? randomUUID()
       : seed(kind === 'foreign' ? 'other' : 'project', kind === 'untagged' ? [] : ['pending-distill'],

@@ -44,6 +44,13 @@ Versioning: [Semantic Versioning](https://semver.org/)
 - Review: "Pin" and "Tag" work for a selection in which a memory has been archived elsewhere. That memory is skipped.
 - Dashboard: a memory that an AI stores right after you edited, tagged or archived something appears in the list and on the map.
 - API: `null` in an edit no longer clears importance, tags and concept, and `null` in a settings update no longer turns automatic cleanup off or sets a threshold to 0. On every route `null` in an optional field and an empty `namespace` count as not given, so a memory stored with `"namespace": ""` is found.
+- Cloud sync: after a move to a new Postgres, memories, links and sessions of a computer you no longer use arrive completely, not only the first 500 of each. If you moved with 0.21.0, the next sync sends the missing links and sessions once.
+- Cloud sync: when the Postgres behind the same address was lost and set up again, or a memory in it is missing, every device sends everything it holds again, also while it keeps running. Until now only new memories arrived, and the status said all was fine. A memory deleted by hand in Postgres comes back this way. Forget it in Engram instead.
+- Cloud sync: the first sync finishes on a slow line again. Since 0.21.0 every page had 30 seconds, too little for 500 long sessions below about 1 Mbit/s, and it started over each time.
+- Facts from a session outside a project, such as one in your home folder, stay available everywhere. They used to land in whichever project cleared the upkeep, and were missing at home.
+- Code map: an AI that works in a linked worktree and passes absolute paths gets answers for them, and its `code_refs` appear at the function they name.
+- Code map: `impact` finds what imports a Python file whose package lies under `src/`, `backend/` or another folder. It said that nothing depends on it. The map rebuilds itself at the next start or commit.
+- Code map: `who_calls`, `impact` and the Code page say how many callers they had to leave out because more than three definitions share the name (`unassigned`). They used to answer that nobody calls it.
 
 ### Changed
 

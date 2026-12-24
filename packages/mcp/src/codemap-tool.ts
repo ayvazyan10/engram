@@ -122,11 +122,29 @@ function slim(n: CodeNodeRef, omitPath = false) {
   };
 }
 
-/** A path as the map stores it: relative to the project root. A symbol name comes back unchanged. */
+/** The checkout a path lies in, and the main folder of its repository. They differ in a linked worktree. */
+function checkoutOf(file: string): { top: string; repo: string } | undefined {
+  for (let top = file; ; top = path.dirname(top)) {
+    const git = path.join(top, '.git');
+    if (fs.existsSync(git)) {
+      const linked = fs.statSync(git).isFile() && /^gitdir: (.+)[/\\]worktrees[/\\][^/\\]+$/.exec(fs.readFileSync(git, 'utf8').trim())?.[1];
+      if (!linked) return { top, repo: top };
+      const common = path.resolve(top, linked);
+      return { top, repo: path.basename(common) === '.git' ? path.dirname(common) : common };
+    }
+    if (top === path.dirname(top)) return undefined;
+  }
+}
+
+/** A path as the map stores it: relative to the project root, also from a linked worktree. A symbol name comes back unchanged. */
 export function repoPath(namespace: string, name: string): string {
   if (path.isAbsolute(name)) {
     const root = CodeMap.projectCounts(mapPath(), namespace)?.root ?? namespace;
-    return path.relative(root, name).split(path.sep).join('/') || '.';
+    const mapped = checkoutOf(root);
+    const given = checkoutOf(name);
+    const file = mapped && given?.repo === mapped.repo
+      ? path.join(mapped.top, path.relative(given.top, name)) : name;
+    return path.relative(root, file).split(path.sep).join('/') || '.';
   }
   return /^\.\.?\//.test(name) ? path.posix.normalize(name) : name;
 }
@@ -136,6 +154,14 @@ const MAX_RESULTS = 200;
 
 function unknownTarget(name: string) {
   return { message: `"${name}" is not in the code map, so nothing is known about it. Pass a symbol name or a repo-relative file path.` };
+}
+
+/** An empty or short list must not read as "nobody calls it" when calls were left out. */
+function unassignedCallers(unassigned: number, name: string) {
+  return unassigned ? {
+    unassigned,
+    message: `${unassigned} caller${unassigned === 1 ? '' : 's'} cannot be matched to one definition, because more than three share the name (${name}). Search the text for them before you change it.`,
+  } : {};
 }
 
 function runOp(map: CodeMap, namespace: string, a: Args): { result: object; nodes: CodeNodeRef[] } {
@@ -154,28 +180,28 @@ function runOp(map: CodeMap, namespace: string, a: Args): { result: object; node
     }
     case 'who_calls': {
       const symbol = need(a.query, 'query');
-      const { target, callers: all } = map.whoCalls({ namespace, symbol, path: a.path, depth: a.depth });
+      const { target, callers: all, unassigned } = map.whoCalls({ namespace, symbol, path: a.path, depth: a.depth });
       const callers = all.slice(0, a.limit ?? MAX_RESULTS);
       return {
         result: {
           target: target.map((n) => slim(n)),
           callers: callers.map((c) => ({ ...c, node: slim(c.node) })),
           ...(callers.length < all.length ? { truncated: true } : {}),
-          ...(target.length ? {} : unknownTarget(symbol)),
+          ...(target.length ? unassignedCallers(unassigned, symbol) : unknownTarget(symbol)),
         },
         nodes: [...target, ...callers.map((c) => c.node)],
       };
     }
     case 'impact': {
       const name = need(a.query ?? a.path, 'query');
-      const { target, affected: all, truncated } = map.impact({ namespace, target: name, depth: a.depth });
+      const { target, affected: all, truncated, unassigned } = map.impact({ namespace, target: name, depth: a.depth });
       const affected = a.limit ? all.slice(0, a.limit) : all;
       return {
         result: {
           target: target.map((n) => slim(n)),
           affected: affected.map((x) => ({ ...x, node: slim(x.node) })),
           ...(truncated || affected.length < all.length ? { truncated: true } : {}),
-          ...(target.length ? {} : unknownTarget(name)),
+          ...(target.length ? unassignedCallers(unassigned, name) : unknownTarget(name)),
         },
         nodes: [...target, ...affected.map((x) => x.node)],
       };

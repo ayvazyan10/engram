@@ -617,7 +617,7 @@ function registerCompleteDistill({ server, brain, ensureInitialized, syncEngine,
         const discardedIds: string[] = [];
         for (const { global, ...fact } of facts) {
           const result = await brain.store({
-            ...fact, source: clientSource(), namespace: global ? null : session.namespace ?? undefined,
+            ...fact, source: clientSource(), namespace: global ? null : session.namespace,
             // Said in that session: a decision made since is the newer one. An AI may only have repeated
             // there what recall showed it, so a fact that is known already does not get newer.
             eventAt: new Date(statementDate(session)), extracted: true,

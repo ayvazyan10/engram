@@ -212,7 +212,7 @@ Three other questions have their own dates. Lists of what was stored when (`GET 
 
 ### Repository code map
 
-Core exports `CodeMap`, `defaultCodeMapPath` and `codeMapLanguages`. The structural index lives in a separate `codemap.db` beside the memory database. It covers JavaScript and TypeScript (including JSX and TSX), Python, Bash and Markdown headings. The indexer recognizes React component calls and local path aliases.
+Core exports `CodeMap`, `defaultCodeMapPath` and `codeMapLanguages`. The structural index lives in a separate `codemap.db` beside the memory database. It covers JavaScript and TypeScript (including JSX and TSX), Python, Bash and Markdown headings. The indexer recognizes React component calls, local path aliases and Python packages below a folder such as `src/`. If two folders hold the same Python module, it links only an import from below one of them.
 
 A citation such as `src/auth.ts:42` can link a memory to its enclosing symbol. In [MCP code-map results](API.md#mcp-code-map), `lines` can include the original `line` and a changed `now` location. A null `now` means the line can no longer be matched. Index data and links stay local. See [Code map](CONFIGURATION.md#code-map) for indexing and refresh behavior.
 

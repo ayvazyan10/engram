@@ -70,6 +70,7 @@ export const SYMBOL: CodeSymbolDetail = {
     { name: 'learn', path: PATH, symbolKind: 'method', startLine: 210, confidence: 0.9, depth: 1 },
     { name: 'serve', path: 'lib/dev-agent/http.ts', symbolKind: 'function', startLine: 215, confidence: 0.5, depth: 1 },
   ],
+  unassigned: 0,
   impact: [
     { name: 'learn', path: PATH, kind: 'method', depth: 1, confidence: 0.9, via: 'calls' },
     { name: 'http.ts', path: 'lib/dev-agent/http.ts', kind: 'file', depth: 2, confidence: 0.8, via: 'imports conversations.ts' },

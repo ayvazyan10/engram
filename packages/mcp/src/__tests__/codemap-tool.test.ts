@@ -20,7 +20,7 @@ import path from 'path';
 import os from 'os';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { codeMapOffer, codeMapInstruction, getCodeMap, refreshCodeMap } from '../codemap-tool.js';
+import { codeMapOffer, codeMapInstruction, getCodeMap, refreshCodeMap, repoPath } from '../codemap-tool.js';
 import { cleanupTestDb } from '../test-helpers/cleanupTestDb.js';
 
 vi.mock('node:child_process', async (original) => ({
@@ -236,6 +236,27 @@ describe('indexed repository', () => {
     expect(await codeMap({ op: 'who_calls', query: 'helper' })).not.toHaveProperty('truncated');
   });
 
+  it('says how many callers it could not assign to one of many definitions (B2-13)', async () => {
+    const files = ['one', 'two', 'three', 'four'].map((name) => `src/${name}.ts`);
+    for (const file of files) fs.writeFileSync(path.join(repo, file), 'export class Store {\n  flushAll() {}\n}\n');
+    fs.writeFileSync(path.join(repo, 'src/night.ts'), 'export function nightly(store: any) { store.flushAll(); }\n');
+    files.push('src/night.ts');
+    try {
+      await getCodeMap().index({ root: repo, namespace: NAMESPACE, files });
+      for (const op of ['who_calls', 'impact']) {
+        const result = await codeMap({ op, query: 'flushAll' });
+        expect(result).toMatchObject({ unassigned: 1 });
+        expect(result.message).toMatch(/^1 caller cannot be matched to one definition.*flushAll/);
+      }
+    } finally {
+      for (const file of files) fs.rmSync(path.join(repo, file));
+      await getCodeMap().index({ root: repo, namespace: NAMESPACE, files });
+    }
+    const known = await codeMap({ op: 'who_calls', query: 'helper' });
+    expect(known).not.toHaveProperty('unassigned');
+    expect(known).not.toHaveProperty('message');
+  });
+
   it('links absolute code_refs and refuses files outside the project', async () => {
     const root = fs.realpathSync(repo);
     const stored = JSON.parse((await call('store_memory', {
@@ -250,6 +271,31 @@ describe('indexed repository', () => {
     })).text) as { id: string; codeRefsError?: string };
     expect(outside.codeRefsError).toMatch(/must name files of this project/);
     await call('forget', { ids: [outside.id] });
+  });
+
+  it('knows a file of the project by its path in a linked worktree (B2-03)', async () => {
+    const root = path.join(fs.realpathSync(tmpDir), 'worktree-project');
+    const git = (...args: string[]) => execFileSync('git', ['-C', root, '-c', 'user.name=x', '-c', 'user.email=x@example.invalid', ...args], { stdio: 'ignore' });
+    fs.mkdirSync(path.join(root, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'src/auth.ts'), 'export function validateToken() {}\n');
+    git('init'); git('add', '-A'); git('commit', '-m', 'x');
+    const inside = path.join(root, '.claude/worktrees/fix');
+    const beside = path.join(fs.realpathSync(tmpDir), 'worktree-beside');
+    git('worktree', 'add', '-b', 'one', inside); git('worktree', 'add', '-b', 'two', beside);
+    const foreign = path.join(root, 'vendor/other');
+    fs.mkdirSync(foreign, { recursive: true });
+    execFileSync('git', ['init', foreign], { stdio: 'ignore' });
+    // The project's namespace is its folder, or a name the user chose.
+    for (const namespace of [root, 'worktree-name']) {
+      await getCodeMap().index({ root, namespace });
+      for (const checkout of [root, inside, beside]) {
+        expect(repoPath(namespace, path.join(checkout, 'src/auth.ts'))).toBe('src/auth.ts');
+        expect(repoPath(namespace, path.join(checkout, 'src/new/file.ts'))).toBe('src/new/file.ts');
+        expect(repoPath(namespace, checkout)).toBe('.');
+      }
+      expect(repoPath(namespace, path.join(foreign, 'src/auth.ts'))).toBe('vendor/other/src/auth.ts');
+      expect(repoPath(namespace, '/etc/hosts')).toMatch(/^\.\.\//);
+    }
   });
 
   it('outline returns the project without a path and a file with one', async () => {

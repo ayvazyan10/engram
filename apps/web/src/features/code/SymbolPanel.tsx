@@ -19,20 +19,31 @@ function where(path: string, here: string): string {
 }
 
 export function SymbolHead({ detail }: { detail: CodeSymbolDetail }) {
-  const { symbol, callers } = detail;
+  const { symbol, callers, unassigned } = detail;
   return (
     <div className="cd-sym-h">
       <span className="cd-quiet">{symbol.symbolKind}</span>
       <h2>{symbol.name}</h2>
       <span className="cd-chip">{lineSpan(symbol.startLine, symbol.endLine)}</span>
-      <span className="cd-chip">{plural(callers.length, 'caller')}</span>
+      <span className="cd-chip">{plural(callers.length + unassigned, unassigned ? 'possible caller' : 'caller')}</span>
     </div>
+  );
+}
+
+/** Callers the map had to leave out, so that a short list is not taken for the whole one. */
+function Unassigned({ detail: { symbol, callers, unassigned } }: { detail: CodeSymbolDetail }) {
+  if (!unassigned) return null;
+  return (
+    <p className={callers.length ? 'cd-legend' : 'cd-empty'}>
+      {plural(unassigned, 'caller')} of {symbol.name} cannot be matched to one definition, because more than three share this name. Search the code for the name before you change it.
+    </p>
   );
 }
 
 /** "Who calls it": direct callers, most certain first. */
 export function Callers({ detail }: { detail: CodeSymbolDetail }) {
-  const { callers, symbol } = detail;
+  const { callers, symbol, unassigned } = detail;
+  if (callers.length === 0 && unassigned) return <Unassigned detail={detail} />;
   if (callers.length === 0) {
     return <p className="cd-empty">Nothing in the map calls {symbol.name}. It may be an entry point, called by name from outside, or unused.</p>;
   }
@@ -62,6 +73,7 @@ export function Callers({ detail }: { detail: CodeSymbolDetail }) {
           </span>
         ))}
       </p>
+      <Unassigned detail={detail} />
     </>
   );
 }

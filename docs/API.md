@@ -1665,7 +1665,7 @@ Pass `ns` and a repository-relative `path` to get `{file, outline, memories}`. T
 
 ### `GET /api/code/symbol`
 
-Pass `ns`, `path` and `name`. An optional positive integer `line` selects a definition by its starting line. If no start line matches, the first definition wins. The response includes `{symbol, callers, impact, memories}` with direct callers and impact to depth two.
+Pass `ns`, `path` and `name`. An optional positive integer `line` selects a definition by its starting line. If no start line matches, the first definition wins. The response includes `{symbol, callers, unassigned, impact, memories}` with direct callers and impact to depth two.
 
 Replace the project, file, symbol and line in this example with values from your index.
 
@@ -2095,13 +2095,13 @@ Set `ENGRAM_CODEMAP=1` in the MCP server environment. Fresh CLI setup enables it
 | `op` | Other arguments | Result |
 |---|---|---|
 | `where` | Required name `query`. Optional `kind` (`project`, `module`, `file` or `symbol`) and `limit` (1–100, default 20) | `nodes` and up to five `suggestions` on a miss |
-| `who_calls` | Required symbol `query`. Optional file `path`, `depth` (1–5, default 1) and `limit` (1–100, otherwise at most 200) | `target`, `callers`, `truncated?` |
-| `impact` | Symbol or file in `query`, or a file in `path` if `query` is omitted. Optional `depth` (1–5, default 2) and `limit` (1–100, otherwise at most 200) | `target`, `affected`, `truncated?` |
+| `who_calls` | Required symbol `query`. Optional file `path`, `depth` (1–5, default 1) and `limit` (1–100, otherwise at most 200) | `target`, `callers`, `truncated?`, `unassigned?` |
+| `impact` | Symbol or file in `query`, or a file in `path` if `query` is omitted. Optional `depth` (1–5, default 2) and `limit` (1–100, otherwise at most 200) | `target`, `affected`, `truncated?`, `unassigned?` |
 | `outline` | Optional repository-relative file or directory `path`. Omit for the project. | `node` and `children` |
 
 Use only the documented keys. Depths and limits are integers. All operations accept `memory_limit` (0–10, default 3). Results include `memories` with previews of up to 160 characters and `moreMemories` when additional matches remain. Set `memory_limit` to 0 to skip the lookup. For symbol queries, matching symbol references precede file-level matches. Within each group explicit links come first, then memories with a newer text.
 
-Paths may also be absolute or start with `./`. `truncated: true` means that more nodes depend on the target than the answer lists. An unknown target comes with a `message` saying that it is not in the code map.
+Paths may also be absolute or start with `./`. An absolute path into a linked worktree of the project means the same file in the indexed checkout. `truncated: true` means that more nodes depend on the target than the answer lists. `unassigned` counts callers that are not listed, because more than three definitions share the name they call and the map cannot tell which one is meant. A `message` says so. Search the text for these. An unknown target comes with a `message` saying that it is not in the code map.
 
 With the same flag, `store_memory` accepts up to 20 `code_refs`, each with a nonempty repository-relative `path` and optional `symbol`. A path outside the project is reported in `codeRefsError`. For example, link a decision to the function it concerns.
 

@@ -21,7 +21,7 @@
  * which live entirely outside this class.
  */
 
-import { and, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { getDb, schema } from '../db/index.js';
 import type { MemoryConnection } from '../db/schema.js';
 import type { PgMemory, PgMemoryConnection, PgSession } from '../db/pg/schema.js';
@@ -113,6 +113,7 @@ export class SyncEngine {
   private pgClient: PgSyncClient | null = null;
   private connectingPromise: Promise<void> | null = null;
   private checkedEmbeddingModel: string | null = null;
+  private databaseSetupTime: string | null = null;
   private encryptionManager: EncryptionManager | null = null;
 
   private intervalTimer: NodeJS.Timeout | null = null;
@@ -238,7 +239,10 @@ export class SyncEngine {
     const unsent = this.debounceTimer !== null && Date.now() >= this.nextRetryAt;
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([
-      this.stop().then(() => (unsent ? this.sync().catch(() => {}) : undefined)).then(() => this.disconnect()),
+      this.stop().then(() => (unsent ? this.sync().catch(() => {}) : undefined)).then(() => {
+        this.disposed = true;
+        return this.disconnect();
+      }),
       new Promise((resolve) => { timer = setTimeout(resolve, DISPOSE_TIMEOUT_MS); }),
     ]);
     clearTimeout(timer);
@@ -246,10 +250,12 @@ export class SyncEngine {
   }
 
   private async disconnect(): Promise<void> {
-    this.disposed = true;
     const conn = this.pgConn;
     this.pgConn = null;
     this.pgClient = null;
+    this.connectingPromise = null;
+    this.encryptionManager = null;
+    this.checkedEmbeddingModel = null;
     await conn?.close().catch(() => {});
   }
 
@@ -319,6 +325,8 @@ export class SyncEngine {
     if (this.disposed) {
       throw new Error('SyncEngine has been disposed; create a new instance to sync again.');
     }
+    // Set up again since we connected: its tables, its encryption key and our progress need a fresh look.
+    if (this.pgClient && await this.pgClient.getSetupTime() !== this.databaseSetupTime) await this.disconnect();
     if (this.pgClient) {
       await this.checkEmbeddingModelCompatibility(skipEmbeddingModelCheck);
       return this.pgClient;
@@ -343,17 +351,13 @@ export class SyncEngine {
         requireUnencrypted: !this.config.encryptionKey,
       });
       await this.checkEmbeddingModelCompatibility(skipEmbeddingModelCheck);
+      this.databaseSetupTime = await this.pgClient.getSetupTime();
       await this.initializeEncryption();
       await this.detectRestoredBackup();
+      await this.detectEmptiedPostgres();
       initializeAccessQueue(this.db, this.syncId);
     } catch (err) {
-      this.connectingPromise = null;
-      const conn = this.pgConn;
-      this.pgConn = null;
-      this.pgClient = null;
-      this.encryptionManager = null;
-      this.checkedEmbeddingModel = null;
-      if (conn) await conn.close().catch(() => {});
+      await this.disconnect();
       throw err;
     }
   }
@@ -421,6 +425,33 @@ export class SyncEngine {
     resetDeviceId();
     this.deviceId = getDeviceId();
     writeCursor(this.db, this.syncId, { pullCursor: null });
+  }
+
+  /**
+   * The progress in `sync_state` belongs to an address. Send and fetch
+   * everything if another database answers there now, or if it lacks a memory
+   * we sent before or received from it: it was emptied, or 0.21.0 left out
+   * other devices' rows.
+   */
+  private async detectEmptiedPostgres(): Promise<void> {
+    const key = `sync_database:${this.syncId}`;
+    const value = this.databaseSetupTime;
+    const known = this.db.select().from(schema.localMeta).where(eq(schema.localMeta.key, key)).get()?.value;
+    const lastPushAt = readCursor(this.db, this.syncId)?.lastPushAt;
+    if (lastPushAt) {
+      const { id, updatedAt, deviceId } = schema.memories;
+      const exchanged = this.db.select({ id }).from(schema.memories)
+        .where(or(ne(deviceId, this.deviceId), lt(updatedAt, lastPushAt))).all().map((row) => row.id);
+      if ((known && known !== value) || (await this.pgClient!.missingMemoryIds(exchanged)).length > 0) {
+        console.warn('[engram] Postgres was set up again, or lacks memories that were synced before. ' +
+          'Everything on this device is sent again.');
+        writeCursor(this.db, this.syncId, { lastPushAt: null, pullCursor: null });
+      }
+    }
+    if (value && value !== known) {
+      this.db.insert(schema.localMeta).values({ key, value })
+        .onConflictDoUpdate({ target: schema.localMeta.key, set: { value } }).run();
+    }
   }
 
   /**
@@ -500,9 +531,10 @@ export class SyncEngine {
       startCursor,
       LOCAL_BATCH_SIZE
     );
-    // Older clients checkpointed skipped pair collisions. Revisit those edges
-    // once per target, even when both ordinary cursors have moved past them.
-    const pairsKey = `sync_connection_pairs:${this.syncId}`;
+    // Older clients checkpointed skipped pair collisions, and 0.21.0 a first scan
+    // that sent other devices' rows on its first page only. Revisit links and
+    // sessions once per target, even when the ordinary cursors have moved past them.
+    const pairsKey = `sync_first_scan:${this.syncId}`;
     const pairScan = this.db.select({ value: schema.localMeta.value }).from(schema.localMeta)
       .where(eq(schema.localMeta.key, pairsKey)).get();
     let appliedEdge = false;
@@ -534,6 +566,15 @@ export class SyncEngine {
       pairScan?.value === 'done' ? startCursor : null,
       LOCAL_BATCH_SIZE
     );
+    if (appliedEdge) await this.config.onIndexRebuildNeeded?.();
+    const sessions = await drainPushBatches(
+      (c) => selectSessionsBatch(this.db, c, LOCAL_BATCH_SIZE, this.deviceId, overlapMs),
+      (rows) => client.pushSessions(encryptSessionsForPush(this.encryptionManager, rows)),
+      (row) => row.updatedAt,
+      (row) => row.id,
+      pairScan ? startCursor : null,
+      LOCAL_BATCH_SIZE
+    );
     if (pairScan?.value !== 'done') {
       // A concurrent pull can rekey another edge while this scan is in flight.
       // Acknowledge only the scan we started, so that edge stays eligible.
@@ -542,15 +583,6 @@ export class SyncEngine {
         setWhere: eq(schema.localMeta.value, pairScan?.value ?? 'done'),
       }).run();
     }
-    if (appliedEdge) await this.config.onIndexRebuildNeeded?.();
-    const sessions = await drainPushBatches(
-      (c) => selectSessionsBatch(this.db, c, LOCAL_BATCH_SIZE, this.deviceId, overlapMs),
-      (rows) => client.pushSessions(encryptSessionsForPush(this.encryptionManager, rows)),
-      (row) => row.updatedAt,
-      (row) => row.id,
-      startCursor,
-      LOCAL_BATCH_SIZE
-    );
 
     const accesses = await this.pushAccessCounters(client);
 

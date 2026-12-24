@@ -8,7 +8,7 @@ import { getParser, languages, type Lang } from './parser.js';
 import type { IndexReport } from './types.js';
 
 // Bump when stored parser observations or resolution rules change.
-const INDEX_FORMAT = 3;
+const INDEX_FORMAT = 4;
 const extensions = new Map<string, Lang>(Object.entries(languages));
 const jsExtensions = Object.keys(languages).filter((ext) => /\.[cm]?[jt]sx?$/.test(ext));
 const ignored = new Set(['node_modules', 'dist', 'build']);

@@ -390,11 +390,16 @@ describe('CodeMap', () => {
     const common = map.whoCalls({ namespace, symbol: 'common' });
     expect(common.target).toHaveLength(4);
     expect(common.callers).toEqual([]);
+    // Four definitions are too many to guess from, but the caller is not hidden (B2-13).
+    expect(common.unassigned).toBe(1);
+    expect(map.impact({ namespace, target: 'common' }).unassigned).toBe(1);
+    expect(map.impact({ namespace, target: 'c.ts' }).unassigned).toBe(1);
+    for (const symbol of ['alpha', 'shared', 'f']) expect(map.whoCalls({ namespace, symbol }).unassigned).toBe(0);
     unlinkSync(join(root, 'legacy.js'));
     await map.index({ root, namespace, files: ['legacy.js'] });
-    expect(map.whoCalls({ namespace, symbol: 'common' }).callers).toMatchObject([
-      { node: { name: 'beta' }, confidence: 0.3 },
-    ]);
+    expect(map.whoCalls({ namespace, symbol: 'common' })).toMatchObject({
+      callers: [{ node: { name: 'beta' }, confidence: 0.3 }], unassigned: 0,
+    });
   });
 
   it('multiplies confidence across hops and resolves default and Python imports', async () => {
@@ -435,6 +440,42 @@ describe('CodeMap', () => {
     await map.index({ root, namespace });
     expect(map.whoCalls({ namespace, symbol: 'loads' }).callers).toEqual([]);
     expect(map.whoCalls({ namespace, symbol: 'tidy_up' }).callers).toMatchObject([{ node: { name: 'run_tool' } }]);
+  });
+
+  it.each(['', 'src/', 'backend/', 'services/api/src/'])('finds what an absolute Python import names under "%s" (B2-09)', async (folder) => {
+    write(`${folder}shop/__init__.py`, '');
+    write(`${folder}shop/config.py`, 'TIMEOUT = 3\n');
+    write(`${folder}shop/client.py`, 'from shop.config import TIMEOUT\nprint(TIMEOUT)\n');
+    write(`${folder}shop/tool.py`, 'import json\nfrom shop import config\n');
+    await map.index({ root, namespace });
+    const affected = (target: string) => map.impact({ namespace, target, depth: 1 }).affected.map((x) => x.node.path);
+    expect(affected(`${folder}shop/config.py`)).toEqual([`${folder}shop/client.py`]);
+    expect(affected(`${folder}shop/__init__.py`)).toEqual([`${folder}shop/tool.py`]);
+  });
+
+  it('does not guess between two folders that hold the same Python module, and prefers the importing one (B2-09)', async () => {
+    for (const service of ['one', 'two']) {
+      write(`${service}/common/config.py`, 'TIMEOUT = 3\n');
+      write(`${service}/common/client.py`, 'from common.config import TIMEOUT\n');
+    }
+    write('three/job.py', 'from common.config import TIMEOUT\n');
+    // The standard library, and a package's own module next to an outside one of that name.
+    write('tools/logging.py', 'x = 1\n');
+    write('tools/run.py', 'import logging\n');
+    write('app/svc/__init__.py', '');
+    write('app/svc/redis.py', 'import redis\n');
+    write('app/svc/cache.py', 'import redis\n');
+    // A flat folder of scripts, and tests beside the source folder.
+    write('backend/settings.py', 'TIMEOUT = 3\n');
+    write('backend/main.py', 'from settings import TIMEOUT\n');
+    write('tests/test_main.py', 'from settings import TIMEOUT\n');
+    await map.index({ root, namespace });
+    const affected = (target: string) => map.impact({ namespace, target, depth: 1 }).affected.map((x) => x.node.path);
+    expect(affected('one/common/config.py')).toEqual(['one/common/client.py']);
+    expect(affected('two/common/config.py')).toEqual(['two/common/client.py']);
+    expect(affected('tools/logging.py')).toEqual([]);
+    expect(affected('app/svc/redis.py')).toEqual([]);
+    expect(affected('backend/settings.py')).toEqual(['backend/main.py', 'tests/test_main.py']);
   });
 
   it('outlines top-level modules, directories and files including nested methods', async () => {
