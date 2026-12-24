@@ -805,17 +805,26 @@ describeWithPg('SyncEngine — multi-device convergence (Phase 2)', () => {
     expect(readMemory('mem-ahead')?.content).toBe('npm run release');
   });
 
-  it.each(['corrected', 'forgotten'])('keeps what an earlier version %s after the clock was put right, and sends it', async (how) => {
+  it.each([
+    // The memory carries a time still to come, or one long before the last push.
+    ['corrected', 'semantic', 2], ['corrected', 'semantic', -5], ['forgotten', 'semantic', 2], ['forgotten', 'semantic', -5],
+    // 0.20 stored facts as events. The first start of this version tags them, before it connects.
+    ['corrected', 'episodic', 2], ['corrected', 'episodic', -5], ['forgotten', 'episodic', -5],
+  ] as const)('keeps what an earlier version %s after the clock was put right, and sends it (%s, %i h)', async (how, type, hours) => {
     const [a, b] = [device(), device()];
-    const ahead = new Date(Date.now() + 2 * 3_600_000).toISOString();
-    insertMemory({ id: 'mem-ahead', deviceId: activateDevice(a), content: 'npm run deploy:old', createdAt: ahead, updatedAt: ahead });
+    const ahead = new Date(Date.now() + hours * 3_600_000).toISOString();
+    const old = { id: 'mem-ahead', type, content: 'npm run deploy:old', createdAt: ahead, updatedAt: ahead };
+    const updated = () => getDb().delete(schema.localMeta).where(eq(schema.localMeta.key, 'untyped_events_protected_v1')).run();
+    insertMemory({ ...old, deviceId: activateDevice(a) });
     await syncAsDevice(a);
     activateDevice(a);
     // 0.20 and 0.21.0 stamped an edit with the time of the clock, here earlier than the memory itself.
     const now = new Date().toISOString();
-    getDb().update(schema.memories).set({ updatedAt: now, ...(how === 'corrected' ? { content: 'npm run release' } : { archivedAt: now }) }).run();
+    const at = hours > 0 ? now : new Date(Date.parse(ahead) - 3_600_000).toISOString();
+    getDb().update(schema.memories).set({ updatedAt: at, ...(how === 'corrected' ? { content: 'npm run release' } : { archivedAt: at }) }).run();
     getDb().update(schema.syncState).set({ lastPushAt: now }).run();
-    const expected = how === 'corrected' ? { content: 'npm run release', archivedAt: null } : { archivedAt: now };
+    updated();
+    const expected = how === 'corrected' ? { content: 'npm run release', archivedAt: null } : { archivedAt: at };
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       await syncAsDevice(a);
@@ -825,11 +834,14 @@ describeWithPg('SyncEngine — multi-device convergence (Phase 2)', () => {
     } finally {
       warn.mockRestore();
     }
-    // The other computer already had the old copy.
-    insertMemory({ id: 'mem-ahead', deviceId: (activateDevice(b), 'device-of-a'), content: 'npm run deploy:old', createdAt: ahead, updatedAt: ahead });
-    await syncAsDevice(b);
-    activateDevice(b);
-    expect(readMemory('mem-ahead')).toMatchObject(expected);
+    // The other computer already had the old copy, and tags it too when it is updated.
+    insertMemory({ ...old, deviceId: (activateDevice(b), 'device-of-a') });
+    updated();
+    for (const next of [b, a]) await syncAsDevice(next);
+    for (const each of [a, b]) {
+      activateDevice(each);
+      expect(readMemory('mem-ahead')).toMatchObject(expected);
+    }
   });
 
   it('does not take a correction that an earlier version stamped with the older time for a restored backup', async () => {
@@ -841,11 +853,17 @@ describeWithPg('SyncEngine — multi-device convergence (Phase 2)', () => {
     activateDevice(a);
     getDb().update(schema.syncState).set({ lastPushAt: pushed! }).run();
     getDb().update(schema.memories).set({ content: 'npm run release', updatedAt: corrected! }).run();
+    // This one was also changed while the clock ran ahead, so its correction is later than the memory itself.
+    const [created, changed, late] = [-50, -12, -30].map((minutes) => new Date(Date.now() + minutes * 60_000).toISOString());
+    insertMemory({ id: 'mem-changed', deviceId: getDeviceId(), content: 'port 4902', createdAt: created!, updatedAt: late! });
+    await pgConn.pool.query(`INSERT INTO memories (id, type, content, created_at, updated_at, device_id)
+      VALUES ('mem-changed', 'semantic', 'port 4900', $1, $2, $3)`, [created, changed, getDeviceId()]);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       await syncAsDevice(a);
       activateDevice(a);
       expect(readMemory('mem-ahead')?.content).toBe('npm run release');
+      expect(readMemory('mem-changed')?.content).toBe('port 4902');
       expect(warn).not.toHaveBeenCalled();
     } finally {
       warn.mockRestore();

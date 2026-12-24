@@ -595,9 +595,13 @@ function runSqliteMigrations(sqlite: SqliteHandle): void {
     if (!sqlite.prepare('SELECT 1 FROM local_meta WHERE key = ?').get(untypedEventsKey)) {
       // One millisecond later, so that it wins over the same row in a sync
       // database but over no edit made elsewhere. See editedAt in sync/conflict.ts.
+      // Our own edit stamped earlier than the memory itself: see detectRestoredBackup in sync/SyncEngine.ts.
       const tagged = sqlite.prepare(`
         UPDATE memories SET tags = json_insert(tags, '$[#]', 'protected'), device_id = NULL,
-          updated_at = coalesce(strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds'), updated_at)
+          updated_at = coalesce(CASE WHEN updated_at < created_at
+              AND coalesce(device_id, '') IN ('', (SELECT value FROM local_meta WHERE key = 'device_id'))
+              THEN strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+0.002 seconds') END,
+            strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds'), updated_at)
         WHERE type = 'episodic' AND archived_at IS NULL AND json_valid(tags)
           AND coalesce(source, '') NOT IN ('claude-code', 'ollama', 'rest-api')
           AND NOT EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(tags) THEN tags ELSE '[]' END)
