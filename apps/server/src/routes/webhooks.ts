@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { brain } from '../index.js';
 import { UnsafeWebhookUrlError } from '@engram-ai-memory/core';
 import type { WebhookEvent } from '@engram-ai-memory/core';
-import { strictQueryString } from '../lib/strictBody.js';
+import { dropNotGivenFields, strictQueryString } from '../lib/strictBody.js';
 
 export const webhookRoutes: FastifyPluginAsync = async (app) => {
   const mgr = brain.getWebhookManager();
@@ -41,6 +41,7 @@ export const webhookRoutes: FastifyPluginAsync = async (app) => {
       description?: string;
     };
   }>('/webhooks', {
+    preValidation: dropNotGivenFields,
     schema: {
       tags: ['webhooks'],
       summary: 'Subscribe a new webhook',

@@ -2,21 +2,10 @@ import type { FastifyPluginAsync } from 'fastify';
 import { getDb, schema } from '@engram-ai-memory/core';
 import { eq, isNull, desc, and, or, getTableColumns, lt, sql } from 'drizzle-orm';
 import { brain, realtime, notifySyncWrite } from '../index.js';
-import { strictObjectBody, strictQueryString } from '../lib/strictBody.js';
+import { dropNotGiven, dropNotGivenFields, strictObjectBody, strictQueryString } from '../lib/strictBody.js';
 import { redactFieldWithCount, scanSecrets, secretRuleNames } from '../lib/review/secrets.js';
 import { isMemoryNotFound } from '../lib/notFound.js';
 import { configuredScope } from '../lib/scope.js';
-
-/**
- * Clients that send every field write `null` for "not set", and Fastify's ajv
- * coerces it into a value: importance 0, tags [""], source "". Dropped before
- * validation, so the defaults apply. Only `namespace: null` has a meaning.
- */
-function dropNulls(memory: unknown): void {
-  if (typeof memory !== 'object' || memory === null) return;
-  const fields = memory as Record<string, unknown>;
-  for (const key of Object.keys(fields)) if (fields[key] === null && key !== 'namespace') delete fields[key];
-}
 
 export const memoryRoutes: FastifyPluginAsync = async (app) => {
   // POST /api/memory — store a memory
@@ -36,7 +25,7 @@ export const memoryRoutes: FastifyPluginAsync = async (app) => {
       eventAt?: string;
     };
   }>('/memory', {
-    preValidation: async (req) => dropNulls(req.body),
+    preValidation: dropNotGivenFields,
     schema: {
       tags: ['memory'],
       summary: 'Store a new memory',
@@ -100,7 +89,7 @@ export const memoryRoutes: FastifyPluginAsync = async (app) => {
     {
       preValidation: async (req) => {
         const memories: unknown = (req.body as { memories?: unknown } | null)?.memories;
-        if (Array.isArray(memories)) memories.forEach(dropNulls);
+        if (Array.isArray(memories)) memories.forEach(dropNotGiven);
       },
       schema: {
         tags: ['memory'],
@@ -332,6 +321,7 @@ export const memoryRoutes: FastifyPluginAsync = async (app) => {
 
   // POST /api/sessions — create session
   app.post<{ Body: { source: string; context?: Record<string, unknown> } }>('/sessions', {
+    preValidation: dropNotGivenFields,
     schema: {
       tags: ['memory'],
       summary: 'Create a new session',

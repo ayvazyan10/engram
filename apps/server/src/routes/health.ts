@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { sep } from 'node:path';
 import { brain, VERSION, notifySyncWrite, realtime } from '../index.js';
 import { runExclusive, OperationInProgressError } from '../lib/exclusive.js';
-import { strictObjectBody } from '../lib/strictBody.js';
+import { dropNotGiven, strictObjectBody } from '../lib/strictBody.js';
 
 /**
  * The subset of the policy that is safe to hand back over HTTP.
@@ -228,6 +228,8 @@ export const healthRoutes: FastifyPluginAsync = async (app) => {
      */
     preValidation: async (req, reply) => {
       const body = req.body;
+      dropNotGiven(body);
+      dropNotGiven((body as { consolidation?: unknown } | null | undefined)?.consolidation);
       if (typeof body === 'object' && body !== null && 'protectionRules' in body) {
         return reply.code(400).send({
           error:

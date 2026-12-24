@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { brain, realtime, notifySyncWrite } from '../index.js';
 import { runExclusive } from '../lib/exclusive.js';
+import { dropNotGivenFields } from '../lib/strictBody.js';
 
 export const embeddingRoutes: FastifyPluginAsync = async (app) => {
   // GET /api/embeddings/status — embedding model status and stale counts
@@ -21,6 +22,7 @@ export const embeddingRoutes: FastifyPluginAsync = async (app) => {
       batchSize?: number;
     };
   }>('/embeddings/re-embed', {
+    preValidation: dropNotGivenFields,
     schema: {
       tags: ['embeddings'],
       summary: 'Re-embed memories with the current model. Long-running for large stores.',

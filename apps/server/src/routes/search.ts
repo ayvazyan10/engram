@@ -2,7 +2,7 @@ import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import type { OutgoingHttpHeaders } from 'node:http';
 import { brain, realtime } from '../index.js';
 import { contentDates, type MemoryType, type RecallOptions } from '@engram-ai-memory/core';
-import { strictObjectBody, strictQueryString } from '../lib/strictBody.js';
+import { dropNotGivenFields, strictObjectBody, strictQueryString } from '../lib/strictBody.js';
 
 const filterProperties = {
   since: { type: 'string', format: 'date-time' },
@@ -66,7 +66,7 @@ export const searchRoutes: FastifyPluginAsync = async (app) => {
         },
       },
     },
-    preValidation: [validateFilterBody, async (req, reply) => {
+    preValidation: [dropNotGivenFields, validateFilterBody, async (req, reply) => {
       const body = req.body;
       if (!body || typeof body !== 'object') return;
       if ((body.namespace !== undefined && typeof body.namespace !== 'string')
@@ -147,7 +147,7 @@ export const searchRoutes: FastifyPluginAsync = async (app) => {
         },
       },
     },
-    preValidation: [validateFilterBody, async (req, reply) => {
+    preValidation: [dropNotGivenFields, validateFilterBody, async (req, reply) => {
       const body = req.body;
       if (!body || typeof body !== 'object') return;
       if ((body.namespace !== undefined && typeof body.namespace !== 'string')

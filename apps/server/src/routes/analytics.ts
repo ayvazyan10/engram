@@ -5,7 +5,7 @@ import type { SQL } from 'drizzle-orm';
 import { brain, notifySyncWrite } from '../index.js';
 import { isMemoryNotFound } from '../lib/notFound.js';
 import { configuredScope } from '../lib/scope.js';
-import { strictObjectBody, strictQueryString } from '../lib/strictBody.js';
+import { dropNotGivenFields, strictObjectBody, strictQueryString } from '../lib/strictBody.js';
 import {
   buildWindow,
   clampDays,
@@ -283,6 +283,7 @@ export const analyticsRoutes: FastifyPluginAsync = async (app) => {
     Params: { id: string };
     Body: { content?: string; importance?: number; tags?: string[]; concept?: string };
   }>('/memory/:id', {
+    preValidation: dropNotGivenFields,
     schema: {
       tags: ['memory'],
       summary: 'Inline edit a memory (content, importance, tags, concept)',
@@ -364,9 +365,9 @@ export const analyticsRoutes: FastifyPluginAsync = async (app) => {
             }
           }
         }
-      }
       } finally {
         if (modified > 0) notifySyncWrite();
+      }
 
       return { modified, total: ids.length };
     },

@@ -504,6 +504,73 @@ describe('memory payload regressions', () => {
   });
 });
 
+describe('fields a client leaves empty (D2-07)', () => {
+  const call = async (method: 'GET' | 'POST' | 'PUT' | 'PATCH', url: string, payload?: object) => {
+    const res = await app.inject({ method, url, payload });
+    return { status: res.statusCode, body: res.json() };
+  };
+
+  it('null in an edit changes nothing', async () => {
+    const id = await storeMemory('Backups run at 02:00', { importance: 0.9, tags: ['pinned'], concept: 'Backups' });
+    const { status, body } = await call('PATCH', `/api/memory/${id}`, { content: 'Backups run at 03:00', importance: null, tags: null, concept: null });
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ content: 'Backups run at 03:00', importance: 0.9, tags: '["pinned"]', concept: 'Backups' });
+    expect((await call('PATCH', `/api/memory/${id}`, { importance: null })).status).toBe(400);
+  });
+
+  it.each([
+    ['/api/search', { types: null, sources: null, tags: null, since: null, until: null, topK: null, threshold: null, crossNamespace: null, namespace: '', global: null }],
+    ['/api/recall', { types: null, sources: null, tags: null, since: null, until: null, maxTokens: null, touch: null, sessionId: null, source: null, crossNamespace: null, namespace: '', global: null }],
+    ['/api/recall/explain', { types: null, sources: null, tags: null, since: null, until: null, maxTokens: null, crossNamespace: null, namespace: '', global: null, includeGlobal: null }],
+  ])('%s takes null and an empty namespace for "not given"', async (url, empty) => {
+    await storeMemory('The green tractor stands in barn seven');
+    const query = 'Where does the green tractor stand?';
+    const count = (body: { results?: unknown[]; memories?: unknown[]; items?: unknown[] }) => (body.results ?? body.memories ?? body.items)!.length;
+    const plain = await call('POST', url, { query });
+    const sent = await call('POST', url, { query, ...empty });
+    expect(sent.status).toBe(200);
+    expect(count(plain.body)).toBeGreaterThan(0);
+    expect(count(sent.body)).toBe(count(plain.body));
+    expect((await call('POST', url, { query, namespace: '', global: true })).status).toBe(200);
+  });
+
+  it.each([
+    ['/api/decay/policy', { halfLifeDays: 14 }, { decayIntervalMs: null, archiveThreshold: null, batchSize: null, consolidation: { enabled: null, minClusterSize: 4 } }],
+    ['/api/contradictions/config', { maxCandidates: 7 }, { enabled: null, similarityThreshold: null, confidenceThreshold: null, defaultStrategy: null, autoResolve: null }],
+    ['/api/reflection/config', { storeCountThreshold: 40 }, { enabled: null, triggerOnDecay: null, types: null, maxMemoriesToAnalyze: null, minImportance: null }],
+  ])('null keeps a setting of %s', async (url, change, empty) => {
+    const before = (await call('GET', url)).body;
+    const { status } = await call('PUT', url, { ...change, ...empty });
+    expect(status).toBe(200);
+    const after = (await call('GET', url)).body;
+    const consolidation = before.consolidation && { consolidation: { ...before.consolidation, minClusterSize: 4 } };
+    expect(after).toEqual({ ...before, ...change, ...consolidation });
+    await call('PUT', url, Object.fromEntries(Object.keys(change).map((key) => [key, before[key]])));
+    if (consolidation) await call('PUT', url, { consolidation: { minClusterSize: before.consolidation.minClusterSize } });
+  });
+
+  it('an empty namespace stores a memory where it is found, and lists everything', async () => {
+    const id = await storeMemory('The blue lamp hangs in the hall', { namespace: '' });
+    await call('POST', '/api/memory/batch', { memories: [{ content: 'The red lamp hangs in the attic', namespace: '' }] });
+    expect(getDb().select().from(schema.memories).where(eq(schema.memories.namespace, '')).all()).toEqual([]);
+    const listed = async (url: string) => (await call('GET', url)).body;
+    expect((await listed('/api/memory?global=true')).memories.map((m: { id: string }) => m.id)).toContain(id);
+    expect((await listed('/api/memory?namespace=')).count).toBe((await listed('/api/memory')).count);
+    expect(await listed('/api/review/summary?namespace=')).toEqual(await listed('/api/review/summary'));
+    expect(await listed('/api/contradictions?namespace=')).toEqual(await listed('/api/contradictions'));
+  });
+
+  it('null is not a strength, a tag, a source or "re-embed everything"', async () => {
+    const [sourceId, targetId] = [await storeMemory('Pumps need oil every spring'), await storeMemory('Violins are tuned in fifths')];
+    expect((await call('POST', '/api/connections', { sourceId, targetId, relationship: 'causes', strength: null, bidirectional: null })).body)
+      .toMatchObject({ strength: 1, bidirectional: false });
+    expect((await call('POST', `/api/memory/${sourceId}/tags`, { tag: null })).status).toBe(400);
+    expect((await call('POST', '/api/sessions', { source: null })).status).toBe(400);
+    expect((await call('POST', '/api/sessions', { source: 'cli', context: null })).status).toBe(201);
+    expect((await call('POST', '/api/embeddings/re-embed', { onlyStale: null, batchSize: null })).body.total).toBe(0);
+  });
+});
+
 it('keeps CORS and security headers on SSE replies', async () => {
   const res = await app.inject({ method: 'GET', url: '/api/recall/stream?query=Fastify',
     headers: { origin: 'http://localhost:5173' } });

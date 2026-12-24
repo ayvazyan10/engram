@@ -25,6 +25,7 @@ Versioning: [Semantic Versioning](https://semver.org/)
 - npm library: shutting down one brain no longer closes the database for the others on the same file. A call that is still running when its own brain shuts down fails with an error; it used to answer "nothing found" and write the question into the default database.
 - Review: "Pin" and "Tag" work for a selection in which a memory has been archived elsewhere. That memory is skipped.
 - Dashboard: a memory that an AI stores right after you edited, tagged or archived something appears in the list and on the map.
+- API: `null` in an edit no longer clears importance, tags and concept, and `null` in a settings update no longer turns automatic cleanup off or sets a threshold to 0. On every route `null` in an optional field and an empty `namespace` count as not given, so a memory stored with `"namespace": ""` is found.
 - Cloud sync: an edit of a memory that was written while the clock ran ahead is no longer undone at the next start, and reaches your other computers. A correction made that way with an earlier version is kept too.
 
 ### Changed
