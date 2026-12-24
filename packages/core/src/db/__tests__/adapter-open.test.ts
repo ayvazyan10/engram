@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { NeuralBrain } from '../../NeuralBrain.ts';
 import { closeDb, getDatabaseConnection, getDb, schema } from '../index.ts';
 
@@ -136,4 +137,42 @@ it('fails a call that is still running when its brain shuts down, without openin
   await other.initialize();
   expect(getDatabaseConnection().path).toBe(path.join(home, '.engram', 'engram.db'));
   other.shutdown();
+});
+
+it('protects the facts that 0.20 stored as events, once', () => {
+  const at = '2026-12-01T10:00:00.000Z';
+  const db = getDb();
+  const row = (id: string, given: Partial<typeof schema.memories.$inferInsert> = {}) => db.insert(schema.memories).values({
+    id, type: 'episodic', content: id, source: 'codex', createdAt: at, updatedAt: at, deviceId: 'device', ...given,
+  }).run();
+  row('fact', { tags: '["allergy"]' });
+  row('no-source', { source: null });
+  row('session', { tags: '["session-summary","auto-stored","pending-distill"]' });
+  row('hook', { source: 'claude-code' });
+  row('odd-date', { updatedAt: 'long ago' });
+  row('pinned', { tags: '["pinned"]' });
+  row('archived', { archivedAt: at });
+  row('semantic', { type: 'semantic' });
+  db.insert(schema.syncState).values({ id: 'cloud', deviceId: 'device', lastPushAt: '2026-12-20T00:00:00.000Z', createdAt: at }).run();
+  db.delete(schema.localMeta).where(eq(schema.localMeta.key, 'untyped_events_protected_v1')).run();
+  closeDb();
+
+  const read = () => Object.fromEntries(getDb().select().from(schema.memories).all()
+    .map((m) => [m.id, [m.tags, m.updatedAt, m.deviceId].join(' ')]));
+  const untouched = (tags = '[]') => `${tags} ${at} device`;
+  // One millisecond later wins over the copy in the cloud, but not over an edit on another computer.
+  expect(read()).toEqual({
+    fact: '["allergy","protected"] 2026-12-01T10:00:00.001Z ',
+    'no-source': '["protected"] 2026-12-01T10:00:00.001Z ',
+    'odd-date': '["protected"] long ago ',
+    session: untouched('["session-summary","auto-stored","pending-distill"]'),
+    hook: untouched(), pinned: untouched('["pinned"]'), archived: untouched(), semantic: untouched(),
+  });
+  expect(JSON.parse(getDb().select().from(schema.localMeta).where(eq(schema.localMeta.key, 'sync_decay:cloud')).get()!.value)[0])
+    .toBe('2026-12-01T10:00:00.001Z');
+
+  // An event stored from now on fades as before.
+  getDb().insert(schema.memories).values({ id: 'event', type: 'episodic', content: 'event', createdAt: at, updatedAt: at, deviceId: 'device' }).run();
+  closeDb();
+  expect(read()['event']).toBe(untouched());
 });

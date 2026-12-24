@@ -647,6 +647,28 @@ describeWithPg('SyncEngine — multi-device convergence (Phase 2)', () => {
     }
   });
 
+  it('shares the protection of facts that 0.20 stored as events, without undoing a newer edit elsewhere (A2-09)', async () => {
+    const [a, b, c] = [device(), device(), device()];
+    const old = new Date(Date.now() - 20 * 86_400_000).toISOString();
+    const owner = activateDevice(a);
+    for (const id of ['fact', 'corrected']) insertMemory({ id, deviceId: owner, type: 'episodic', source: 'codex', createdAt: old, updatedAt: old });
+    await syncAsDevice(a);
+    await syncAsDevice(b);
+    activateDevice(b);
+    getDb().update(schema.memories).set({ content: 'new text', updatedAt: new Date(Date.now() - 3_600_000).toISOString(), deviceId: getDeviceId() })
+      .where(eq(schema.memories.id, 'corrected')).run();
+    await syncAsDevice(b);
+
+    // Device a is updated before it has seen the correction.
+    activateDevice(a);
+    getDb().delete(schema.localMeta).where(eq(schema.localMeta.key, 'untyped_events_protected_v1')).run();
+    await syncAsDevice(a);
+    await syncAsDevice(c);
+    activateDevice(c);
+    expect(JSON.parse(readMemory('fact')!.tags)).toEqual(['protected']);
+    expect(readMemory('corrected')?.content).toBe('new text');
+  });
+
   it('sends a write that is still waiting for its debounce when the process closes', async () => {
     const a = device();
     const deviceIdA = activateDevice(a);

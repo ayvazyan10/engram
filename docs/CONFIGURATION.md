@@ -469,6 +469,8 @@ Certain memories are shielded from decay and archival:
 
 Protection rules are evaluated during each sweep. Protected memories skip the decay calculation entirely. Memories tagged `pending-distill` are also protected, even with custom protection rules.
 
+Up to 0.20, `store_memory` stored every text without a type as an event, and events fade. Opening such a database tags its live events `protected` once, except raw sessions and the sources that are shielded anyway. Real events of that time stay too: remove the tag to let one fade.
+
 ### Auto-consolidation
 
 After each live decay sweep, the engine can automatically consolidate clusters of old episodic memories into semantic summaries. A summary holds every different line of its sources, their tags and the date of the newest one. A cluster whose text would exceed 500 characters stays as separate memories.

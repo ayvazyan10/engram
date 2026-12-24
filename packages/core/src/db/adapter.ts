@@ -588,6 +588,35 @@ function runSqliteMigrations(sqlite: SqliteHandle): void {
       sqlite.prepare('INSERT INTO local_meta (key, value) VALUES (?, ?)').run(timestampBackfillKey, '1');
     }
 
+    // Up to 0.20 store_memory called every text without a type an event, and
+    // events fade. Nothing tells those facts from real events, so all of them
+    // stay, once. Raw sessions and the sources that decay spares are left alone.
+    const untypedEventsKey = 'untyped_events_protected_v1';
+    if (!sqlite.prepare('SELECT 1 FROM local_meta WHERE key = ?').get(untypedEventsKey)) {
+      // One millisecond later, so that it wins over the same row in a sync
+      // database but over no edit made elsewhere. See editedAt in sync/conflict.ts.
+      const tagged = sqlite.prepare(`
+        UPDATE memories SET tags = json_insert(tags, '$[#]', 'protected'), device_id = NULL,
+          updated_at = coalesce(strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds'), updated_at)
+        WHERE type = 'episodic' AND archived_at IS NULL AND json_valid(tags)
+          AND coalesce(source, '') NOT IN ('claude-code', 'ollama', 'rest-api')
+          AND NOT EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(tags) THEN tags ELSE '[]' END)
+            WHERE value IN ('pinned', 'protected', 'session-summary', 'auto-stored', 'pending-distill'))
+        RETURNING updated_at AS updatedAt
+      `).all() as { updatedAt: string }[];
+      if (tagged.length > 0) {
+        // The next push looks back this far, as after a decay sweep.
+        const earliest = tagged.reduce((min, { updatedAt }) => (updatedAt < min ? updatedAt : min), tagged[0]!.updatedAt);
+        sqlite.prepare(`
+          INSERT INTO local_meta (key, value)
+          SELECT 'sync_decay:' || id, json_array(?, random()) FROM sync_state WHERE id IS NOT NULL
+          ON CONFLICT(key) DO UPDATE SET value = json_array(
+            min(json_extract(local_meta.value, '$[0]'), json_extract(excluded.value, '$[0]')), random())
+        `).run(earliest);
+      }
+      sqlite.prepare('INSERT INTO local_meta (key, value) VALUES (?, ?)').run(untypedEventsKey, '1');
+    }
+
     runMemoryFtsMigration(sqlite);
   }).immediate();
 }
