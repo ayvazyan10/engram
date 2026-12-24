@@ -272,6 +272,27 @@ describe('doctor and configure', () => {
     expect((await engram(['doctor'])).output).toContain('The checkout is not built');
   });
 
+  it('finds the clients whose entry points to a checkout that is gone', async () => {
+    for (const tool of ['npx', 'pnpm']) fs.writeFileSync(path.join(bin, tool), '#!/bin/bash\necho 10\n', { mode: 0o755 });
+    const server = path.join(repo, 'packages/mcp/dist/server.js');
+    fs.mkdirSync(path.dirname(server));
+    fs.writeFileSync(server, '');
+    for (const dir of ['.claude', '.cursor', '.codex', '.config/opencode', '.codeium/windsurf']) fs.mkdirSync(path.join(home, dir), { recursive: true });
+    const clients = { 'claude-code': 'Claude Code', cursor: 'Cursor', codex: 'Codex CLI', opencode: 'OpenCode', windsurf: 'Windsurf' };
+    for (const id of Object.keys(clients)) {
+      expect((await engram(['setup', '--source', id, '--no-claude-hooks', '--non-interactive'], { CODEX_HOME: '' })).output).toContain('MCP registered');
+    }
+    expect((await engram(['doctor'])).output).not.toContain('does not exist');
+
+    fs.renameSync(repo, repo + '-moved');
+    const result = await engram(['doctor']);
+    expect(result.status, result.output).toBe(1);
+    for (const [id, label] of Object.entries(clients)) {
+      expect(result.output).toContain(`${label} cannot start Engram: ${server} does not exist — run: engram setup --source ${id}`);
+    }
+    expect(result.output).toContain('5 issue(s) found');
+  });
+
   it('writes through a linked config.json', async () => {
     const file = path.join(home, '.engram', 'config.json');
     const dotfile = path.join(home, 'dotfiles.json');

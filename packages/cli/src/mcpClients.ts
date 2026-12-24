@@ -220,12 +220,22 @@ function codexTomlStatements(lines: string[]) {
   return statements;
 }
 
-/** Include inline/dotted registrations when doctor checks for Engram. */
-export function hasCodexMcp(contents: string): boolean {
-  return codexTomlStatements(contents.split(/\r?\n/)).some((statement) => {
+/**
+ * The command line Codex starts Engram with, for doctor. Null without a registration,
+ * empty for one that is written inline, with dotted keys or for a remote server.
+ */
+export function codexMcpCommand(contents: string): string[] | null {
+  const lines = contents.split(/\r?\n/);
+  const engram = codexTomlStatements(lines).filter((statement) => {
     const keyPath = statement.header ? statement.path : [...statement.table, ...statement.path];
     return keyPath[0] === 'mcp_servers' && keyPath[1] === 'engram';
   });
+  if (engram.length === 0) return null;
+  const strings = (key: string): string[] => engram
+    .filter((s) => !s.header && s.table.length === 2 && s.path.length === 1 && s.path[0] === key)
+    .flatMap((s) => lines.slice(s.start, s.end + 1).join('\n').replace(/^[^=]*=/, '').match(/"(?:[^"\\]|\\.)*"|'[^']*'/g) ?? [])
+    .map((value) => value.startsWith('"') ? JSON.parse(value) as string : value.slice(1, -1));
+  return [...strings('command').slice(0, 1), ...strings('args')];
 }
 
 /** Update managed values in place, preserving other keys and comments. */

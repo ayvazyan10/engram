@@ -22,7 +22,7 @@ import {
   CLAUDE_DIR, CLAUDE_SETTINGS, CLAUDE_JSON, CLAUDE_HOOKS, claudeConfigDir, claudeUserJson,
   readJson, readConfigText, configObject, updateJsonConfig, writeConfigFile, installHookScript, registerHook, hasClaudeHooks,
 } from './claudeSetup.js';
-import { resolveMcpClient, manualSnippet, supportedClientList, mcpServerConfig, upsertCodexMcp, hasCodexMcp, globalRulesFiles } from './mcpClients.js';
+import { resolveMcpClient, manualSnippet, supportedClientList, mcpServerConfig, upsertCodexMcp, codexMcpCommand, globalRulesFiles } from './mcpClients.js';
 import { setupRequirements, unmet } from './preflight.js';
 import { reportConfigRefusal, reportBackup } from './reporters.js';
 import { C, D, R, X, ok, fail, warn, detail } from './ui.js';
@@ -196,10 +196,14 @@ function writeMcpClientConfig(target: Extract<McpClientTarget, { kind: 'file' }>
   return writeConfigFile(target.path, upsertCodexMcp(original ?? '', entry), undefined, original);
 }
 
-/** Doctor inspects TOML as TOML, and each JSON client's actual server key. */
-export function hasMcpClientConfig(target: Extract<McpClientTarget, { kind: 'file' }>): boolean {
-  if (target.format === 'toml') return hasCodexMcp(fs.readFileSync(target.path, 'utf8'));
-  return Boolean(configObject(readJson(target.path)[target.key], target.key).engram);
+/** The command line a client starts Engram with, for doctor: null without an entry, empty for a remote server. */
+export function mcpClientCommand(target: Extract<McpClientTarget, { kind: 'file' }>): string[] | null {
+  if (target.format === 'toml') return codexMcpCommand(fs.readFileSync(target.path, 'utf8'));
+  const entry = configObject(readJson(target.path)[target.key], target.key).engram;
+  if (!entry) return null;
+  const { command, args } = configObject(entry, `${target.key}.engram`);
+  // OpenCode keeps the command and its arguments in one list.
+  return [command, args].flat().filter((part): part is string => typeof part === 'string');
 }
 
 export function writeGlobalRules(home: string, skipped: string[], source?: string): void {

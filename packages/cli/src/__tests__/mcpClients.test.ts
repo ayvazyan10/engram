@@ -12,7 +12,7 @@
 
 import { describe, it, expect } from 'vitest';
 import path from 'path';
-import { resolveMcpClient, manualSnippet, LEGACY_GLOBAL_MCP_FILE, KNOWN_CLIENT_IDS } from '../mcpClients.js';
+import { resolveMcpClient, manualSnippet, codexMcpCommand, LEGACY_GLOBAL_MCP_FILE, KNOWN_CLIENT_IDS } from '../mcpClients.js';
 
 const HOME = '/home/tester';
 
@@ -55,6 +55,18 @@ describe('resolveMcpClient', () => {
       const target = resolveMcpClient(id, HOME);
       expect(target.kind === 'file' && target.path, id).not.toBe(path.join(HOME, LEGACY_GLOBAL_MCP_FILE));
     }
+  });
+});
+
+describe('codexMcpCommand', () => {
+  it.each([
+    ['[mcp_servers.engram]\ncommand = "node" # my "own" node\nargs = ["/a \\"b\\"/server.js"]\nenv = { X = "y" }', ['node', '/a "b"/server.js']],
+    ["[mcp_servers.engram]\ncommand = 'C:\\node.exe'\nargs = [\n  '--flag', # why\n  'C:\\engram\\server.js',\n]\n", ['C:\\node.exe', '--flag', 'C:\\engram\\server.js']],
+    ['[mcp_servers.engram]\nurl = "http://localhost:4901/mcp"', []],
+    ['mcp_servers.engram = { command = "node", args = ["/x.js"] }', []],
+    ['[mcp_servers.other]\ncommand = "node"', null],
+  ])('reads %j', (contents, command) => {
+    expect(codexMcpCommand(contents)).toEqual(command);
   });
 });
 
