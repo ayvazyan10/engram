@@ -4,6 +4,8 @@
  * or shows one to an AI goes by the functions below.
  */
 
+import { cutText } from '../db/index.js';
+
 /** The fields a statement is made of. */
 export interface StatementFields {
   content: string;
@@ -24,6 +26,26 @@ function opensWith(text: string, name: string): boolean {
   return wanted.length >= 59 || !/^[-_/]?[\p{L}\p{N}]/u.test(given.slice(wanted.length));
 }
 
+/** A label for a text without a name: the first five words of its first sentence, up to 60 characters. */
+export function extractConcept(content: string): string | null {
+  // Strip "User:" / "Assistant:" prefixes
+  const text = content.replace(/^(User|Assistant):\s*/gi, '').trim();
+  // If very short or just punctuation/emoji, skip
+  if (text.length < 5 || !/[a-zA-Zа-яА-ЯёЁ]{3,}/.test(text)) return null;
+  // Take first sentence or up to 60 chars
+  const firstSentence = text.split(/[.!?\n]/)[0]?.trim() ?? text;
+  const label = cutText(firstSentence, 60).trim();
+  // Truncate to ~5 words
+  const words = label.split(/\s+/).slice(0, 5).join(' ');
+  return words.length >= 3 ? words : null;
+}
+
+/** The concept a memory has after its text was corrected: a label follows the text, a name stays. */
+export function conceptAfterEdit(concept: string | null, before: string, after: string): string | null {
+  // Up to 0.21 an automatic label could end in half an emoji, which SQLite returns as U+FFFD.
+  return (concept?.replace(/\s*\uFFFD+$/, '') ?? null) === extractConcept(before) ? extractConcept(after) : concept;
+}
+
 /**
  * What a reader of the text alone would miss: the name it was stored under, and
  * for a rule when it applies and what to do. Undefined when the text has it all.
@@ -31,7 +53,7 @@ function opensWith(text: string, name: string): boolean {
 export function memoryName(memory: StatementFields): string | undefined {
   const { content, triggerPattern, actionPattern } = memory;
   // Up to 0.21 a label could end in half an emoji, which SQLite returns as U+FFFD.
-  const concept = memory.concept?.replace(/\s*�+$/, '').trim();
+  const concept = memory.concept?.replace(/\s*\uFFFD+$/, '').trim();
   const rule = [triggerPattern, actionPattern].filter((part): part is string => !!part?.trim());
   const text = plain(content).toLowerCase();
   const told = rule.every((part) => text.includes(plain(part).toLowerCase()));

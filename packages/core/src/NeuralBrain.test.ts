@@ -612,6 +612,23 @@ it('recalls a named memory with its name, once (A2-02, B2-10)', async () => {
   expect(memories.find((m) => m.content.startsWith('May be'))).toMatchObject({ concept: 'web-1' });
 });
 
+it('gives a corrected text its new label in every way to update a memory', async () => {
+  const label = async (concept: string | undefined, update: (id: string, content: string) => Promise<unknown>) => {
+    const { memory: { id } } = await brain.store({ type: 'semantic', content: 'Backups are kept for 30 days', concept });
+    await update(id, 'Backups are kept for 7 days');
+    const row = getDb().select().from(schema.memories).where(eq(schema.memories.id, id)).get()!;
+    expect(brain.getGraph().getNode(id)?.concept).toBe(row.concept);
+    await brain.forget(id);
+    return row.concept;
+  };
+  for (const update of [
+    (id: string, content: string) => brain.updateMemory(id, { content }), (id: string, content: string) => brain.semantic.update(id, { content }),
+  ]) {
+    expect(await label(undefined, update)).toBe('Backups are kept for 7');
+    expect(await label('web-1', update)).toBe('web-1');
+  }
+});
+
 it('hands a possible conflict out with the names of both sides (A2-02)', async () => {
   brain.updateContradictionConfig({ enabled: true });
   await brain.store({ type: 'semantic', concept: 'web-1', content: 'The API listens on port 4901.' });

@@ -17,7 +17,7 @@ import { setImmediate as nextTurn } from 'timers/promises';
 import { and, desc, eq, gt, gte, inArray, isNull, like, lt, ne, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
-import { assertSyncText, cutText, deleteAssembliesForMemories, releaseDatabase, getDatabaseConnection, getDb, schema, walCheckpoint } from './db/index.js';
+import { assertSyncText, deleteAssembliesForMemories, releaseDatabase, getDatabaseConnection, getDb, schema, walCheckpoint } from './db/index.js';
 import { resolveDbPath } from './db/adapter.js';
 import type { Memory, MemoryType, NewMemory, NewMemoryConnection, NewSession, RelationshipType } from './db/schema.js';
 import {
@@ -31,7 +31,7 @@ import { deviceIdForWrite, getDeviceId } from './sync/deviceId.js';
 import { EpisodicMemory } from './memory/EpisodicMemory.js';
 import { ProceduralMemory } from './memory/ProceduralMemory.js';
 import { SemanticMemory } from './memory/SemanticMemory.js';
-import { memoryName, memoryStatement, sameStatement } from './memory/statement.js';
+import { conceptAfterEdit, extractConcept, memoryName, memoryStatement, sameStatement } from './memory/statement.js';
 import type { MemoryIndexSink, MemoryIndexWrite } from './memory/MemoryIndexSink.js';
 import { namespaceScope } from './memory/namespaceScope.js';
 import { DecayEngine } from './lifecycle/DecayEngine.js';
@@ -63,23 +63,6 @@ import { appliedMemoryIdsSince, baselineMatches, countersMatch, readChangeCounte
 import type { ChangeCounters, StoreBaseline } from './retrieval/indexBaseline.js';
 import { ReflectionEngine } from './reflection/ReflectionEngine.js';
 import type { ReflectionConfig, ReflectionTask, ReflectionType } from './reflection/ReflectionEngine.js';
-
-/**
- * Extract a short concept label (2–5 words) from memory content.
- * Simple heuristic: strips filler, takes the most distinctive phrase.
- */
-function extractConcept(content: string): string | null {
-  // Strip "User:" / "Assistant:" prefixes
-  const text = content.replace(/^(User|Assistant):\s*/gi, '').trim();
-  // If very short or just punctuation/emoji, skip
-  if (text.length < 5 || !/[a-zA-Zа-яА-ЯёЁ]{3,}/.test(text)) return null;
-  // Take first sentence or up to 60 chars
-  const firstSentence = text.split(/[.!?\n]/)[0]?.trim() ?? text;
-  const label = cutText(firstSentence, 60).trim();
-  // Truncate to ~5 words
-  const words = label.split(/\s+/).slice(0, 5).join(' ');
-  return words.length >= 3 ? words : null;
-}
 
 /** The only model of the versions that did not record one. */
 const LEGACY_MODEL_ID = 'Xenova/all-MiniLM-L6-v2';
@@ -1510,11 +1493,7 @@ export class NeuralBrain {
       if (concept !== undefined) updates.concept = concept;
       if (summary !== undefined) updates.summary = summary;
       if (content !== undefined && content !== existing.content) {
-        // Up to 0.21 an automatic label could end in half an emoji, which SQLite returns as U+FFFD.
-        if (concept === undefined
-          && (existing.concept?.replace(/\s*\uFFFD+$/, '') ?? null) === extractConcept(existing.content)) {
-          updates.concept = extractConcept(content);
-        }
+        if (concept === undefined) updates.concept = conceptAfterEdit(existing.concept, existing.content, content);
         if (summary === undefined) updates.summary = null;
         // A corrected memory starts to age anew and holds from now on: see statementDate.
         if (!input.redaction) {
