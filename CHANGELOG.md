@@ -16,6 +16,7 @@ Versioning: [Semantic Versioning](https://semver.org/)
 - With the server on a network address, the hooks no longer send prompts, sessions and the API key to a proxy from your environment.
 - The plugin's hooks fetch the Engram package with your own npm settings, never with the `.npmrc` or `node_modules` of the open project.
 - Nightly upkeep uses the Claude or Codex account of the shell you enabled it in (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). Run `engram nightly enable` once more to apply this. The plugin mirrors the memory files of such a second Claude account too.
+- `engram status`, `start`, `stop` and `update` work in small containers without `ps`, and recognise there that a server has ended.
 
 ### Changed
 

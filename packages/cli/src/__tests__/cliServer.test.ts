@@ -140,6 +140,26 @@ describe('start and stop', () => {
     expect(alive(pid)).toBe(false);
   });
 
+  it.runIf(process.platform === 'linux')('recognises its server without ps and lsof, as in a small container', async () => {
+    for (const tool of ['ps', 'lsof']) fs.writeFileSync(path.join(bin, tool), '#!/bin/bash\nexit 127\n', { mode: 0o755 });
+    expect((await engram(['start'])).status).toBe(0);
+    const pid = serverPid();
+
+    const again = await engram(['start']);
+    expect(again.status, again.output).toBe(0);
+    expect(again.output).toContain(`already running (PID ${pid})`);
+    const status = await engram(['status']);
+    expect(status.status, status.output).toBe(0);
+    expect(status.output).toContain(`(PID ${pid})`);
+    const updated = await engram(['update']);
+    expect(updated.status, updated.output).toBe(0);
+    expect(alive(pid)).toBe(false);
+    const next = serverPid();
+    const stopped = await engram(['stop']);
+    expect(stopped.status, stopped.output).toBe(0);
+    expect(alive(next)).toBe(false);
+  });
+
   it('leaves a server running that is still starting, and can stop it', async () => {
     const result = await engram(['start'], { START_DELAY: '60000' });
     expect(result.status).toBe(1);

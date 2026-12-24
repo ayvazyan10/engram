@@ -52,9 +52,14 @@ export function pidAlive(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
-    return true;
   } catch {
     return false;
+  }
+  try {
+    // An ended process keeps its PID until its parent clears it. A container without an init process never does.
+    return !fs.readFileSync(`/proc/${pid}/stat`, 'utf8').includes(') Z ');
+  } catch {
+    return true; // No /proc, as on macOS and Windows.
   }
 }
 
@@ -215,7 +220,9 @@ export function verifyServer(pid: number, port: number, serverScript?: string): 
       const args = process.platform === 'win32'
         ? execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
           `(Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}').CommandLine`], processLookupOptions)
-        : execFileSync('ps', ['-ww', '-p', String(pid), '-o', 'args='], processLookupOptions);
+        // Small containers have no ps.
+        : process.platform === 'linux' ? fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ')
+          : execFileSync('ps', ['-ww', '-p', String(pid), '-o', 'args='], processLookupOptions);
       if (args.trim()) {
         const command = /^(?:"([^"]+)"|(\S+))\s+(.+)$/.exec(args.trim());
         const executable = path.basename(command?.[1] ?? command?.[2] ?? '');

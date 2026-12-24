@@ -299,6 +299,15 @@ describe('verifyServer', () => {
     expect(verifyServer(2 ** 30, 4901)).toEqual({ state: 'stopped' });
   });
 
+  it.runIf(process.platform === 'linux')('is stopped when the process has ended but nobody has cleared it', async () => {
+    // In a container without an init process an ended server keeps its PID for good.
+    const parent = track(spawn('sh', ['-c', 'node -e 0 & echo $!; exec sleep 30'], { stdio: ['ignore', 'pipe', 'ignore'] }));
+    const pid = Number(await new Promise((resolve) => parent.stdout!.once('data', (data) => resolve(String(data)))));
+    await expect.poll(() => fs.readFileSync(`/proc/${pid}/stat`, 'utf8'), { timeout: 5000 }).toContain(') Z ');
+    expect(pidAlive(pid)).toBe(false);
+    expect(verifyServer(pid, 4901, '/checkout/index.js')).toEqual({ state: 'stopped' });
+  });
+
   it('is running when our pid owns the port and unknown when lsof cannot tell', async () => {
     const { port, close } = await listenTcp();
     const result = verifyServer(process.pid, port);
