@@ -225,6 +225,11 @@ describe('Socket.io handshake Origin allowlist', () => {
     expect(socket.connected).toBe(true);
   });
 
+  it('accepts the page this server served, at its own address (D-08)', async () => {
+    const socket = connectClient(baseUrl, undefined, baseUrl);
+    await expect(waitForConnect(socket)).resolves.toBeUndefined();
+  });
+
   it('accepts a handshake with no Origin (CLI, MCP, curl)', async () => {
     const socket = connectClient(baseUrl);
     await expect(waitForConnect(socket)).resolves.toBeUndefined();

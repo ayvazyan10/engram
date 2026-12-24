@@ -79,6 +79,19 @@ describe('Host header allowlist', () => {
     expect(res.statusCode).not.toBe(403);
   });
 
+  it('lets the dashboard write from any address it was opened at, and no other site (D-08)', async () => {
+    const write = (host: string, origin: string) => app.inject({ method: 'POST', url: '/api/search', headers: { host, origin }, payload: {} });
+    // 400: past the Origin check, refused only for the empty body.
+    expect((await write('192.168.1.5:4901', 'http://192.168.1.5:4901')).statusCode).toBe(400);
+    expect((await write('192.168.1.5:4901', 'http://192.168.1.5:8080')).statusCode).toBe(403);
+    expect((await write('192.168.1.5:4901', 'https://evil.example.com')).statusCode).toBe(403);
+    expect((await write('attacker.example:4901', 'http://attacker.example:4901')).statusCode).toBe(403);
+    process.env['ENGRAM_ALLOWED_HOSTS'] = '*';
+    // Without the Host check the server cannot tell its own address: only the list counts.
+    expect((await write('attacker.example:4901', 'http://attacker.example:4901')).statusCode).toBe(403);
+    delete process.env['ENGRAM_ALLOWED_HOSTS'];
+  });
+
   it('accepts a named host once ENGRAM_ALLOWED_HOSTS lists it', async () => {
     process.env['ENGRAM_ALLOWED_HOSTS'] = 'engram.example.com, api';
     const configured = await buildApp();
