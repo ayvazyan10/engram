@@ -242,7 +242,7 @@ The command never prints the passphrase. Before syncing, set `ENGRAM_SYNC_ENCRYP
 **Sync seems stuck**
 - Confirm `ENGRAM_SYNC_URL` is reachable from this machine (`psql "$ENGRAM_SYNC_URL" -c 'select 1'`, or just check your provider's connection status).
 - Check your Postgres provider's logs/dashboard for connection errors or rejected auth.
-- CLI: `engram cloud status` shows last sync time, pending push count (up to 500 per synced table), pull cursor, and the last error (if any). `engram cloud devices` prints this device’s full ID and display name.
+- CLI: `engram cloud status` shows last sync time, pending push count (up to 500 per synced table), pull cursor, and the last error (if any). `engram status` and `engram doctor` also show when the running server cannot sync. `engram cloud devices` prints this device’s full ID and display name.
 
 **"Embedding model mismatch" error**
 - All devices sharing a sync target must use the same embedding model. See [Embedding Model Compatibility](#5-embedding-model-compatibility) for the fix.

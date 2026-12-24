@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { execSync, spawn, spawnSync } from 'child_process';
 import {
   pidAlive, isPortOpen, awaitServerHealthy, verifyServer, portListenerPid, serverUrl, staleServerPids,
-  systemdServiceForPid, restartSystemdServer,
+  systemdServiceForPid, restartSystemdServer, startedWith, restartObstacle,
 } from './serverControl.js';
 import { CLAUDE_DIR, CLAUDE_SETTINGS, CLAUDE_HOOKS, atomicWriteConfig, configObject, readJson, claudeHookCommands, hasClaudeHooks } from './claudeSetup.js';
 import { syncRepo, nonInteractiveEnv } from './gitUpdate.js';
@@ -166,17 +166,21 @@ async function api<T>(method: string, path: string, body?: unknown, onAnswer?: (
   return res.json() as Promise<T>;
 }
 
-/** Does the running server demand an API key this shell does not have? */
-async function rejectsOurKey(config: EngramConfig): Promise<boolean> {
-  const key = process.env['ENGRAM_API_KEY'];
-  try {
-    const res = await fetch(`${getApiBase(config)}/api/decay/policy`, {
-      headers: key ? { Authorization: `Bearer ${key}` } : {},
-      signal: AbortSignal.timeout(10_000),
-    });
-    return res.status === 401;
-  } catch {
-    return false; // Not answering at all: a restart is what it needs.
+interface SyncState {
+  state?: string;
+  lastSyncAt?: string | null;
+  lastError?: string | null;
+}
+
+/** Why the first sync of a server that has just started failed, if it did. Waits up to five seconds for it. */
+async function firstSyncError(config: EngramConfig, startedAt: number): Promise<string | null | undefined> {
+  if (!config.syncUrl || (config.syncMode ?? 'auto') !== 'auto') return undefined;
+  for (let i = 0; ; i++) {
+    const sync = await api<SyncState>('GET', '/api/sync/status');
+    // Until a sync succeeds, an error can also be one the previous server left behind.
+    if (sync.lastSyncAt && Date.parse(sync.lastSyncAt) >= startedAt) return undefined;
+    if (i === 10) return sync.state === 'error' ? sync.lastError : undefined;
+    await new Promise((resolve) => setTimeout(resolve, 500));
   }
 }
 
@@ -602,6 +606,12 @@ program
         const data = await res.json() as { status: string; uptime: number };
         ok(`API healthy: ${data.status} (uptime: ${Math.round(data.uptime)}s)`);
       } catch { fail(`Server running but API not responding on :${config.port}`); issues++; }
+      if (config.syncUrl) {
+        try {
+          const sync = await api<SyncState>('GET', '/api/sync/status');
+          if (sync.state === 'error') { fail(`Cloud sync does not work: ${sync.lastError}`); issues++; }
+        } catch (err) { warn(`Cloud sync: could not ask the server (${err instanceof Error ? err.message : String(err)})`); }
+      }
     } else if (!npxOnly) { warn('Server not running — start with: engram start'); }
 
     // Report the client config files that are actually loaded. ~/.mcp.json was
@@ -673,6 +683,8 @@ program
       const stats = await api<BrainStats>('GET', '/api/stats');
       console.log(`  Memories: ${stats.total} (E:${stats.byType.episodic ?? 0} S:${stats.byType.semantic ?? 0} P:${stats.byType.procedural ?? 0})`);
       printMixedEmbeddingModels(stats);
+      const sync = await api<SyncState>('GET', '/api/sync/status');
+      if (sync.state === 'error') console.log(`  Sync:    ${R}not working${X}: ${sync.lastError}`);
     } catch { warn('Could not reach API'); }
 
     if (fs.existsSync(config.dbPath)) {
@@ -1167,10 +1179,9 @@ program
         // still holding the port met its own replacement on the way out — and a
         // stale pidfile got an unrelated process signalled.
         const service = systemdServiceForPid(pid!);
-        // The new server gets this shell's environment. Without the key the old
-        // one was started with, everybody who can reach the port could read it.
-        const keyMissing = !service && await rejectsOurKey(config);
-        const stopped = !service && !keyMissing && await stopRunningServer(pid!, config.port);
+        const started = startedWith(pid!);
+        const obstacle = service ? null : await restartObstacle(started, config);
+        const stopped = !service && !obstacle && await stopRunningServer(pid!, config.port);
         if (service) {
           try {
             restartedPid = await restartSystemdServer(service, config.host, config.port);
@@ -1178,9 +1189,9 @@ program
           } catch (err) {
             degraded.push(err instanceof Error ? err.message : String(err));
           }
-        } else if (keyMissing) {
-          degraded.push('the server still runs the previous build: it needs an API key that ENGRAM_API_KEY does not hold here.\n'
-            + '      Where the key is set, run: engram stop, then engram start');
+        } else if (obstacle) {
+          degraded.push(`the server still runs the previous build: ${obstacle}.\n`
+            + '      Where it is set, run: engram stop, then engram start');
         } else if (!stopped) {
           // Starting a second server against the same database and port while
           // the first is still alive is worse than not restarting at all.
@@ -1204,6 +1215,9 @@ program
           ...(process.env['ENGRAM_SYNC_ENCRYPTION_KEY'] ? { ENGRAM_SYNC_ENCRYPTION_KEY: process.env['ENGRAM_SYNC_ENCRYPTION_KEY'] } : {}),
         };
         if (stopped) {
+          const lost = Object.keys(started ?? {}).filter((name) => name.startsWith('ENGRAM_') && started?.[name] && !(name in env));
+          if (lost.length > 0) warn(`The old server was started with ${lost.join(', ')}, the new one without.`);
+          const restartedAt = Date.now();
           fs.mkdirSync(path.dirname(LOG_PATH), { recursive: true, mode: 0o700 });
           const logFd = fs.openSync(LOG_PATH, 'a');
           const child = spawn('node', [serverScript], {
@@ -1228,6 +1242,8 @@ program
           if (result.healthy) {
             restartedPid = child.pid;
             ok(`Server restarted (PID ${child.pid})`);
+            const syncError = await firstSyncError(config, restartedAt).catch(() => undefined);
+            if (syncError) degraded.push(`cloud sync does not work: ${syncError}`);
           } else {
             if (result.exited) releasePidFileIfOwnedBy(child.pid);
             warn(result.exited

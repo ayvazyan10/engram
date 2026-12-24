@@ -24,8 +24,8 @@ const FAKE_SERVER = `
 const key = process.env.ENGRAM_API_KEY;
 require('node:fs').appendFileSync(process.env.PIDS, process.pid + '\\n');
 setTimeout(() => require('node:http').createServer((req, res) => {
-  const refused = req.url === '/api/decay/policy' && key && req.headers.authorization !== 'Bearer ' + key;
-  res.writeHead(refused ? 401 : 200).end('{}');
+  const refused = req.url !== '/api/health' && key && req.headers.authorization !== 'Bearer ' + key;
+  res.writeHead(refused ? 401 : 200).end(req.url === '/api/sync/status' && process.env.SYNC_STATUS || '{"byType":{}}');
 }).listen(Number(process.env.PORT), process.env.HOST), Number(process.env.START_DELAY ?? 0));
 `;
 
@@ -44,6 +44,21 @@ function engram(args: string[], env: NodeJS.ProcessEnv = {}): Promise<{ status: 
     child.on('exit', (status) => resolve({ status, output }));
   });
 }
+
+function configure(values: Record<string, unknown>): void {
+  const file = path.join(home, '.engram', 'config.json');
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), ...values }));
+}
+
+async function freePort(): Promise<number> {
+  const probe = net.createServer();
+  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
+  const { port: free } = probe.address() as AddressInfo;
+  await new Promise((resolve) => probe.close(resolve));
+  return free;
+}
+
+const syncUrl = 'postgres://u@127.0.0.1:1/engram?sslmode=disable';
 
 const serverPid = (): number => Number(fs.readFileSync(path.join(home, '.engram', 'server.pid'), 'utf8'));
 const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -74,10 +89,7 @@ beforeEach(async () => {
   fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, 'pnpm'), `#!/bin/bash\necho "$1 NODE_ENV=$NODE_ENV" >> "${home}/pnpm.log"\n`, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, 'npm'), '#!/bin/bash\nexit 0\n', { mode: 0o755 });
-  const probe = net.createServer();
-  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
-  port = (probe.address() as AddressInfo).port;
-  await new Promise((resolve) => probe.close(resolve));
+  port = await freePort();
   fs.mkdirSync(path.join(home, '.engram'));
   fs.writeFileSync(path.join(home, '.engram', 'config.json'), JSON.stringify({ host: '127.0.0.1', port, repoPath: repo }));
 });
@@ -111,6 +123,70 @@ describe('update', () => {
     expect(result.status, result.output).toBe(0);
     expect(serverPid()).not.toBe(before);
     expect((await fetch(`http://127.0.0.1:${port}/api/decay/policy`)).status).toBe(401);
+  });
+
+  it.runIf(process.platform === 'linux')('looks at the running server, not at the configured port, before replacing a protected one', async () => {
+    expect((await engram(['start'], { ENGRAM_API_KEY: 'secret' })).status).toBe(0);
+    const before = serverPid();
+    const next = await freePort();
+    configure({ port: next });
+
+    const result = await engram(['update']);
+    expect(result.status, result.output).toBe(1);
+    expect(result.output).toContain('needs an API key');
+    expect(serverPid()).toBe(before);
+    expect((await fetch(`http://127.0.0.1:${port}/api/decay/policy`)).status).toBe(401);
+
+    // With the key it moves to the new port and stays protected.
+    fs.rmSync(path.join(home, '.engram', 'build.json'));
+    const moved = await engram(['update'], { ENGRAM_API_KEY: 'secret' });
+    expect(moved.status, moved.output).toBe(0);
+    expect((await fetch(`http://127.0.0.1:${next}/api/decay/policy`)).status).toBe(401);
+  });
+
+  it.runIf(process.platform === 'linux')('leaves a server running whose cloud sync would lose its passphrase', async () => {
+    configure({ syncUrl });
+    expect((await engram(['start'], { ENGRAM_SYNC_ENCRYPTION_KEY: 'correct horse = battery' })).status).toBe(0);
+    const before = serverPid();
+
+    const result = await engram(['update']);
+    expect(result.status, result.output).toBe(1);
+    expect(result.output).toContain('ENGRAM_SYNC_ENCRYPTION_KEY');
+    expect(result.output).not.toContain('correct horse');
+    expect(serverPid()).toBe(before);
+
+    // Without cloud sync the passphrase does nothing.
+    fs.rmSync(path.join(home, '.engram', 'build.json'));
+    configure({ syncUrl: undefined });
+    expect((await engram(['update'])).status).toBe(0);
+    expect(serverPid()).not.toBe(before);
+  });
+
+  it.runIf(process.platform === 'linux')('names the settings that only the old server had', async () => {
+    expect((await engram(['start'], { ENGRAM_ALLOWED_HOSTS: 'engram.home' })).status).toBe(0);
+    const result = await engram(['update']);
+    expect(result.status, result.output).toBe(0);
+    expect(result.output).toContain('The old server was started with ENGRAM_ALLOWED_HOSTS, the new one without.');
+    fs.rmSync(path.join(home, '.engram', 'build.json'));
+    expect((await engram(['update'])).output).not.toContain('The old server was started with');
+  });
+
+  it('says when cloud sync does not work after the restart', async () => {
+    configure({ syncUrl });
+    const failing = { SYNC_STATUS: JSON.stringify({ enabled: true, state: 'error', lastSyncAt: null, lastError: 'no passphrase configured' }) };
+    expect((await engram(['start'], failing)).status).toBe(0);
+
+    const result = await engram(['update'], failing);
+    expect(result.status, result.output).toBe(1);
+    expect(result.output).toContain('cloud sync does not work: no passphrase configured');
+    for (const command of ['status', 'doctor']) expect((await engram([command])).output, command).toContain('no passphrase configured');
+
+    // An error of the old server that the first sync cleared is no fault.
+    fs.rmSync(path.join(home, '.engram', 'build.json'));
+    const working = { SYNC_STATUS: JSON.stringify({ enabled: true, state: 'idle', lastSyncAt: '2999-01-01T00:00:00.000Z', lastError: null }) };
+    const fine = await engram(['update'], working);
+    expect(fine.status, fine.output).toBe(0);
+    expect((await engram(['status'])).output).not.toContain('Sync:');
   });
 
   it('refuses a config.json it cannot read and builds without NODE_ENV', async () => {

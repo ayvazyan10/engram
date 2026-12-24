@@ -166,6 +166,44 @@ export function portListenerPid(port: number): number | null {
   }
 }
 
+/** The environment a running process was started with. Only Linux shows it: null elsewhere. */
+export function startedWith(pid: number): NodeJS.ProcessEnv | null {
+  try {
+    return Object.fromEntries(fs.readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').filter(Boolean)
+      .map((entry) => [entry.slice(0, entry.indexOf('=')), entry.slice(entry.indexOf('=') + 1)]));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Why this shell must not replace the running server, or null. The new server gets the
+ * environment of this shell: without the key everybody who can reach the port could read
+ * it, and without the passphrase encrypted sync would stop.
+ */
+export async function restartObstacle(
+  started: NodeJS.ProcessEnv | null, { host, port, syncUrl }: { host: string; port: number; syncUrl?: string },
+): Promise<string | null> {
+  const needsKey = 'it needs an API key that ENGRAM_API_KEY does not hold here';
+  if (started) {
+    const missing = (name: string): boolean => Boolean(started[name]) && started[name] !== process.env[name];
+    if (missing('ENGRAM_API_KEY')) return needsKey;
+    return (syncUrl || process.env['ENGRAM_SYNC_URL']) && missing('ENGRAM_SYNC_ENCRYPTION_KEY')
+      ? 'its cloud sync needs a passphrase that ENGRAM_SYNC_ENCRYPTION_KEY does not hold here' : null;
+  }
+  const key = process.env['ENGRAM_API_KEY'];
+  try {
+    const res = await fetch(`${serverUrl(host, port)}/api/decay/policy`, {
+      headers: key ? { Authorization: `Bearer ${key}` } : {},
+      signal: AbortSignal.timeout(10_000),
+    });
+    return res.status === 401 ? needsKey : null;
+  } catch {
+    // Not "no key needed": the port may have changed since the server started, or it is busy.
+    return `it does not answer on :${port}, so it may need an API key`;
+  }
+}
+
 export interface StartupResult {
   healthy: boolean;
   exited: boolean;

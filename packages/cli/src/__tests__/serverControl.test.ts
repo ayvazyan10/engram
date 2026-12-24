@@ -15,6 +15,7 @@ import {
   restartSystemdServer,
   awaitServerHealthy,
   verifyServer,
+  restartObstacle,
 } from '../serverControl.js';
 
 /** Listen on an ephemeral port and resolve with the port + a closer. */
@@ -250,6 +251,27 @@ describe('systemd server restart', () => {
       .rejects.toThrow('systemctl restart memory@local.service');
     await vi.advanceTimersByTimeAsync(10000);
     await failed;
+  });
+});
+
+describe('restartObstacle where the system does not show the environment of a process', () => {
+  const config = { host: '127.0.0.1', port: 4980 };
+  beforeEach(() => vi.stubEnv('ENGRAM_API_KEY', ''));
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+  it.each([
+    [200, null],
+    [401, 'it needs an API key that ENGRAM_API_KEY does not hold here'],
+  ])('asks the server itself (%s)', async (status, obstacle) => {
+    const ask = vi.fn().mockResolvedValue({ status });
+    vi.stubGlobal('fetch', ask);
+    expect(await restartObstacle(null, config)).toBe(obstacle);
+    expect(ask).toHaveBeenCalledWith('http://127.0.0.1:4980/api/decay/policy', expect.anything());
+  });
+
+  it('takes silence for no answer, not for "no key needed"', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('fetch failed')));
+    expect(await restartObstacle(null, config)).toMatch(/does not answer on :4980.*may need an API key/);
   });
 });
 

@@ -17,6 +17,8 @@ Versioning: [Semantic Versioning](https://semver.org/)
 - The plugin's hooks fetch the Engram package with your own npm settings, never with the `.npmrc` or `node_modules` of the open project.
 - Nightly upkeep uses the Claude or Codex account of the shell you enabled it in (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). Run `engram nightly enable` once more to apply this. The plugin mirrors the memory files of such a second Claude account too.
 - `engram status`, `start`, `stop` and `update` work in small containers without `ps`, and recognise there that a server has ended.
+- `engram update` no longer brings a protected server back without its key after you changed the port. On macOS and Windows it leaves a server running that does not answer.
+- `engram update` says when a setting gets lost. On Linux it leaves the server running if encrypted cloud sync would lose its passphrase, and names other settings the new server no longer has. Everywhere it reports a cloud sync that fails after the restart. `engram status` and `engram doctor` show it too.
 
 ### Changed
 
