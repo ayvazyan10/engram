@@ -474,6 +474,15 @@ export class PgSyncClient {
     return result.rowCount ?? 0;
   }
 
+  /** Which of these memories Postgres does not hold. */
+  async missingMemoryIds(ids: string[]): Promise<string[]> {
+    const result = await this.pool.query<{ id: string }>(
+      'SELECT DISTINCT id FROM unnest($1::text[]) AS wanted(id) WHERE NOT EXISTS (SELECT 1 FROM memories m WHERE m.id = wanted.id)',
+      [ids]
+    );
+    return result.rows.map((row) => row.id);
+  }
+
   /** Read the persisted edge after a uniqueness conflict, independent of pull cursors and device filters. */
   async getConnectionByPair(row: MemoryConnection): Promise<PgMemoryConnection> {
     const { sourceId, targetId, relationship } = pgMemoryConnections;

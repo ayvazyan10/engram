@@ -83,7 +83,7 @@ In `auto` mode, the REST server starts the scheduler at startup. The stdio MCP s
 - **Interval:** a full sync cycle runs every 30 seconds by default (`ENGRAM_SYNC_INTERVAL`).
 - **Debounce:** after a local write, a sync is also triggered a couple of seconds later (independent of the interval), so changes don't sit around for a full 30s before propagating.
 - **Retries:** the interval and debounced writes share an exponential backoff after failures (1 second up to 60 seconds). An explicit sync can retry immediately. Overlapping calls on the same engine share the active cycle.
-- **Push:** local changes are read from SQLite and sent to Postgres, batched 500 rows at a time.
+- **Push:** local changes are read from SQLite and sent to Postgres, batched 500 rows at a time. The first push to a database sends everything this device holds, including rows other devices wrote, so a move to a new Postgres needs only one complete device.
 - **Pull:** remote changes are read from Postgres and applied to local SQLite, also batched 500 rows at a time. Pull uses a **5-minute overlap window** behind the last-seen cursor, to catch late commits whose timestamps still fall in that window.
 
 **Sync replicates** memories, sessions and memory connections (the knowledge graph edges between memories). Memory records can sync even when they reference local code.

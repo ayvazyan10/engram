@@ -27,7 +27,9 @@ interface PushColumns {
  *
  * Two things beyond the obvious cursor comparison:
  *
- * 1. Only rows *this* device is responsible for are ever pushed. A row we
+ * 1. The first scan of a target sends every row: a new Postgres has none of
+ *    them, their writers may no longer take part, and our links name them.
+ *    After that, only rows *this* device is responsible for are pushed. A row we
  *    pulled from a peer carries that peer's `device_id` **and** that peer's
  *    clock in `updated_at`; re-pushing it would feed a foreign timestamp
  *    into `sync_state.last_push_at`, and a peer whose clock runs ahead would
@@ -52,7 +54,7 @@ function pushPageFilter(
   overlapMs: number | null
 ): SQL | undefined {
   const ours = or(isNull(columns.deviceId), eq(columns.deviceId, deviceId));
-  if (cursor === null) return ours;
+  if (cursor === null) return undefined;
 
   // Overlap only the first page; subsequent pages use their exact (time, id)
   // boundary so a backdated group larger than one page still drains once.

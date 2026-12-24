@@ -93,11 +93,21 @@ async function drainPush(startCursor: string | null): Promise<{
 }
 
 describe('push selection — device scoping (D1)', () => {
-  it('never selects a row written by another device', async () => {
+  /** A target this device has pushed to before. */
+  const PUSHED = '2026-01-01T11:59:00.000Z';
+
+  it('sends every row on the first scan of a target, whoever wrote it', async () => {
     insertMemory('mem-ours', OUR_DEVICE, '2026-01-01T12:00:00.000Z');
     insertMemory('mem-theirs', OTHER_DEVICE, '2026-01-01T12:30:00.000Z');
 
-    const { pushedIds } = await drainPush(null);
+    expect((await drainPush(null)).pushedIds).toEqual(['mem-ours', 'mem-theirs']);
+  });
+
+  it('never selects a row written by another device after that', async () => {
+    insertMemory('mem-ours', OUR_DEVICE, '2026-01-01T12:00:00.000Z');
+    insertMemory('mem-theirs', OTHER_DEVICE, '2026-01-01T12:30:00.000Z');
+
+    const { pushedIds } = await drainPush(PUSHED);
 
     expect(pushedIds).toEqual(['mem-ours']);
   });
@@ -117,7 +127,7 @@ describe('push selection — device scoping (D1)', () => {
     // path that advances `updated_at` WITHOUT re-stamping `device_id` would
     // be invisible to push — see the note in syncLocalReads.ts.
     insertMemory('mem-from-b', OTHER_DEVICE, '2026-01-01T12:00:00.000Z');
-    expect((await drainPush(null)).pushedIds).toEqual([]);
+    expect((await drainPush(PUSHED)).pushedIds).toEqual([]);
 
     getDb()
       .update(schema.memories)
@@ -125,7 +135,7 @@ describe('push selection — device scoping (D1)', () => {
       .where(eq(schema.memories.id, 'mem-from-b'))
       .run();
 
-    expect((await drainPush(null)).pushedIds).toEqual(['mem-from-b']);
+    expect((await drainPush(PUSHED)).pushedIds).toEqual(['mem-from-b']);
   });
 
   it("a foreign row's future clock never poisons the push cursor", async () => {
@@ -133,10 +143,10 @@ describe('push selection — device scoping (D1)', () => {
     // pulled it, so it now sits in our local table stamped with B's clock.
     insertMemory('mem-b1', OTHER_DEVICE, '2026-01-01T12:30:00.000Z');
 
-    const first = await drainPush(null);
+    const first = await drainPush(PUSHED);
     // The cursor must reflect OUR clock only — there is nothing of ours to
     // push yet, so it must not move at all.
-    expect(first.maxUpdatedAt).toBeNull();
+    expect(first.maxUpdatedAt).toBe(PUSHED);
 
     // Now we write M2 at 12:05 by our own (slower) clock.
     insertMemory('mem-a2', OUR_DEVICE, '2026-01-01T12:05:00.000Z');

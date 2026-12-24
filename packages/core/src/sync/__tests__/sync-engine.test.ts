@@ -440,8 +440,9 @@ describeWithPg('SyncEngine — multi-device convergence (Phase 2)', () => {
   it('propagates an archive (soft delete) on device A to device B', async () => {
     const a = device();
     const b = device();
-    const t1 = '2026-02-01T00:00:00.000Z';
-    const t2 = '2026-02-01T00:10:00.000Z';
+    // Recent, because a push after the first scan only covers the last hour.
+    const t1 = new Date(Date.now() - 10 * 60_000).toISOString();
+    const t2 = new Date().toISOString();
 
     const deviceIdA = activateDevice(a);
     insertMemory({
@@ -475,6 +476,24 @@ describeWithPg('SyncEngine — multi-device convergence (Phase 2)', () => {
 
     activateDevice(b);
     expect(readMemory('mem-to-delete')?.archivedAt).toBe(t2);
+  });
+
+  it('sends a memory Postgres lost again when a new link names it, whoever wrote it', async () => {
+    const a = device();
+    const b = device();
+    insertMemory({ id: 'mem-lost', deviceId: activateDevice(b) });
+    await syncAsDevice(b);
+    await syncAsDevice(a);
+    // What the decryption warning advises: remove the row.
+    await pgConn.pool.query("DELETE FROM memories WHERE id = 'mem-lost'");
+
+    const deviceIdA = activateDevice(a);
+    insertMemory({ id: 'mem-new', deviceId: deviceIdA });
+    insertConnection({ id: 'edge-new', sourceId: 'mem-new', targetId: 'mem-lost', deviceId: deviceIdA });
+    expect((await syncAsDevice(a)).pushed.connections).toBe(1);
+
+    const rows = await pgConn.pool.query<{ id: string }>('SELECT id FROM memories ORDER BY id');
+    expect(rows.rows.map((r) => r.id)).toEqual(['mem-lost', 'mem-new']);
   });
 
   // ─── 6. access_count converges to MAX, not LWW ──────────────────────────

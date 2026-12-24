@@ -21,8 +21,9 @@
  * which live entirely outside this class.
  */
 
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { getDb, schema } from '../db/index.js';
+import type { MemoryConnection } from '../db/schema.js';
 import type { PgMemory, PgMemoryConnection, PgSession } from '../db/pg/schema.js';
 import { createPgSyncConnection, databaseError, redactSyncUrl } from '../db/pg/connection.js';
 import type { PgSyncConnection } from '../db/pg/connection.js';
@@ -453,15 +454,29 @@ export class SyncEngine {
     const pairScan = this.db.select({ value: schema.localMeta.value }).from(schema.localMeta)
       .where(eq(schema.localMeta.key, pairsKey)).get();
     let appliedEdge = false;
-    const connections = await drainPushBatches(
-      (c) => selectConnectionsBatch(this.db, c, LOCAL_BATCH_SIZE, this.deviceId, overlapMs),
-      (rows) => client.pushConnections(encryptConnectionsForPush(this.encryptionManager, rows), async (row) => {
+    const pushEdges = (rows: MemoryConnection[]): Promise<number> =>
+      client.pushConnections(encryptConnectionsForPush(this.encryptionManager, rows), async (row) => {
         const stored = await client.getConnectionByPair(row);
         const metadata = this.encryptionManager?.decryptConnection(stored).metadata ?? stored.metadata;
         const { applied, pendingPush } = applyPulledConnection(this.db, { ...stored, metadata }, this.syncId);
         appliedEdge ||= applied;
         return pendingPush ? client.pushConnections(encryptConnectionsForPush(this.encryptionManager, [pendingPush])) : 0;
-      }),
+      });
+    const connections = await drainPushBatches(
+      (c) => selectConnectionsBatch(this.db, c, LOCAL_BATCH_SIZE, this.deviceId, overlapMs),
+      async (rows) => {
+        try {
+          return await pushEdges(rows);
+        } catch (err) {
+          if ((err as { code?: string } | null)?.code !== '23503') throw err;
+          // Postgres lacks a memory these links name, such as a row removed
+          // after a decryption warning. Send our copy, whoever wrote it.
+          const missing = await client.missingMemoryIds(rows.flatMap((row) => [row.sourceId, row.targetId]));
+          const copies = this.db.select().from(schema.memories).where(inArray(schema.memories.id, missing)).all();
+          await client.pushMemoriesMerging(encryptMemoriesForPush(this.encryptionManager, copies), skipEmbeddingModelCheck);
+          return pushEdges(rows);
+        }
+      },
       (row) => row.updatedAt,
       (row) => row.id,
       pairScan?.value === 'done' ? startCursor : null,
