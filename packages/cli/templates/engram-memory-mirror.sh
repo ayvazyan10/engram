@@ -8,6 +8,17 @@ ENGRAM_API="${ENGRAM_API:-$DEFAULT_API}"
 host=${DEFAULT_API#*://}; host=${host%:*}; host=${host#\[}; host=${host%\]}
 no_proxy="${no_proxy:-$NO_PROXY}"
 [ "$no_proxy" = "*" ] || export no_proxy="${no_proxy:+$no_proxy,}localhost,127.0.0.1,::1,$host"
+# post <route> <seconds> <json>: ps shows neither the text nor the key.
+post() {
+  case "$OSTYPE" in
+    # Git Bash on Windows: its curl cannot open /dev/fd/3, but takes both as options on stdin.
+    msys*|cygwin*) jq -r '"data-binary = \(tojson | @json)",
+        (env.ENGRAM_API_KEY // "" | select(. != "") | "header = \("Authorization: Bearer " + . | @json)")' <<<"$3" |
+      curl -fsS --max-time "$2" -X POST "${ENGRAM_API}$1" -H "Content-Type: application/json" -K - ;;
+    *) curl -fsS --max-time "$2" -X POST "${ENGRAM_API}$1" -H "Content-Type: application/json" \
+      -H @- -d @/dev/fd/3 3<<<"$3" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}" ;;
+  esac
+}
 NAMESPACE_MODE=__NAMESPACE_MODE__
 PROJECT=__NAMESPACE__
 # An older `engram update` leaves these two unrendered: behave as project mode.
@@ -73,7 +84,5 @@ BODY=$(jq -cne --rawfile content "$FILE" --arg name "$BASENAME" \
   | {content:$content, type:"semantic", source:"claude-code",
      tags:["memory-file", ("memory-file:" + $name)], metadata:{claudeMemoryFile:$file}}
   + if $ns == "" then {} else {namespace:$ns} end') || exit 0
-curl -fsS --max-time 5 -X POST "${ENGRAM_API}/api/memory" \
-  -H "Content-Type: application/json" -H @/dev/fd/3 --data-binary @- \
-  3<<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}" <<<"$BODY" >/dev/null || true
+post /api/memory 5 "$BODY" >/dev/null || true
 exit 0

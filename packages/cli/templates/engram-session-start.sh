@@ -19,7 +19,7 @@ no_proxy="${no_proxy:-$NO_PROXY}"
 # The route needs the API key, so it also tells whether this session has it.
 notice=''
 reply=$(curl -s --connect-timeout 1 --max-time 1 -o /dev/null -w '%{http_code} %{remote_ip}' \
-  -H @/dev/fd/3 "${ENGRAM_API}/api/decay/policy" 3<<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}" </dev/null)
+  -H @- "${ENGRAM_API}/api/decay/policy" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}")
 case $? in
   0)
     if [ "${reply%% *}" = 401 ]; then

@@ -14,6 +14,7 @@ Versioning: [Semantic Versioning](https://semver.org/)
 - The session hook no longer shows the text of a session, and the prompt hook no longer shows recalled memories, in the process list that other users of the computer can read.
 - Restoring a large backup no longer costs you the sessions that end meanwhile. `engram import` leaves a fifth of the rate limit to the hooks of running AI sessions, and the session hook saves to the database itself when the server refuses it for the rate limit. A restore takes about a minute per 240 memories.
 - Long sessions in Russian, Armenian, Japanese or with emoji keep every character. The session hooks lost some of them.
+- On Windows the prompt, code-hint and memory-mirror hooks work. The curl of Git Bash could not read what they passed to it, so they failed, mostly without a message.
 - With the server on a network address, the hooks no longer send prompts, sessions and the API key to a proxy from your environment.
 - The plugin's hooks fetch the Engram package with your own npm settings, never with the `.npmrc` or `node_modules` of the open project.
 - Nightly upkeep uses the Claude or Codex account of the shell you enabled it in (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). Run `engram nightly enable` once more to apply this. The plugin mirrors the memory files of such a second Claude account too.
@@ -57,7 +58,7 @@ A full audit of Engram found and fixed about a hundred faults. Two of them could
 - `engram update` stops when `config.json` cannot be read, instead of using defaults.
 - `engram stop` and `engram update` work without `lsof`. `engram start` leaves a server running that is still downloading its model, and `--foreground` exits with an error when the server is killed, so systemd can restart it.
 - Setup, update and doctor follow `CLAUDE_CONFIG_DIR`, and setup and update build with `NODE_ENV=production` in the shell.
-- On Windows, Claude memory files are mirrored, and folders outside Git use the same project name everywhere.
+- On Windows, folders outside Git use the same project name everywhere. (This entry also announced the mirror of Claude memory files on Windows. It did not work yet.)
 - A transcript with one damaged line is still saved. An update no longer breaks the session-start hook that is running.
 - `engram init` works when `.clinerules` is a folder. `engram configure set` keeps a linked `config.json` linked.
 - `--importance` and `--threshold` refuse anything but a number from 0 to 1. Before, "high" or "0,8" was stored as 0.

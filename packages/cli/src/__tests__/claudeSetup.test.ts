@@ -350,6 +350,8 @@ describe('rendered hook scripts', () => {
 response="$CALLS.project"
 [ -s "$CALLS" ] && response="$CALLS.shared"
 jq -cn --args '$ARGS.positional' -- "$@" >> "$CALLS"
+# A native Windows curl cannot open the extra files of a bash redirection.
+[ -n "$NATIVE_CURL" ] && [[ "$*" == *"@/dev/fd/"* ]] && exit 26
 printf '%s\\n' "$no_proxy" >> "$CALLS.no_proxy"
 if [[ "$*" == *"-H @- -d @/dev/fd/3"* ]]; then
   cat >> "$CALLS.headers"
@@ -693,6 +695,39 @@ esac
     const context = JSON.parse(run('engram-recall.sh', dir).stdout).hookSpecificOutput.additionalContext;
     expect(context).toMatch(/The vault code is 4711\.\n\nCode map: vault\.ts$/);
     expect(fs.readFileSync(calls + '.jq', 'utf8')).not.toMatch(/4711|vault\.ts/);
+  });
+
+  it.each(['msys', 'cygwin'])('reaches the server with the curl of Git Bash on Windows (OSTYPE=%s)', (OSTYPE) => {
+    const memory = path.join(dir, '.claude/projects/-work/memory/deploy.md');
+    fs.mkdirSync(path.dirname(memory), { recursive: true });
+    const text = 'Deploys "go" through C:\\release\n' + 'z'.repeat(150000);
+    fs.writeFileSync(memory, text);
+    for (const kind of ['.project', '.shared']) fs.writeFileSync(calls + kind, '{"results":[]}');
+    fs.writeFileSync(path.join(dir, 'node'), '#!/bin/bash\n', { mode: 0o755 });
+    const inputs: Record<string, [string, unknown[]]> = {
+      'engram-recall.sh': [JSON.stringify({ cwd: dir, prompt: query }), [{ query }, { query }, { source: 'prompt', text: query }]],
+      'engram-memory-mirror.sh': [JSON.stringify({ cwd: dir, tool_input: { file_path: memory } }), [{ content: text }]],
+      'engram-code-hint.sh': [JSON.stringify({ cwd: dir, tool_name: 'Grep', tool_input: { pattern: 'getCost' } }), [{ source: 'search', text: 'getCost' }]],
+      'engram-session-end.sh': [sessionInput(), [{ type: 'episodic' }]],
+      'engram-session-start.sh': ['{}', []],
+    };
+    for (const [file, [input, expected]] of Object.entries(inputs)) {
+      for (const name of ['', '.bodies', '.headers']) fs.rmSync(calls + name, { force: true });
+      const script = installHookScript(path.join(__dirname, '../../templates'), dir, file, 'http://example', dir);
+      expect(execute(script, input, false, '', { OSTYPE, NATIVE_CURL: '1', CLAUDE_CONFIG_DIR: '' }).status).toBe(0);
+      expect(fs.readFileSync(calls, 'utf8'), file).not.toMatch(/dev\/fd|fixture-token|getCost|zzz/);
+      if (!expected.length) continue;
+      expect(bodies(), file).toMatchObject(expected);
+      expect(fs.readFileSync(calls + '.headers', 'utf8'), file).toBe('Authorization: Bearer fixture-token\n'.repeat(expected.length));
+    }
+  });
+
+  it('skips a short prompt also when jq ends its lines as on Windows', () => {
+    const real = spawnSync('bash', ['-c', 'command -v jq'], { encoding: 'utf8' }).stdout.trim();
+    fs.writeFileSync(path.join(dir, 'jq'), `#!/bin/bash\n[[ "$*" = *@tsv* ]] || exec '${real}' "$@"\n'${real}' "$@" | sed 's/$/\\r/'\n`, { mode: 0o755 });
+    const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-recall.sh', 'http://example');
+    execute(script, JSON.stringify({ cwd: dir, prompt: 'Супер! Умничка!' }));
+    expect(fs.existsSync(calls)).toBe(false);
   });
 
   it.each([['installed', 'мы решили перенести счета в новую очередь '], ['standalone', 'մենք որոշեցինք տեղափոխել հաշիվները '],

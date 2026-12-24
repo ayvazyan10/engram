@@ -11,6 +11,17 @@ ENGRAM_API="${ENGRAM_API:-$DEFAULT_API}"
 host=${DEFAULT_API#*://}; host=${host%:*}; host=${host#\[}; host=${host%\]}
 no_proxy="${no_proxy:-$NO_PROXY}"
 [ "$no_proxy" = "*" ] || export no_proxy="${no_proxy:+$no_proxy,}localhost,127.0.0.1,::1,$host"
+# post <route> <seconds> <json>: ps shows neither the text nor the key.
+post() {
+  case "$OSTYPE" in
+    # Git Bash on Windows: its curl cannot open /dev/fd/3, but takes both as options on stdin.
+    msys*|cygwin*) jq -r '"data-binary = \(tojson | @json)",
+        (env.ENGRAM_API_KEY // "" | select(. != "") | "header = \("Authorization: Bearer " + . | @json)")' <<<"$3" |
+      curl -fsS --max-time "$2" -X POST "${ENGRAM_API}$1" -H "Content-Type: application/json" -K - ;;
+    *) curl -fsS --max-time "$2" -X POST "${ENGRAM_API}$1" -H "Content-Type: application/json" \
+      -H @- -d @/dev/fd/3 3<<<"$3" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}" ;;
+  esac
+}
 NAMESPACE_MODE=__NAMESPACE_MODE__
 PROJECT=__NAMESPACE__
 BODY=$(jq -ce '
@@ -54,8 +65,7 @@ case "$NAMESPACE_MODE" in
 esac
 [ -n "$PROJECT" ] || exit 0
 BODY=$(jq -c --arg ns "$PROJECT" '. + {$ns}' <<<"$BODY") || exit 0
-RESPONSE=$(curl -fsS --max-time 1 -X POST "${ENGRAM_API}/api/code/hint" \
-  -H "Content-Type: application/json" -H @- -d @/dev/fd/3 3<<<"$BODY" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}") || exit 0
+RESPONSE=$(post /api/code/hint 1 "$BODY") || exit 0
 jq -cjs '
   if length == 1 then .[0].text | strings | select(length > 0)
     | {hookSpecificOutput: {hookEventName:"PostToolUse", additionalContext:.}}

@@ -17,6 +17,17 @@ ENGRAM_API="${ENGRAM_API:-$DEFAULT_API}"
 host=${DEFAULT_API#*://}; host=${host%:*}; host=${host#\[}; host=${host%\]}
 no_proxy="${no_proxy:-$NO_PROXY}"
 [ "$no_proxy" = "*" ] || export no_proxy="${no_proxy:+$no_proxy,}localhost,127.0.0.1,::1,$host"
+# post <route> <seconds> <json>: ps shows neither the text nor the key.
+post() {
+  case "$OSTYPE" in
+    # Git Bash on Windows: its curl cannot open /dev/fd/3, but takes both as options on stdin.
+    msys*|cygwin*) jq -r '"data-binary = \(tojson | @json)",
+        (env.ENGRAM_API_KEY // "" | select(. != "") | "header = \("Authorization: Bearer " + . | @json)")' <<<"$3" |
+      curl -fsS --max-time "$2" -X POST "${ENGRAM_API}$1" -H "Content-Type: application/json" -K - ;;
+    *) curl -fsS --max-time "$2" -X POST "${ENGRAM_API}$1" -H "Content-Type: application/json" \
+      -H @- -d @/dev/fd/3 3<<<"$3" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}" ;;
+  esac
+}
 MIN_SIM="${ENGRAM_RECALL_MIN_SIM:-0.55}"
 GAP="${ENGRAM_RECALL_MAX_GAP:-0.05}"
 SOURCE="${ENGRAM_SOURCE:-claude-code}"
@@ -104,7 +115,8 @@ log_recall() {
   fi
 }
 
-if [ "$WORDS" -le 5 ] && [ "$TECH" = false ]; then
+# The jq of Windows ends its lines with CR LF.
+if [ "$WORDS" -le 5 ] && [ "${TECH%$'\r'}" = false ]; then
   RESULT='{"skipped":"short","injected":[]}'
   log_recall
   exit 0
@@ -120,14 +132,12 @@ BODY=$(jq -c --arg ns "$PROJECT" --arg mode "$NAMESPACE_MODE" --argjson min "$MI
     elif $mode == "isolated" then error("missing namespace") else {global:true} end' <<<"$INPUT") || exit 0
 RESULT=""
 trap 'log_recall' EXIT
-RES=$(curl -fsS --max-time 3 -X POST "${ENGRAM_API}/api/search" \
-  -H "Content-Type: application/json" -H @- -d @/dev/fd/3 3<<<"$BODY" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}") || exit 0
+RES=$(post /api/search 3 "$BODY") || exit 0
 [ -z "$RES" ] && exit 0
 if [ -n "$PROJECT" ] && [ "$NAMESPACE_MODE" != isolated ]; then
   # Shared knowledge can apply across projects. Episodes belong to their project.
   BODY=$(jq -c 'del(.namespace) + {global:true, types:["semantic","procedural"]}' <<<"$BODY") || exit 0
-  GLOBAL=$(curl -fsS --max-time 3 -X POST "${ENGRAM_API}/api/search" \
-    -H "Content-Type: application/json" -H @- -d @/dev/fd/3 3<<<"$BODY" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}") || exit 0
+  GLOBAL=$(post /api/search 3 "$BODY") || exit 0
   RES=$(printf '%s\n%s\n' "$RES" "$GLOBAL" | jq -esc '
     if length != 2 then error("missing search response") else . end
     | map(.results | if type == "array" then . else error("invalid results") end) | {results:add}
@@ -174,8 +184,7 @@ if [ -n "$PROJECT" ]; then
   if BODY=$(printf '%s\n%s\n' "$INPUT" "$RESULT" | jq -cs --arg ns "$PROJECT" '
       { $ns, source:"prompt", text:.[0].prompt[:20000], memoryIds:.[1].memoryIds }
       + (if (.[0].session_id | type) == "string" then {session:.[0].session_id} else {} end)') &&
-      RESPONSE=$(curl -fsS --max-time 1 -X POST "${ENGRAM_API}/api/code/hint" \
-        -H "Content-Type: application/json" -H @- -d @/dev/fd/3 3<<<"$BODY" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}"); then
+      RESPONSE=$(post /api/code/hint 1 "$BODY"); then
     HINT=$(jq -ecs 'if length == 1 then .[0].text | strings | select(length > 0) else empty end' <<<"$RESPONSE") || HINT='""'
   fi
 fi
