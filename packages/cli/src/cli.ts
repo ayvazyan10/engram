@@ -144,7 +144,7 @@ function isServerRunning(config: EngramConfig): { running: boolean; pid?: number
 
 // ─── REST API client ─────────────────────────────────────────────────────────
 
-async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function api<T>(method: string, path: string, body?: unknown, onAnswer?: (headers: Headers) => void): Promise<T> {
   const base = getApiBase();
   const key = process.env['ENGRAM_API_KEY'];
   const res = await fetch(`${base}${path}`, {
@@ -155,6 +155,7 @@ async function api<T>(method: string, path: string, body?: unknown): Promise<T> 
     },
     body: JSON.stringify(body),
   });
+  onAnswer?.(res.headers);
   if (!res.ok) {
     throw Object.assign(new Error(`API ${res.status}: ${path}`), {
       // Seconds until the rate limit resets. The import waits for it.
@@ -1639,6 +1640,13 @@ async function postImport(memories: ImportMemory[], batch: boolean) {
   let merged = 0;
   let skipped = 0;
   let firstError: string | undefined;
+  // The hooks of AI sessions share this computer's rate limit. Without room they recall and save nothing,
+  // so a fifth of it stays theirs. The server's own clock says how long that takes.
+  let pauseUntil = 0;
+  const leaveRoom = (headers: Headers): void => {
+    const [limit, remaining, reset] = ['limit', 'remaining', 'reset'].map((name) => Number(headers.get(`x-ratelimit-${name}`))) as [number, number, number];
+    pauseUntil = remaining < limit / 5 ? Date.now() + reset * 1000 - Date.parse(headers.get('date') ?? '') : 0;
+  };
   // The batch route accepts at most 1000 records, and the server at most 1 MiB per request.
   const size = batch ? 1000 : 1;
   for (let offset = 0, end = 0; offset < memories.length; offset = end) {
@@ -1647,6 +1655,11 @@ async function postImport(memories: ImportMemory[], batch: boolean) {
       if (bytes > 900_000 && end > offset) break;
     }
     const group = memories.slice(offset, end);
+    const pause = Math.ceil((pauseUntil - Date.now()) / 1000);
+    if (pause > 0) {
+      console.log(`  Rate limit: leaving room for AI sessions. Continuing in ${pause}s...`);
+      await new Promise((resolve) => setTimeout(resolve, pause * 1000));
+    }
     try {
       const records = group.map((m) => ({
         content: m.content, type: m.type ?? 'episodic', source: m.source ?? 'import',
@@ -1658,10 +1671,10 @@ async function postImport(memories: ImportMemory[], batch: boolean) {
       }));
       // Stdin exports retain the single-record route: batch drops metadata/sessionId.
       if (batch) {
-        const { count } = await waitOutRateLimit(() => api<{ count: number }>('POST', '/api/memory/batch', { memories: records }));
+        const { count } = await waitOutRateLimit(() => api<{ count: number }>('POST', '/api/memory/batch', { memories: records }, leaveRoom));
         processed += count;
       } else {
-        const { deduplicated } = await waitOutRateLimit(() => api<{ deduplicated?: boolean }>('POST', '/api/memory', records[0]));
+        const { deduplicated } = await waitOutRateLimit(() => api<{ deduplicated?: boolean }>('POST', '/api/memory', records[0], leaveRoom));
         processed++;
         if (deduplicated) merged++;
       }

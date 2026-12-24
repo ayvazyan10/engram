@@ -180,10 +180,15 @@ export function installRateLimit(app: FastifyInstance, config: RateLimitConfig):
     if (pathname !== '/mcp' && !pathname.startsWith('/api/')) return;
 
     const client = req.ip || 'unknown';
+    let tightest: Decision | undefined;
 
     for (const tier of tiersFor(req.method, pathname)) {
       const decision = check(tier, client);
-      if (decision.allowed) continue;
+      if (decision.allowed) {
+        // A disabled tier has no limit to report.
+        if (decision.limit > 0 && !(tightest && tightest.remaining <= decision.remaining)) tightest = decision;
+        continue;
+      }
 
       const retryAfterSec = Math.max(1, Math.ceil((decision.resetAt - Date.now()) / 1000));
       req.log.warn({ tier, client, url: req.url }, 'rate limit exceeded');
@@ -199,6 +204,14 @@ export function installRateLimit(app: FastifyInstance, config: RateLimitConfig):
           message: `Rate limit exceeded for the '${tier}' tier. Retry in ${retryAfterSec}s.`,
         });
       return;
+    }
+
+    // Clients on one computer share a budget. `engram import` reads this to leave some for the hooks.
+    if (tightest) {
+      reply
+        .header('X-RateLimit-Limit', String(tightest.limit))
+        .header('X-RateLimit-Remaining', String(tightest.remaining))
+        .header('X-RateLimit-Reset', String(Math.ceil(tightest.resetAt / 1000)));
     }
   });
 }

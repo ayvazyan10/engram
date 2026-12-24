@@ -81,12 +81,12 @@ BODY=$(printf '%s' "Claude Code session ${SESSION_ID:-unknown}: ${SUMMARY}" | jq
   + if $ns == "" then {} else {namespace:$ns} end') || exit 0
 # Text and key go through stdin: any local user can read command lines with ps. They go as
 # curl options, because the curl of Git Bash on Windows cannot open /dev/fd/3.
-jq -Rr '"data-binary = \(@json)",
+STATUS=$(jq -Rr '"data-binary = \(@json)",
     (env.ENGRAM_API_KEY // "" | select(. != "") | "header = \("Authorization: Bearer " + . | @json)")' <<<"$BODY" |
-  curl -fsS --max-time 5 -X POST "${ENGRAM_API}/api/memory" \
-    -H "Content-Type: application/json" -K - >/dev/null
-# Only a failed connection guarantees that the API did not already save it.
-[ "$?" = 7 ] && [ "$ENGRAM_API" = "$DEFAULT_API" ] || exit 0
+  curl -fsS --max-time 5 -o /dev/null -w '%{http_code}' -X POST "${ENGRAM_API}/api/memory" \
+    -H "Content-Type: application/json" -K -)
+# Only a failed connection or a used-up rate limit guarantees that the API did not already save it.
+{ [ "$?" = 7 ] || [ "$STATUS" = 429 ]; } && [ "$ENGRAM_API" = "$DEFAULT_API" ] || exit 0
 
 MCP_ENV=(__MCP_ENV__)
 [ "${MCP_ENV[0]}" = "__MCP_""ENV__" ] && MCP_ENV=(ENGRAM_DB_PATH=__DB_PATH__ ENGRAM_SOURCE=claude-code)

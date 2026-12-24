@@ -70,7 +70,7 @@ Window and limits are configurable — see [CONFIGURATION.md](CONFIGURATION.md#s
 }
 ```
 
-Sent with `Retry-After` (seconds), `X-RateLimit-Limit`, `X-RateLimit-Remaining: 0` and `X-RateLimit-Reset` (Unix seconds). These headers appear **only** on the 429 — successful responses carry none.
+Sent with `Retry-After` (seconds), `X-RateLimit-Limit`, `X-RateLimit-Remaining: 0` and `X-RateLimit-Reset` (Unix seconds). Other responses carry the three `X-RateLimit-*` headers for the tier with the least left, so a client with many requests can pause before it is refused. `GET /api/recall/stream` sends none.
 
 ### Single-flight whole-store operations
 

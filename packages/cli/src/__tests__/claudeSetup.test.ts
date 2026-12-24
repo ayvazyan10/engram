@@ -501,6 +501,15 @@ jq -Rs --arg cwd "$PWD" --arg argv "$*" '{stdin:., $cwd, $argv, mode:env.ENGRAM_
       expect(fs.existsSync(calls + '.local')).toBe(false);
     });
 
+  it.each([['', true], ['http://other', false]])(
+    'stores the session locally when the server refuses it for its rate limit (API override "%s")', (api, local) => {
+      fs.writeFileSync(path.join(dir, 'node'), '#!/bin/bash\ncat > "$CALLS.local"\n', { mode: 0o755 });
+      const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-session-end.sh', 'http://example', dir);
+      expect(execute(script, sessionInput(), false, '', { FAIL_CURL: '22', PEER: '429', ENGRAM_API: api }).status).toBe(0);
+      expect(fs.existsSync(calls + '.local')).toBe(local);
+      if (local) expect(JSON.parse(fs.readFileSync(calls + '.local', 'utf8'))).toEqual(bodies()[0]);
+    });
+
   it('still exits successfully when the offline writer fails', () => {
     fs.writeFileSync(path.join(dir, 'node'), '#!/bin/bash\ncat > "$CALLS.local"\nexit 1\n', { mode: 0o755 });
     const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-session-end.sh', 'http://example', dir);

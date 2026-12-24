@@ -25,6 +25,8 @@ let requests: Array<{ method: string | undefined; url: string | undefined; size:
 let requestBytes: number[];
 let responseStatus: number;
 let refuseNext: number;
+/** The rate limit of the stand-in: `max` requests per 1.5 seconds, 0 for none. */
+let limit: { max: number; count: number; resetAt: number; lowest: number };
 
 const runImport = (input: string, args: string[] = []): Promise<{ status: number | null; stdout: string; stderr: string }> =>
   new Promise((resolve, reject) => {
@@ -49,6 +51,7 @@ beforeEach(async () => {
   requestBytes = [];
   responseStatus = 201;
   refuseNext = 0;
+  limit = { max: 0, count: 0, resetAt: 0, lowest: Infinity };
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'engram-import-'));
   server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
@@ -65,6 +68,13 @@ beforeEach(async () => {
       received.push(...records);
       requests.push({ method: req.method, url: req.url, size: records.length });
       requestBytes.push(Buffer.concat(chunks).length);
+      if (limit.max > 0) {
+        if (Date.now() >= limit.resetAt) Object.assign(limit, { count: 0, resetAt: Date.now() + 1500 });
+        const remaining = limit.max - ++limit.count;
+        limit.lowest = Math.min(limit.lowest, remaining);
+        res.setHeader('X-RateLimit-Limit', limit.max).setHeader('X-RateLimit-Remaining', remaining)
+          .setHeader('X-RateLimit-Reset', Math.ceil(limit.resetAt / 1000));
+      }
       res.writeHead(responseStatus, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ count: records.length }));
     });
@@ -116,6 +126,25 @@ describe('import', () => {
     expect(result.stdout.match(/Rate limit reached\. Continuing in 1s/g)).toHaveLength(2);
     expect(result.stdout).toContain('Imported: 3  Skipped: 0');
   });
+
+  it('leaves a fifth of the rate limit to the hooks of AI sessions', async () => {
+    limit.max = 10;
+    const result = await runImport(JSON.stringify({ memories: Array.from({ length: 12 }, (_, i) => ({ content: `Fact ${i}` })) }));
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(received).toHaveLength(12);
+    expect(limit.lowest).toBe(1);
+    expect(result.stdout.match(/Rate limit: leaving room for AI sessions\. Continuing in \ds/g)).toHaveLength(1);
+  });
+
+  it('does not wait once the last memory is stored', async () => {
+    limit.max = 1;
+    const result = await runImport(JSON.stringify({ memories: [{ content: 'a' }] }));
+
+    expect(result.stdout).toContain('Imported: 1');
+    expect(result.stdout).not.toContain('Rate limit');
+  });
+
 
   it.each(['JSON', 'NDJSON'])('stores a newest-first %s export oldest first', async (format) => {
     const memories = ['2026-03-01', '2026-02-01', '2026-01-01'].map((day) => ({ content: day, createdAt: `${day}T10:00:00.000Z` }));
