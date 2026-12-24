@@ -1133,7 +1133,10 @@ export class NeuralBrain {
       return undefined;
     }, { behavior: 'immediate' });
     if (mirroredId) {
-      const memory = await this.updateMemory(mirroredId, { content: input.content });
+      const current = db.select().from(schema.memories).where(eq(schema.memories.id, mirroredId)).get();
+      // A backup brings the file as it was then. What the hook sends has no date: the file says it now.
+      const memory = input.eventAt && current && Date.parse(statementDate(record as Memory)) < Date.parse(statementDate(current))
+        ? current : await this.updateMemory(mirroredId, { content: input.content });
       return {
         memory, deduplicated: true,
         contradictions: { hasContradictions: false, contradictions: [], candidatesChecked: 0, latencyMs: 0 },

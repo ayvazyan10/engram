@@ -382,6 +382,20 @@ it('counts a memory that was corrected and then said again from the last time, b
   expect(newestOf(memory.id, between.id)).toBe(memory.id);
 });
 
+it('an older backup does not replace a mirrored memory file that was corrected since', async () => {
+  const file = (content: string, eventAt?: Date): StoreInput => ({
+    content, type: 'semantic', source: 'claude-code', eventAt, tags: ['memory-file', 'memory-file:server.md'],
+    metadata: { claudeMemoryFile: 'project/memory/server.md' },
+  });
+  await brain.store(file('The staging server is 10.1.0.7'));
+  const { memory } = await brain.store(file('The staging server moved to 10.9.9.9'));
+  expect((await brain.store(file('The staging server is 10.1.0.7', new Date(daysAgo(3))))).memory).toEqual(memory);
+  // The hook sends no date: the file says it now, also after a clock that ran ahead was put right.
+  getDb().update(schema.memories).set({ metadata: JSON.stringify({ ...JSON.parse(memory.metadata), contentUpdatedAt: daysAgo(-1) }) })
+    .where(eq(schema.memories.id, memory.id)).run();
+  expect((await brain.store(file('The staging server is 10.5.5.5'))).memory).toMatchObject({ id: memory.id, content: 'The staging server is 10.5.5.5' });
+});
+
 it('counts a fact from the past session or the backup it was taken from (A2-01, A2-15)', async () => {
   const decision = await storedDaysAgo(2, { content: 'The billing API runs on port 4902', type: 'semantic' });
   const fromSession = await brain.store({ content: 'The billing API runs on port 4901', type: 'semantic', eventAt: new Date(daysAgo(3)) });

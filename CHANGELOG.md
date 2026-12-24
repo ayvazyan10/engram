@@ -22,6 +22,7 @@ Versioning: [Semantic Versioning](https://semver.org/)
   - After `engram import`, a restored correction is still newer than what it corrected, a cancellation newer than the plan, and events keep their day, also those before 1970.
   - An event that happens again is found and shown under its new date. An event still to come keeps its day when it is told again or merged with others.
   - The session digest shows a handover from a computer whose clock is a little ahead.
+  - `engram import` of an older backup no longer replaces a mirrored memory file that was corrected since.
 - Cloud sync: an edit of a memory that was written while the clock ran ahead is no longer undone at the next start, and reaches your other computers. A correction that 0.20 or 0.21.0 made after the clock was put right is kept and sent too, unless the memory was also changed while the clock ran ahead or 0.21.0 was restarted since.
 - Cloud sync: a backup from the time a clock ran ahead is recognised after it is restored, as long as its last sync has a time that is still to come.
 - The session hook no longer shows the text of a session, and the prompt hook no longer shows recalled memories, in the process list that other users of the computer can read.
