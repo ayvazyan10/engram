@@ -155,7 +155,7 @@ describe('runSessionStart', () => {
       hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: [
         'Pinned:', '[33333333 · 2026-11-21 · mcp-client] ' + 'x'.repeat(800) + ' … (full: search_memory id 33333333)',
         'Latest handover:', '[22222222 · 2026-11-21 · mcp-client] Next steps.',
-        decisionLine, '[44444444 · 2026-11-21 · mcp-client] Fourth decision.', '', 'Update available.',
+        'Recent decisions (7 days):', '[44444444 · 2026-11-21 · mcp-client] Fourth decision.', decisionLine.split('\n')[1], '', 'Update available.',
       ].join('\n') },
     });
     expect(queriedScope()).toBe('namespace = /work/neuralCore AND archivedAt IS NULL');
@@ -174,6 +174,30 @@ describe('runSessionStart', () => {
       .toBe('Latest handover:\n[aaaaaaaa · 2026-11-21 · mcp-client] Handover: the DNS change is next.');
     const { columns } = mocks.findMany.mock.calls[0]![0] as { columns: Record<string, boolean> };
     expect(columns).toMatchObject({ createdAt: true, eventAt: true, metadata: true });
+  });
+
+  it('shows the handover stored last when two are from the same session', async () => {
+    const said = { tags: '["handover"]', eventAt: '2026-11-20T18:00:00.000Z' };
+    const first = { ...hit, id: 'aaaaaaaa', content: 'Handover: the DNS change is next.', createdAt: '2026-11-21T04:30:00.000Z', ...said };
+    const last = { ...hit, id: 'bbbbbbbb', content: 'Handover: the DNS change is done.', createdAt: '2026-11-21T04:30:01.000Z', ...said };
+    for (const rows of [[first, last], [last, first]]) {
+      const write = vi.fn();
+      mocks.findMany.mockResolvedValue(rows);
+      await runSessionStart('{}', env, write);
+      expect(JSON.parse(write.mock.calls[0]![0] as string).hookSpecificOutput.additionalContext)
+        .toBe('Latest handover:\n[bbbbbbbb · 2026-11-20 · mcp-client] Handover: the DNS change is done.');
+    }
+  });
+
+  it('shows a handover from a computer whose clock is a little ahead, not one dated next year', async () => {
+    const at = (createdAt: string) => ({ ...hit, id: 'aaaaaaaa', tags: '["handover"]', content: 'Handover: the DNS change is done.', createdAt });
+    const write = vi.fn();
+    mocks.findMany.mockResolvedValue([at('2026-11-21T12:05:00.000Z')]);
+    await runSessionStart('{}', env, write);
+    expect(JSON.parse(write.mock.calls[0]![0] as string).hookSpecificOutput.additionalContext).toContain('Handover: the DNS change is done.');
+    mocks.findMany.mockResolvedValue([at('2027-11-21T12:00:00.000Z')]);
+    await runSessionStart('{}', env, write);
+    expect(write).toHaveBeenCalledOnce();
   });
 
   it('reuses tilde expansion and isolated namespace settings', async () => {

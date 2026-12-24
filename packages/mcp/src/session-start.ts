@@ -58,7 +58,8 @@ export function sessionLines(hits: SessionMemory[], source: string, now = Date.n
     const handover = mirror || tags.includes('handover') || tags.includes('handoff')
       || /^hand(?:over|off)\b/i.test(text) || /^hand(?:over|off)\b/i.test(hit.content.trimStart());
     const created = Date.parse(hit.createdAt.replace(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)$/, '$1T$2Z'));
-    const recent = created >= now - WEEK_MS && created <= now;
+    // Written on a computer whose clock is ahead, it can be from later than now.
+    const recent = Math.abs(now - created) <= WEEK_MS;
     if (!text || !(pinned || (recent && (handover || hit.importance >= 0.8)))) return [];
     return [{ hit, text, pinned, handover, mirror, recent, created }];
   }).sort((a, b) => b.created - a.created);
@@ -110,8 +111,8 @@ async function recallContext(cwd: string | undefined, env: NamespaceEnv): Promis
       where: (m, { sql }) => sql`${m.namespace} = ${namespace} AND ${m.archivedAt} IS NULL`,
     });
     // The digest goes by the date from which a text holds: a handover kept up to date stays the latest.
-    return sessionLines(memories.map((m) => ({ ...m, createdAt: statementDate(m) })), source);
     memories.sort((a, b) => compareStatements(b, a));
+    return sessionLines(memories.map((m) => ({ ...m, createdAt: statementDate(m) })), source);
   } finally {
     closeDb();
   }
