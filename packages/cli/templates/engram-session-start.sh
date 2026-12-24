@@ -11,14 +11,15 @@ if [ ! -f "$hooks_dir/engram-memory-mirror.sh" ] || [ ! -f "$hooks_dir/engram-co
 fi
 DEFAULT_API='__API_BASE__'
 ENGRAM_API="${ENGRAM_API:-$DEFAULT_API}"
-# A proxy named in the environment must not see requests to the local server.
+# A proxy named in the environment must not see requests to this server, whatever address it has.
+host=${DEFAULT_API#*://}; host=${host%:*}; host=${host#\[}; host=${host%\]}
 no_proxy="${no_proxy:-$NO_PROXY}"
-[ "$no_proxy" = "*" ] || export no_proxy="${no_proxy:+$no_proxy,}localhost,127.0.0.1,::1"
+[ "$no_proxy" = "*" ] || export no_proxy="${no_proxy:+$no_proxy,}localhost,127.0.0.1,::1,$host"
 # Any HTTP status proves the server is there. A slow reply after connecting does too.
 # The route needs the API key, so it also tells whether this session has it.
 notice=''
 reply=$(curl -s --connect-timeout 1 --max-time 1 -o /dev/null -w '%{http_code} %{remote_ip}' \
-  -H @/dev/fd/3 "${ENGRAM_API}/api/decay/policy" 3<<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}" </dev/null)
+  -H @- "${ENGRAM_API}/api/decay/policy" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}")
 case $? in
   0)
     if [ "${reply%% *}" = 401 ]; then

@@ -7,7 +7,9 @@ import { createHash } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { spawnSync } from 'child_process';
+import http from 'http';
+import type { AddressInfo } from 'net';
+import { spawn, spawnSync } from 'child_process';
 
 import {
   ConfigParseError,
@@ -22,6 +24,7 @@ import {
   writeJsonConfig,
   CLAUDE_HOOKS,
 } from '../claudeSetup.ts';
+import { serverUrl } from '../serverControl.ts';
 
 describe('renderHook', () => {
   it('replaces every API-base placeholder', () => {
@@ -347,12 +350,16 @@ describe('rendered hook scripts', () => {
 response="$CALLS.project"
 [ -s "$CALLS" ] && response="$CALLS.shared"
 jq -cn --args '$ARGS.positional' -- "$@" >> "$CALLS"
+# A native Windows curl cannot open the extra files of a bash redirection.
+[ -n "$NATIVE_CURL" ] && [[ "$*" == *"@/dev/fd/"* ]] && exit 26
 printf '%s\\n' "$no_proxy" >> "$CALLS.no_proxy"
 if [[ "$*" == *"-H @- -d @/dev/fd/3"* ]]; then
   cat >> "$CALLS.headers"
   jq -c . /dev/fd/3 >> "$CALLS.bodies" || exit 1
-elif [[ "$*" == *"-H @- -d {"* ]]; then
-  jq -c . <<<"\${!#}" >> "$CALLS.bodies" || exit 1
+elif [[ "$*" == *"-K -"* ]]; then
+  options=$(cat)
+  sed -n 's/^header = //p' <<<"$options" | jq -r . >> "$CALLS.headers"
+  sed -n 's/^data-binary = //p' <<<"$options" | jq -r . | jq -c . >> "$CALLS.bodies" || exit 1
 elif [[ "$*" == *"--data-binary @-"* ]]; then
   jq -c . >> "$CALLS.bodies" || exit 1
 fi
@@ -421,16 +428,17 @@ if [ -f "$response" ]; then cat "$response"; else printf '{}'; fi
     expect(standalone(sessionInput()).stdin).toBe('Session summary: ' + 'x'.repeat(5995) + 'tail ');
   });
 
-  function standalone(input: string, env: NodeJS.ProcessEnv = {}) {
+  function standalone(input: string, env: NodeJS.ProcessEnv = {}, enter = ':') {
     const home = path.join(dir, 'home');
     const project = path.join(dir, 'project');
     fs.mkdirSync(home, { recursive: true });
     fs.mkdirSync(project, { recursive: true });
     fs.writeFileSync(path.join(dir, 'npx'), `#!/bin/bash
-jq -Rs --arg cwd "$PWD" --arg argv "$*" '{stdin:., $cwd, $argv, mode:env.ENGRAM_NAMESPACE_MODE, namespace:env.ENGRAM_NAMESPACE}' > "$CALLS"
+cat > "$CALLS.stdin"
+jq -n --rawfile stdin "$CALLS.stdin" --arg cwd "$PWD" --arg argv "$*" '{$stdin, $cwd, $argv, mode:env.ENGRAM_NAMESPACE_MODE, namespace:env.ENGRAM_NAMESPACE}' > "$CALLS"
 `, { mode: 0o755 });
     const script = path.join(dir, 'in-project.sh');
-    fs.writeFileSync(script, `cd "${project}" && . "${path.join(__dirname, '../../../../scripts/claude-code-hook.sh')}"`);
+    fs.writeFileSync(script, `cd "${project}" && ${enter} && . "${path.join(__dirname, '../../../../scripts/claude-code-hook.sh')}"`);
     expect(execute(script, input, false, '', { HOME: home, ENGRAM_NAMESPACE: '', ENGRAM_NAMESPACE_MODE: '', ...env }).status).toBe(0);
     return JSON.parse(fs.readFileSync(calls, 'utf8'));
   }
@@ -495,6 +503,15 @@ jq -Rs --arg cwd "$PWD" --arg argv "$*" '{stdin:., $cwd, $argv, mode:env.ENGRAM_
       expect(execute(script, sessionInput(), false, '', { FAIL_CURL: code, ENGRAM_API: api }).status).toBe(0);
       expect(bodies()).toHaveLength(1);
       expect(fs.existsSync(calls + '.local')).toBe(false);
+    });
+
+  it.each([['', true], ['http://other', false]])(
+    'stores the session locally when the server refuses it for its rate limit (API override "%s")', (api, local) => {
+      fs.writeFileSync(path.join(dir, 'node'), '#!/bin/bash\ncat > "$CALLS.local"\n', { mode: 0o755 });
+      const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-session-end.sh', 'http://example', dir);
+      expect(execute(script, sessionInput(), false, '', { FAIL_CURL: '22', PEER: '429', ENGRAM_API: api }).status).toBe(0);
+      expect(fs.existsSync(calls + '.local')).toBe(local);
+      if (local) expect(JSON.parse(fs.readFileSync(calls + '.local', 'utf8'))).toEqual(bodies()[0]);
     });
 
   it('still exits successfully when the offline writer fails', () => {
@@ -636,6 +653,113 @@ esac
     expect(bodies()).toMatchObject([{ query: prompt }, { query: prompt }, { text: prompt.slice(0, 20000) }]);
   });
 
+  it('sends the session text and the key to the server without showing them on a command line', async () => {
+    const text = 'He said "use C:\\new" and\ttold \u0001 nobody 🎉 \\u0041 # $HOME `id` ' + 'x'.repeat(100);
+    const key = 'top"secret\\key';
+    const transcript = path.join(dir, 'transcript');
+    fs.writeFileSync(transcript, JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: text } }));
+    const received: { body: string; key: string | undefined }[] = [];
+    const server = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', (chunk) => { body += String(chunk); }).on('end', () => {
+        received.push({ body, key: req.headers.authorization });
+        res.writeHead(201).end('{}');
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const real = spawnSync('bash', ['-c', 'command -v curl'], { encoding: 'utf8' }).stdout.trim();
+      fs.writeFileSync(path.join(dir, 'curl'), `#!/bin/bash\nprintf '%s\\n' "$@" >> "$CALLS"\nexec '${real}' "$@"\n`, { mode: 0o755 });
+      const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-session-end.sh',
+        `http://127.0.0.1:${(server.address() as AddressInfo).port}`, dir);
+      const child = spawn('bash', [script], { stdio: ['pipe', 'ignore', 'ignore'],
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, CALLS: calls, ENGRAM_API: '', ENGRAM_API_KEY: key } });
+      child.stdin.end(JSON.stringify({ cwd: dir, session_id: 'test', transcript_path: transcript }));
+      expect(await new Promise((resolve) => child.on('exit', resolve))).toBe(0);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+    expect(received).toHaveLength(1);
+    expect(received[0]!.key).toBe(`Bearer ${key}`);
+    expect(JSON.parse(received[0]!.body).content).toBe(`Claude Code session test: ${text} `);
+    expect(fs.readFileSync(calls, 'utf8')).not.toMatch(/nobody|secret/);
+  });
+
+  it('keeps recalled memories and code hints off command lines', () => {
+    const real = spawnSync('bash', ['-c', 'command -v jq'], { encoding: 'utf8' }).stdout.trim();
+    fs.writeFileSync(path.join(dir, 'jq'), `#!/bin/bash\nprintf '%s\\n' "$*" >> "$CALLS.jq"\nexec '${real}' "$@"\n`, { mode: 0o755 });
+    fs.writeFileSync(calls + '.project', JSON.stringify({ results: [
+      { id: '12345678-full', score: 0.9, type: 'semantic', content: 'The vault code is 4711.', createdAt: '2026-11-21' }] }));
+    fs.writeFileSync(calls + '.shared', '{"results":[]}');
+    fs.writeFileSync(calls + '.hint', JSON.stringify({ text: 'Code map: vault.ts' }));
+    const context = JSON.parse(run('engram-recall.sh', dir).stdout).hookSpecificOutput.additionalContext;
+    expect(context).toMatch(/The vault code is 4711\.\n\nCode map: vault\.ts$/);
+    expect(fs.readFileSync(calls + '.jq', 'utf8')).not.toMatch(/4711|vault\.ts/);
+  });
+
+  it.each(['msys', 'cygwin'])('reaches the server with the curl of Git Bash on Windows (OSTYPE=%s)', (OSTYPE) => {
+    const memory = path.join(dir, '.claude/projects/-work/memory/deploy.md');
+    fs.mkdirSync(path.dirname(memory), { recursive: true });
+    const text = 'Deploys "go" through C:\\release\n' + 'z'.repeat(150000);
+    fs.writeFileSync(memory, text);
+    for (const kind of ['.project', '.shared']) fs.writeFileSync(calls + kind, '{"results":[]}');
+    fs.writeFileSync(path.join(dir, 'node'), '#!/bin/bash\n', { mode: 0o755 });
+    const inputs: Record<string, [string, unknown[]]> = {
+      'engram-recall.sh': [JSON.stringify({ cwd: dir, prompt: query }), [{ query }, { query }, { source: 'prompt', text: query }]],
+      'engram-memory-mirror.sh': [JSON.stringify({ cwd: dir, tool_input: { file_path: memory } }), [{ content: text }]],
+      'engram-code-hint.sh': [JSON.stringify({ cwd: dir, tool_name: 'Grep', tool_input: { pattern: 'getCost' } }), [{ source: 'search', text: 'getCost' }]],
+      'engram-session-end.sh': [sessionInput(), [{ type: 'episodic' }]],
+      'engram-session-start.sh': ['{}', []],
+    };
+    for (const [file, [input, expected]] of Object.entries(inputs)) {
+      for (const name of ['', '.bodies', '.headers']) fs.rmSync(calls + name, { force: true });
+      const script = installHookScript(path.join(__dirname, '../../templates'), dir, file, 'http://example', dir);
+      expect(execute(script, input, false, '', { OSTYPE, NATIVE_CURL: '1', CLAUDE_CONFIG_DIR: '' }).status).toBe(0);
+      expect(fs.readFileSync(calls, 'utf8'), file).not.toMatch(/dev\/fd|fixture-token|getCost|zzz/);
+      if (!expected.length) continue;
+      expect(bodies(), file).toMatchObject(expected);
+      expect(fs.readFileSync(calls + '.headers', 'utf8'), file).toBe('Authorization: Bearer fixture-token\n'.repeat(expected.length));
+    }
+  });
+
+  it('skips a short prompt also when jq ends its lines as on Windows', () => {
+    const real = spawnSync('bash', ['-c', 'command -v jq'], { encoding: 'utf8' }).stdout.trim();
+    fs.writeFileSync(path.join(dir, 'jq'), `#!/bin/bash\n[[ "$*" = *@tsv* ]] || exec '${real}' "$@"\n'${real}' "$@" | sed 's/$/\\r/'\n`, { mode: 0o755 });
+    const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-recall.sh', 'http://example');
+    execute(script, JSON.stringify({ cwd: dir, prompt: 'Супер! Умничка!' }));
+    expect(fs.existsSync(calls)).toBe(false);
+  });
+
+  it.each([['installed', 'мы решили перенести счета в новую очередь '], ['standalone', 'մենք որոշեցինք տեղափոխել հաշիվները '],
+    ['installed', '請求書を新しいキューに移す 🎉 ']])('keeps every character of a long session (%s hook, %s)', (hook, words) => {
+    const text = words.repeat(400);
+    const transcript = path.join(dir, 'transcript');
+    fs.writeFileSync(transcript, JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: text } }) + '\n');
+    const input = JSON.stringify({ cwd: dir, session_id: 'test', transcript_path: transcript });
+    const expected = [...text, ' '].slice(-6000).join('');
+    if (hook === 'standalone') return expect(standalone(input).stdin).toBe('Session summary: ' + expected);
+    const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-session-end.sh', 'http://example', dir);
+    execute(script, input);
+    expect(bodies()[0].content).toBe('Claude Code session test: ' + expected);
+  });
+
+  it.each(['engram-session-end.sh', 'engram-recall.sh', 'engram-memory-mirror.sh', 'standalone'])(
+    'takes a folder that is gone for no project: %s', (file) => {
+      const memory = path.join(dir, '.claude/projects/-work/memory/deploy.md');
+      fs.mkdirSync(path.dirname(memory), { recursive: true });
+      fs.writeFileSync(memory, 'Deploys go through the release branch.');
+      const { transcript_path } = JSON.parse(sessionInput());
+      const input = JSON.stringify({ cwd: path.join(dir, 'gone'), prompt: query, session_id: 'test', transcript_path, tool_input: { file_path: memory } });
+      if (file === 'standalone') {
+        expect(standalone(input, {}, 'mkdir gone && cd gone && rmdir ../gone')).toMatchObject({ mode: 'filter', namespace: '' });
+        return;
+      }
+      const script = installHookScript(path.join(__dirname, '../../templates'), dir, file, 'http://example', dir);
+      expect(execute(script, input, false, '', { CLAUDE_CONFIG_DIR: '' }).status).toBe(0);
+      expect(bodies()).toHaveLength(1);
+      expect(bodies()[0]).not.toHaveProperty('namespace');
+    });
+
   it('logs a short phatic prompt without searching', () => {
     const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-recall.sh', 'http://example');
     const prompt = 'Супер! Умничка!';
@@ -739,11 +863,14 @@ esac
   });
 
   it.each([
-    [{ no_proxy: 'corp.example' }, 'corp.example,localhost,127.0.0.1,::1'],
-    [{ no_proxy: undefined, NO_PROXY: 'corp.example' }, 'corp.example,localhost,127.0.0.1,::1'],
-    [{ no_proxy: undefined, NO_PROXY: undefined }, 'localhost,127.0.0.1,::1'],
-    [{ no_proxy: '*' }, '*'],
-  ])('keeps requests to the local server away from a proxy: %j', (env, expected) => {
+    ['127.0.0.1', { no_proxy: 'corp.example' }, 'corp.example,localhost,127.0.0.1,::1,127.0.0.1'],
+    ['127.0.0.1', { no_proxy: undefined, NO_PROXY: 'corp.example' }, 'corp.example,localhost,127.0.0.1,::1,127.0.0.1'],
+    ['127.0.0.1', { no_proxy: undefined, NO_PROXY: undefined }, 'localhost,127.0.0.1,::1,127.0.0.1'],
+    ['127.0.0.1', { no_proxy: '*' }, '*'],
+    ['192.168.1.20', { no_proxy: 'corp.example' }, 'corp.example,localhost,127.0.0.1,::1,192.168.1.20'],
+    ['studio.lan', { no_proxy: undefined, NO_PROXY: undefined }, 'localhost,127.0.0.1,::1,studio.lan'],
+    ['fd00::20', { no_proxy: undefined, NO_PROXY: undefined }, 'localhost,127.0.0.1,::1,fd00::20'],
+  ])('keeps requests to the server at %s away from a proxy: %j', (host, env, expected) => {
     const memory = path.join(dir, '.claude/projects/-work/memory/deploy.md');
     fs.mkdirSync(path.dirname(memory), { recursive: true });
     fs.writeFileSync(memory, 'Deploys go through the release branch.');
@@ -757,7 +884,7 @@ esac
     };
     for (const [file, input] of Object.entries(inputs)) {
       fs.rmSync(calls + '.no_proxy', { force: true });
-      const script = installHookScript(path.join(__dirname, '../../templates'), dir, file, 'http://127.0.0.1:1', dir);
+      const script = installHookScript(path.join(__dirname, '../../templates'), dir, file, serverUrl(host, 1), dir);
       expect(execute(script, input, false, '', { CLAUDE_CONFIG_DIR: '', ...env }).status).toBe(0);
       const seen = fs.readFileSync(calls + '.no_proxy', 'utf8').trim().split('\n');
       expect(new Set(seen), file).toEqual(new Set([expected]));
@@ -780,7 +907,17 @@ esac
     execute(path.join(dir, 'in-dir.sh'), JSON.stringify({ cwd: dir, tool_input: { file_path: absolute ? real : file } }), false, '',
       { CLAUDE_CONFIG_DIR: absolute && configDir ? path.join(dir, configDir) : configDir });
     if (absolute && !configDir) expect(fs.existsSync(calls)).toBe(false);
-    else expect(bodies()[0].metadata).toEqual({ claudeMemoryFile: 'C--work/memory/deploy.md' });
+    // Another account can have a file of the same name for the same project.
+    else expect(bodies()[0].metadata).toEqual({ claudeMemoryFile: configDir ? (absolute ? real : file.replaceAll('\\', '/')) : 'C--work/memory/deploy.md' });
+  });
+
+  it('keeps the records of the ordinary account when its folder is named explicitly', () => {
+    const memory = path.join(dir, '.claude/projects/-work/memory/deploy.md');
+    fs.mkdirSync(path.dirname(memory), { recursive: true });
+    fs.writeFileSync(memory, 'Deploys go through the release branch.');
+    const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-memory-mirror.sh', 'http://example', dir);
+    execute(script, JSON.stringify({ cwd: dir, tool_input: { file_path: memory } }), false, '', { HOME: dir, CLAUDE_CONFIG_DIR: path.join(dir, '.claude/') });
+    expect(bodies()[0].metadata).toEqual({ claudeMemoryFile: '-work/memory/deploy.md' });
   });
 
   it('names a folder outside git as the MCP server does on Windows', () => {
@@ -869,5 +1006,78 @@ esac
     const result = execute(script, '{"cwd":"/tmp"}');
     expect(result.status).toBe(0);
     expect(result.stdout).toBe(`${repo}/packages/mcp/dist/session-start.js\n${db}\nclaude-code\n{"cwd":"/tmp"}`);
+  });
+});
+
+describe('plugin hooks', () => {
+  let dir: string;
+  let home: string;
+  let project: string;
+  beforeEach(() => {
+    dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'engram-plugin-')));
+    home = path.join(dir, 'home');
+    project = path.join(dir, "client's project");
+    for (const folder of [home, project, path.join(dir, 'bin')]) fs.mkdirSync(folder);
+    // npx as npm runs it: the package's programs first on PATH.
+    fs.writeFileSync(path.join(dir, 'bin', 'npx'), `#!/bin/bash
+printf '%s\\n' "$PWD" "$*" >> "$LOG.npx"
+export PATH="$PROGRAMS:$PATH"
+exec "\${@:4}"
+`, { mode: 0o755 });
+    fs.mkdirSync(path.join(dir, 'programs'));
+    for (const name of ['engram-session-start', 'engram-store-session', 'engram-store-memory-file']) {
+      fs.writeFileSync(path.join(dir, 'programs', name), `#!/bin/bash
+jq -Rsc --arg name "$(basename "$0")" --arg cwd "$PWD" '{$name, $cwd, input:., project:env.ENGRAM_CWD}' > "$LOG.part"
+mv "$LOG.part" "$LOG"
+`, { mode: 0o755 });
+    }
+  });
+  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  async function plugin(event: string, input: Record<string, unknown>, env: NodeJS.ProcessEnv = {}) {
+    const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../../plugins/engram/hooks/hooks.json'), 'utf8'));
+    const log = path.join(dir, 'log');
+    const result = spawnSync('sh', ['-c', manifest.hooks[event][0].hooks[0].command], {
+      cwd: project, input: JSON.stringify({ cwd: project, ...input }), encoding: 'utf8', timeout: 10_000,
+      env: { ...process.env, PATH: `${path.join(dir, 'bin')}:${process.env.PATH}`, HOME: home, LOG: log,
+        PROGRAMS: path.join(dir, 'programs'), ENGRAM_DB_PATH: '', CLAUDE_CONFIG_DIR: '', ...env },
+    });
+    expect(result.status).toBe(0);
+    return log;
+  }
+
+  it('asks npm for the package from the home folder, never from the open project', async () => {
+    const transcript = path.join(dir, 'transcript');
+    fs.writeFileSync(transcript, JSON.stringify({ type: 'assistant', message: { content: 'We keep the old queue until March.' } }));
+    const memory = path.join(home, '.claude/projects/-work/memory/deploy.md');
+    fs.mkdirSync(path.dirname(memory), { recursive: true });
+    fs.writeFileSync(memory, 'Deploys go through the release branch.');
+    for (const [event, input, name, text] of [
+      ['SessionStart', {}, 'engram-session-start', JSON.stringify({ cwd: project })],
+      ['SessionEnd', { reason: 'exit', transcript_path: transcript }, 'engram-store-session',
+        'Session summary: We keep the old queue until March.'],
+      ['PostToolUse', { tool_input: { file_path: memory } }, 'engram-store-memory-file', memory],
+    ] as const) {
+      const log = await plugin(event, input);
+      await expect.poll(() => fs.existsSync(log), { timeout: 10_000 }).toBe(true);
+      // SessionStart takes the project from its input. No shell text: npm may hand it to any shell.
+      expect(JSON.parse(fs.readFileSync(log, 'utf8'))).toEqual({ name, cwd: home, input: text, project: event === 'SessionStart' ? null : project });
+      expect(fs.readFileSync(log + '.npx', 'utf8').split('\n')[0], event).toBe(home);
+      fs.rmSync(log);
+      fs.rmSync(log + '.npx');
+    }
+  });
+
+  it('mirrors memory files of a second Claude account', async () => {
+    const account = path.join(dir, 'accounts', 'work');
+    const memory = path.join(account, 'projects/-work/memory/deploy.md');
+    const log = await plugin('PostToolUse', { tool_input: { file_path: memory } }, { CLAUDE_CONFIG_DIR: account + '/' });
+    await expect.poll(() => fs.existsSync(log), { timeout: 5000 }).toBe(true);
+    expect(JSON.parse(fs.readFileSync(log, 'utf8')).input).toBe(memory);
+    fs.rmSync(log);
+    // The same folder name inside a project is no memory of Claude Code.
+    await plugin('PostToolUse', { tool_input: { file_path: memory } });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(fs.existsSync(log)).toBe(false);
   });
 });

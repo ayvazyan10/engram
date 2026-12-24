@@ -24,6 +24,19 @@ Versioning: [Semantic Versioning](https://semver.org/)
   - The session digest shows a handover from a computer whose clock is a little ahead.
 - Cloud sync: an edit of a memory that was written while the clock ran ahead is no longer undone at the next start, and reaches your other computers. A correction that 0.20 or 0.21.0 made after the clock was put right is kept and sent too, unless the memory was also changed while the clock ran ahead or 0.21.0 was restarted since.
 - Cloud sync: a backup from the time a clock ran ahead is recognised after it is restored, as long as its last sync has a time that is still to come.
+- The session hook no longer shows the text of a session, and the prompt hook no longer shows recalled memories, in the process list that other users of the computer can read.
+- Restoring a large backup no longer costs you the sessions that end meanwhile. `engram import` leaves a fifth of the rate limit to the hooks of running AI sessions, and the session hook saves to the database itself when the server refuses it for the rate limit. A restore takes about a minute per 240 memories.
+- Long sessions in Russian, Armenian, Japanese or with emoji keep every character. The session hooks lost some of them.
+- A session whose folder is gone when it ends is saved as a global memory, as documented. The installed hook lost it.
+- On Windows the prompt, code-hint and memory-mirror hooks work. The curl of Git Bash could not read what they passed to it, so they failed, mostly without a message.
+- With the server on a network address, the hooks no longer send prompts, sessions and the API key to a proxy from your environment.
+- The plugin's hooks fetch the Engram package from your home folder, so the `.npmrc` and `node_modules` of the open project no longer decide which code gets your sessions. This does not cover the plugin's MCP entry, which Claude Code starts in the project. See [Claude Code plugin](docs/INTEGRATIONS.md#claude-code-plugin-recommended).
+- Nightly upkeep uses the Claude or Codex account of the shell you enabled it in (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). Run `engram nightly enable` once more to apply this. The plugin mirrors the memory files of such a second Claude account too, and files of the same name in two accounts no longer replace each other.
+- `engram status`, `start`, `stop` and `update` work in small containers without `ps`, and recognise there that a server has ended.
+- `engram update` no longer brings a protected server back without its key after you changed the port. On macOS and Windows it leaves a server running that does not answer.
+- `engram update` says when a setting gets lost. It leaves the server running if cloud sync would lose its address or, on Linux, its passphrase, and names other settings the new server no longer has (Linux). Everywhere it reports a cloud sync that fails after the restart. `engram status` and `engram doctor` show it too.
+- `engram doctor` finds clients that cannot start Engram because its folder, or the Node.js their entry names, was deleted or moved.
+- `engram import` names the server that received the memories.
 
 ### Changed
 
@@ -34,6 +47,7 @@ Versioning: [Semantic Versioning](https://semver.org/)
 - Recall ranks an event by its own day, not by the day it was stored. An event told weeks later no longer counts as recent.
 - Recall shows `2026-12-16, corrected 2026-12-24` for an event corrected on a later day.
 - npm library: `brain.episodic.getRecent()` and `getBySource()` go by the day of an event. `updateMemory()` takes `redaction: true` for a text that only loses a secret. `store()` takes `extracted: true` for a fact found in an old session. `statementDate()`, `compareStatements()` and `contentDates()` are exported.
+- API answers carry the `X-RateLimit-*` headers, not only a `429`.
 
 ## [0.21.0] — 2026-12-24
 
@@ -65,7 +79,7 @@ A full audit of Engram found and fixed about a hundred faults. Two of them could
 - `engram update` stops when `config.json` cannot be read, instead of using defaults.
 - `engram stop` and `engram update` work without `lsof`. `engram start` leaves a server running that is still downloading its model, and `--foreground` exits with an error when the server is killed, so systemd can restart it.
 - Setup, update and doctor follow `CLAUDE_CONFIG_DIR`, and setup and update build with `NODE_ENV=production` in the shell.
-- On Windows, Claude memory files are mirrored, and folders outside Git use the same project name everywhere.
+- On Windows, folders outside Git use the same project name everywhere. (This entry also announced the mirror of Claude memory files on Windows. It did not work yet.)
 - A transcript with one damaged line is still saved. An update no longer breaks the session-start hook that is running.
 - `engram init` works when `.clinerules` is a folder. `engram configure set` keeps a linked `config.json` linked.
 - `--importance` and `--threshold` refuse anything but a number from 0 to 1. Before, "high" or "0,8" was stored as 0.

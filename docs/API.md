@@ -70,7 +70,7 @@ Window and limits are configurable — see [CONFIGURATION.md](CONFIGURATION.md#s
 }
 ```
 
-Sent with `Retry-After` (seconds), `X-RateLimit-Limit`, `X-RateLimit-Remaining: 0` and `X-RateLimit-Reset` (Unix seconds). These headers appear **only** on the 429 — successful responses carry none.
+Sent with `Retry-After` (seconds), `X-RateLimit-Limit`, `X-RateLimit-Remaining: 0` and `X-RateLimit-Reset` (Unix seconds). Other responses carry the three `X-RateLimit-*` headers for the tier with the least left, so a client with many requests can pause before it is refused. `GET /api/recall/stream` sends none.
 
 ### Single-flight whole-store operations
 
@@ -325,7 +325,7 @@ Store a new memory. The brain automatically:
 - **Auto-extracts** a concept label if none provided
 - **Contradiction detection** — returns heuristic candidates for verification
 
-The Claude Code PostToolUse hook posts semantic memories with source `claude-code`, the `memory-file` and `memory-file:<basename>` tags, and the file path relative to `~/.claude/projects/` in `metadata.claudeMemoryFile`. Saving the same file in the same namespace replaces its content and returns the existing memory ID with `deduplicated: true`.
+The Claude Code PostToolUse hook posts semantic memories with source `claude-code`, the `memory-file` and `memory-file:<basename>` tags, and the file path relative to `~/.claude/projects/` in `metadata.claudeMemoryFile`. For another account folder (`CLAUDE_CONFIG_DIR`) that is the whole path, so two accounts never share a record. Saving the same file in the same namespace replaces its content and returns the existing memory ID with `deduplicated: true`.
 
 **Request body**
 
@@ -2025,7 +2025,7 @@ Get the active reflection configuration.
 
 ### `GET /api/sync/status`
 
-**Response `200`** — `{ "enabled": false }` without a sync engine. When enabled, the object also includes `state` (`idle`, `pushing`, `pulling`, `error`), `deviceId`, `pendingPushCount`, and nullable strings `lastSyncAt`, `lastError`, `pullCursor` and `embeddingModel`.
+**Response `200`** — `{ "enabled": false }` without a sync engine. When enabled, the object also includes `mode` (`auto`, `manual`, `off`), `state` (`idle`, `pushing`, `pulling`, `error`), `deviceId`, `pendingPushCount`, and nullable strings `lastSyncAt`, `lastError`, `pullCursor` and `embeddingModel`.
 
 ---
 

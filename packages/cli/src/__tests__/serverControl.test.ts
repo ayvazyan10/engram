@@ -15,6 +15,8 @@ import {
   restartSystemdServer,
   awaitServerHealthy,
   verifyServer,
+  restartObstacle,
+  staleServerPids,
 } from '../serverControl.js';
 
 /** Listen on an ephemeral port and resolve with the port + a closer. */
@@ -253,6 +255,56 @@ describe('systemd server restart', () => {
   });
 });
 
+describe('restartObstacle where the system does not show the environment of a process', () => {
+  const config = { host: '127.0.0.1', port: 4980 };
+  const answer = (status: number, sync = {}) => vi.fn((url: string) => Promise.resolve(
+    url.endsWith('/api/sync/status') ? Response.json(sync) : new Response(null, { status })));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    [200, {}, {}, null],
+    [401, {}, {}, expect.stringMatching(/needs an API key.*\n.*Where it is set, run: engram stop, then engram start$/)],
+    [200, { enabled: false }, {}, null],
+    [200, { enabled: true }, { ENGRAM_SYNC_URL: 'postgres://u@host/db' }, null],
+    [200, { enabled: true, mode: 'off' }, {}, null],
+    [200, { enabled: true }, {}, expect.stringMatching(/ENGRAM_SYNC_URL.*\n.*Where it is set, or here if you turned sync off, run: engram stop/)],
+  ])('asks the server itself (%s, sync %j, here %j)', async (status, sync, next, obstacle) => {
+    const ask = answer(status, sync);
+    vi.stubGlobal('fetch', ask);
+    expect(await restartObstacle(null, next, config)).toEqual(obstacle);
+    expect(ask).toHaveBeenCalledWith('http://127.0.0.1:4980/api/decay/policy', expect.anything());
+  });
+
+  it('takes silence for no answer, not for "no key needed"', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('fetch failed')));
+    expect(await restartObstacle(null, {}, config)).toMatch(/does not answer on :4980.*may need an API key/);
+  });
+});
+
+describe.runIf(process.platform === 'linux' || process.platform === 'darwin')('staleServerPids', () => {
+  it('finds the servers that are older than their build, and only those', async () => {
+    const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "engram stale's ")));
+    try {
+      const script = path.join(repo, 'packages/mcp/dist/server.js');
+      fs.mkdirSync(path.dirname(script), { recursive: true });
+      fs.mkdirSync(path.join(repo, 'apps/server/dist'), { recursive: true });
+      for (const file of [script, path.join(repo, 'apps/server/dist/index.js')]) fs.writeFileSync(file, 'setInterval(() => {}, 1000)');
+      const server = track(spawn('node', ['--no-warnings', script, '--stdio']));
+      const other = track(spawn('node', [path.join(repo, 'apps/server/dist/index.js')]));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const built = (ms: number) => fs.utimesSync(script, new Date(Date.now() + ms), new Date(Date.now() + ms));
+      built(-60_000);
+      expect(staleServerPids(repo)).toEqual([]);
+      built(60_000);
+      expect(staleServerPids(repo)).toEqual([server.pid]);
+      expect(staleServerPids(repo, server.pid)).toEqual([]);
+      expect(other.exitCode).toBeNull();
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('awaitServerHealthy', () => {
   it('reports healthy when the child stays alive and the API answers', async () => {
     const { port, close } = await listenHealth();
@@ -297,6 +349,27 @@ describe('awaitServerHealthy', () => {
 describe('verifyServer', () => {
   it('is stopped when the pid is dead', () => {
     expect(verifyServer(2 ** 30, 4901)).toEqual({ state: 'stopped' });
+  });
+
+  it.runIf(process.platform === 'linux')('is stopped when the process has ended but nobody has cleared it', async () => {
+    // In a container without an init process an ended server keeps its PID for good.
+    const parent = track(spawn('sh', ['-c', 'node -e 0 & echo $!; exec sleep 30'], { stdio: ['ignore', 'pipe', 'ignore'] }));
+    const pid = Number(await new Promise((resolve) => parent.stdout!.once('data', (data) => resolve(String(data)))));
+    await expect.poll(() => fs.readFileSync(`/proc/${pid}/stat`, 'utf8'), { timeout: 5000 }).toContain(') Z ');
+    expect(pidAlive(pid)).toBe(false);
+    expect(verifyServer(pid, 4901, '/checkout/index.js')).toEqual({ state: 'stopped' });
+  });
+
+  it.runIf(process.platform === 'linux')('is stopped when the PID now belongs to a process without a command line, as kernel threads are', () => {
+    const child = track(spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)']));
+    const read = fs.readFileSync;
+    vi.spyOn(fs, 'readFileSync').mockImplementation(((file: string, ...rest: []) =>
+      file === `/proc/${child.pid}/cmdline` ? '' : read(file, ...rest)) as typeof fs.readFileSync);
+    try {
+      expect(verifyServer(child.pid!, 1, '/checkout/index.js')).toEqual({ state: 'stopped' });
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it('is running when our pid owns the port and unknown when lsof cannot tell', async () => {

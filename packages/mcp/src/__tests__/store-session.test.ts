@@ -8,8 +8,8 @@
  * brain and visible to every other namespace — the opposite of isolation.
  */
 
-import { describe, it, expect, afterEach, vi } from 'vitest';
-import { execFileSync } from 'node:child_process';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -180,4 +180,68 @@ describe('storeSession in isolated mode', () => {
       }),
     ).rejects.toThrow(/ENGRAM_NAMESPACE_MODE/);
   });
+});
+
+/** Run a built program as a hook does, from another folder than the project. */
+function program(name: string, home: string, input: string, env: NodeJS.ProcessEnv) {
+  const result = spawnSync(process.execPath, [path.join(__dirname, '../../dist', name)], {
+    input, encoding: 'utf8', cwd: home,
+    env: { ...process.env, HOME: home, USERPROFILE: home, ENGRAM_DB_PATH: path.join(home, 'memory.db'), CLAUDE_CONFIG_DIR: '', ...env },
+  });
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stderr).not.toContain('failed');
+}
+
+describe('the programs of the plugin hooks', () => {
+  let home: string;
+  const rows = async () => (await getDb(path.join(home, 'memory.db')).select().from(schema.memories))
+    .map(({ namespace, content, metadata }) => ({ namespace, content, key: JSON.parse(metadata).claudeMemoryFile }));
+  const write = (folder: string, text: string) => {
+    const file = path.join(home, folder, 'projects/-work/memory/deploy.md');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+    return file;
+  };
+  beforeEach(() => {
+    home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'engram-programs-')));
+    // The model is in the ordinary cache already.
+    fs.mkdirSync(path.join(home, '.engram'));
+    const models = path.join(process.env['ENGRAM_HOME'] || path.join(os.homedir(), '.engram'), 'models');
+    if (fs.existsSync(models)) fs.symlinkSync(models, path.join(home, '.engram', 'models'));
+  });
+  afterEach(() => {
+    closeDb();
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  it('take the project from ENGRAM_CWD, and a folder that is gone for no project', async () => {
+    const project = path.join(home, "client's project");
+    fs.mkdirSync(path.join(project, 'src'), { recursive: true });
+    execFileSync('git', ['init', '--quiet', project], { stdio: 'ignore' });
+    program('store-session.js', home, 'Session summary: we keep the old queue', { ENGRAM_CWD: path.join(project, 'src') });
+    program('store-session.js', home, 'Session summary: the worktree is merged', { ENGRAM_CWD: path.join(project, 'gone') });
+    program('store-memory-file.js', home, write('.claude', 'Deploys go through the release branch.'), { ENGRAM_CWD: project });
+    expect((await rows()).map((row) => row.namespace)).toEqual([project, null, project]);
+  });
+
+  it('keep the memory files of two Claude accounts apart', async () => {
+    const env = { ENGRAM_NAMESPACE: 'test' };
+    program('store-memory-file.js', home, write('.claude', 'Private: short answers.'), env);
+    const second = { ...env, CLAUDE_CONFIG_DIR: path.join(home, 'accounts/work') + '/' };
+    const work = write('accounts/work', 'Work: invoices go to the blue queue.');
+    program('store-memory-file.js', home, work, second);
+    program('store-memory-file.js', home, write('accounts/work', 'Work: invoices go to the red queue.'), second);
+    // The ordinary folder keeps its key, also when it is named explicitly.
+    program('store-memory-file.js', home, write('.claude', 'Private: long answers.'), { ...env, CLAUDE_CONFIG_DIR: path.join(home, '.claude') });
+    expect(await rows()).toEqual([
+      { namespace: 'test', content: 'Private: long answers.', key: '-work/memory/deploy.md' },
+      { namespace: 'test', content: 'Work: invoices go to the red queue.', key: work },
+    ]);
+  });
+
+  it.each([['accounts/work', ''], ['client/projects/app', 'accounts/work']])(
+    'leave a file in %s alone with CLAUDE_CONFIG_DIR=%s', (folder, configDir) => {
+      program('store-memory-file.js', home, write(folder, 'No memory of Claude Code.'), { CLAUDE_CONFIG_DIR: configDir && path.join(home, configDir) });
+      expect(fs.existsSync(path.join(home, 'memory.db'))).toBe(false);
+    });
 });

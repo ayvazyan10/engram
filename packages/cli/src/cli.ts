@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { execSync, spawn, spawnSync } from 'child_process';
 import {
   pidAlive, isPortOpen, awaitServerHealthy, verifyServer, portListenerPid, serverUrl, staleServerPids,
-  systemdServiceForPid, restartSystemdServer,
+  systemdServiceForPid, restartSystemdServer, startedWith, restartObstacle,
 } from './serverControl.js';
 import { CLAUDE_DIR, CLAUDE_SETTINGS, CLAUDE_HOOKS, atomicWriteConfig, configObject, readJson, claudeHookCommands, hasClaudeHooks } from './claudeSetup.js';
 import { syncRepo, nonInteractiveEnv } from './gitUpdate.js';
@@ -33,7 +33,7 @@ import {
 } from './mcpClients.js';
 import {
   shortHead, checkPrerequisites, requireEngramWorkspace, recordBuild, currentBuildStatus, configureMcpClient, setupClaudeCode, refreshClaudeHooks,
-  CLAUDE_PATHS, hasMcpClientConfig, claudePluginEnabled, restHookDependencyIssue, warnPluginLeftovers, writeGlobalRules,
+  CLAUDE_PATHS, mcpClientCommand, missingProgram, claudePluginEnabled, restHookDependencyIssue, warnPluginLeftovers, writeGlobalRules,
 } from './setupSteps.js';
 import {
   choosePassphraseSource, passphraseWarning, readHiddenLine, encryptionInstructions, PASSPHRASE_ENV,
@@ -144,7 +144,7 @@ function isServerRunning(config: EngramConfig): { running: boolean; pid?: number
 
 // ─── REST API client ─────────────────────────────────────────────────────────
 
-async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function api<T>(method: string, path: string, body?: unknown, onAnswer?: (headers: Headers) => void): Promise<T> {
   const base = getApiBase();
   const key = process.env['ENGRAM_API_KEY'];
   const res = await fetch(`${base}${path}`, {
@@ -155,6 +155,7 @@ async function api<T>(method: string, path: string, body?: unknown): Promise<T> 
     },
     body: JSON.stringify(body),
   });
+  onAnswer?.(res.headers);
   if (!res.ok) {
     throw Object.assign(new Error(`API ${res.status}: ${path}`), {
       // Seconds until the rate limit resets. The import waits for it.
@@ -165,17 +166,28 @@ async function api<T>(method: string, path: string, body?: unknown): Promise<T> 
   return res.json() as Promise<T>;
 }
 
-/** Does the running server demand an API key this shell does not have? */
-async function rejectsOurKey(config: EngramConfig): Promise<boolean> {
-  const key = process.env['ENGRAM_API_KEY'];
-  try {
-    const res = await fetch(`${getApiBase(config)}/api/decay/policy`, {
-      headers: key ? { Authorization: `Bearer ${key}` } : {},
-      signal: AbortSignal.timeout(10_000),
-    });
-    return res.status === 401;
-  } catch {
-    return false; // Not answering at all: a restart is what it needs.
+interface SyncState {
+  enabled?: boolean;
+  mode?: string;
+  state?: string;
+  lastSyncAt?: string | null;
+  lastError?: string | null;
+}
+
+/** What keeps the running server from syncing. An error from before somebody turned sync off does not count. */
+function syncError({ mode, state, lastError }: SyncState): string | null | undefined {
+  return state === 'error' && mode !== 'off' ? lastError : undefined;
+}
+
+/** Why the first sync of a server that has just started failed, if it did. Waits up to five seconds for it. */
+async function firstSyncError(startedAt: number): Promise<string | null | undefined> {
+  for (let i = 0; ; i++) {
+    const sync = await api<SyncState>('GET', '/api/sync/status');
+    if (sync.enabled === false) return undefined;
+    // Until a sync succeeds, an error can also be one the previous server left behind.
+    if (sync.lastSyncAt && Date.parse(sync.lastSyncAt) >= startedAt) return undefined;
+    if (i === 10 || (sync.mode ?? 'auto') !== 'auto') return syncError(sync);
+    await new Promise((resolve) => setTimeout(resolve, 500));
   }
 }
 
@@ -601,6 +613,10 @@ program
         const data = await res.json() as { status: string; uptime: number };
         ok(`API healthy: ${data.status} (uptime: ${Math.round(data.uptime)}s)`);
       } catch { fail(`Server running but API not responding on :${config.port}`); issues++; }
+      try {
+        const error = syncError(await api<SyncState>('GET', '/api/sync/status'));
+        if (error) { fail(`Cloud sync does not work: ${error}`); issues++; }
+      } catch (err) { warn(`Cloud sync not checked (${err instanceof Error ? err.message : String(err)}). A protected server needs ENGRAM_API_KEY here.`); }
     } else if (!npxOnly) { warn('Server not running — start with: engram start'); }
 
     // Report the client config files that are actually loaded. ~/.mcp.json was
@@ -612,10 +628,15 @@ program
       const target = resolveMcpClient(id, os.homedir());
       if (target.kind !== 'file' || !fs.existsSync(target.path)) continue;
       try {
-        if (hasMcpClientConfig(target)) {
-          ok(`MCP: registered for ${target.label} (${target.path})`);
-          anyClientConfigured = true;
-        }
+        const command = mcpClientCommand(target);
+        if (!command) continue;
+        anyClientConfigured = true;
+        // An entry of a local build needs its checkout, whatever else is installed here.
+        const missing = missingProgram(command);
+        if (missing) {
+          fail(`MCP: ${target.label} cannot start Engram: ${missing} does not exist — run: engram setup --source ${id}`);
+          issues++;
+        } else ok(`MCP: registered for ${target.label} (${target.path})`);
       } catch (err) {
         warn(`MCP: could not inspect ${target.path}: ${err instanceof Error ? err.message : String(err)}`);
         issues++;
@@ -672,6 +693,8 @@ program
       const stats = await api<BrainStats>('GET', '/api/stats');
       console.log(`  Memories: ${stats.total} (E:${stats.byType.episodic ?? 0} S:${stats.byType.semantic ?? 0} P:${stats.byType.procedural ?? 0})`);
       printMixedEmbeddingModels(stats);
+      const error = syncError(await api<SyncState>('GET', '/api/sync/status'));
+      if (error) console.log(`  Sync:    ${R}not working${X}: ${error}`);
     } catch { warn('Could not reach API'); }
 
     if (fs.existsSync(config.dbPath)) {
@@ -1165,27 +1188,6 @@ program
         // SIGTERM, unlinked the pidfile and slept a fixed second, so a server
         // still holding the port met its own replacement on the way out — and a
         // stale pidfile got an unrelated process signalled.
-        const service = systemdServiceForPid(pid!);
-        // The new server gets this shell's environment. Without the key the old
-        // one was started with, everybody who can reach the port could read it.
-        const keyMissing = !service && await rejectsOurKey(config);
-        const stopped = !service && !keyMissing && await stopRunningServer(pid!, config.port);
-        if (service) {
-          try {
-            restartedPid = await restartSystemdServer(service, config.host, config.port);
-            ok(`Restarted ${service.unit} (PID ${restartedPid})`);
-          } catch (err) {
-            degraded.push(err instanceof Error ? err.message : String(err));
-          }
-        } else if (keyMissing) {
-          degraded.push('the server still runs the previous build: it needs an API key that ENGRAM_API_KEY does not hold here.\n'
-            + '      Where the key is set, run: engram stop, then engram start');
-        } else if (!stopped) {
-          // Starting a second server against the same database and port while
-          // the first is still alive is worse than not restarting at all.
-          degraded.push('the old server did not stop — the new one was not started');
-        }
-
         const serverScript = path.join(repoPath, 'apps', 'server', 'dist', 'index.js');
         const env = {
           ...process.env,
@@ -1202,7 +1204,29 @@ program
           ...(disablesSyncTls(config.syncUrl) ? { ENGRAM_SYNC_ALLOW_UNENCRYPTED: 'true' } : {}),
           ...(process.env['ENGRAM_SYNC_ENCRYPTION_KEY'] ? { ENGRAM_SYNC_ENCRYPTION_KEY: process.env['ENGRAM_SYNC_ENCRYPTION_KEY'] } : {}),
         };
+        const service = systemdServiceForPid(pid!);
+        const started = startedWith(pid!);
+        const obstacle = service ? null : await restartObstacle(started, env, config);
+        const stopped = !service && !obstacle && await stopRunningServer(pid!, config.port);
+        const restartedAt = Date.now();
+        if (service) {
+          try {
+            restartedPid = await restartSystemdServer(service, config.host, config.port);
+            ok(`Restarted ${service.unit} (PID ${restartedPid})`);
+          } catch (err) {
+            degraded.push(err instanceof Error ? err.message : String(err));
+          }
+        } else if (obstacle) {
+          degraded.push(`the server still runs the previous build: ${obstacle}`);
+        } else if (!stopped) {
+          // Starting a second server against the same database and port while
+          // the first is still alive is worse than not restarting at all.
+          degraded.push('the old server did not stop — the new one was not started');
+        }
+
         if (stopped) {
+          const lost = Object.keys(started ?? {}).filter((name) => name.startsWith('ENGRAM_') && started?.[name] && !(name in env));
+          if (lost.length > 0) warn(`The old server was started with ${lost.join(', ')}, the new one without.`);
           fs.mkdirSync(path.dirname(LOG_PATH), { recursive: true, mode: 0o700 });
           const logFd = fs.openSync(LOG_PATH, 'a');
           const child = spawn('node', [serverScript], {
@@ -1236,6 +1260,15 @@ program
             degraded.push(result.exited
               ? 'the server did not come back up — Engram is not answering'
               : 'the server is still starting — Engram is not answering yet');
+          }
+        }
+        if (restartedPid) {
+          try {
+            const error = await firstSyncError(restartedAt);
+            if (error) degraded.push(`cloud sync does not work: ${error}`);
+          } catch (err) {
+            const syncs = config.syncUrl || (startedWith(restartedPid) ?? env)['ENGRAM_SYNC_URL'];
+            if (syncs) warn(`Cloud sync not checked (${err instanceof Error ? err.message : String(err)}). See: engram status`);
           }
         }
       } else {
@@ -1646,6 +1679,13 @@ async function postImport(memories: ImportMemory[], batch: boolean) {
   let merged = 0;
   let skipped = 0;
   let firstError: string | undefined;
+  // The hooks of AI sessions share this computer's rate limit. Without room they recall and save nothing,
+  // so a fifth of it stays theirs. The server's own clock says how long that takes.
+  let pauseUntil = 0;
+  const leaveRoom = (headers: Headers): void => {
+    const [limit, remaining, reset] = ['limit', 'remaining', 'reset'].map((name) => Number(headers.get(`x-ratelimit-${name}`))) as [number, number, number];
+    pauseUntil = remaining < limit / 5 ? Date.now() + reset * 1000 - Date.parse(headers.get('date') ?? '') : 0;
+  };
   // The batch route accepts at most 1000 records, and the server at most 1 MiB per request.
   const size = batch ? 1000 : 1;
   for (let offset = 0, end = 0; offset < memories.length; offset = end) {
@@ -1654,6 +1694,11 @@ async function postImport(memories: ImportMemory[], batch: boolean) {
       if (bytes > 900_000 && end > offset) break;
     }
     const group = memories.slice(offset, end);
+    const pause = Math.ceil((pauseUntil - Date.now()) / 1000);
+    if (pause > 0) {
+      console.log(`  Rate limit: leaving room for AI sessions. Continuing in ${pause}s...`);
+      await new Promise((resolve) => setTimeout(resolve, pause * 1000));
+    }
     try {
       const records = group.map((m) => ({
         content: m.content, type: m.type ?? 'episodic', source: m.source ?? 'import',
@@ -1667,10 +1712,10 @@ async function postImport(memories: ImportMemory[], batch: boolean) {
       }));
       // Stdin exports retain the single-record route: batch drops metadata/sessionId.
       if (batch) {
-        const { count } = await waitOutRateLimit(() => api<{ count: number }>('POST', '/api/memory/batch', { memories: records }));
+        const { count } = await waitOutRateLimit(() => api<{ count: number }>('POST', '/api/memory/batch', { memories: records }, leaveRoom));
         processed += count;
       } else {
-        const { deduplicated } = await waitOutRateLimit(() => api<{ deduplicated?: boolean }>('POST', '/api/memory', records[0]));
+        const { deduplicated } = await waitOutRateLimit(() => api<{ deduplicated?: boolean }>('POST', '/api/memory', records[0], leaveRoom));
         processed++;
         if (deduplicated) merged++;
       }
@@ -1713,7 +1758,7 @@ program
     }
     const { processed, merged, skipped, firstError } = await postImport(memories, Boolean(opts.from));
     const counts = opts.from ? `Processed: ${processed}` : `Imported: ${processed - merged}`;
-    console.log(`${counts}${merged ? `  Merged: ${merged}` : ''}  Skipped: ${skipped + parseFailures}`);
+    console.log(`${counts}${merged ? `  Merged: ${merged}` : ''}  Skipped: ${skipped + parseFailures}  Server: ${getApiBase()}`);
     if (firstError) fail(`First failure: ${firstError}`);
     if (firstError || parseFailures > 0) process.exitCode = 1;
   });

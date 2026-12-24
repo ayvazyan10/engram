@@ -52,12 +52,18 @@ function schedule(install: boolean): void {
   const env = {
     PATH: process.env['PATH'] || '',
     ENGRAM_HOME: path.resolve(process.env['ENGRAM_HOME'] || path.join(os.homedir(), '.engram')),
+    // The accounts Claude Code and Codex use here. Without them the run would use the default ones.
+    ...Object.fromEntries(['CLAUDE_CONFIG_DIR', 'CODEX_HOME'].flatMap((key) => {
+      const dir = process.env[key];
+      return dir ? [[key, path.resolve(dir)]] : [];
+    })),
   };
   if (!file || (service && !control('systemctl', '--user', 'show'))) {
     const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
+    const settings = os.platform() === 'win32' ? [] : Object.entries(env).map(([key, value]) => `${key}=${quote(value)} `);
     throw new Error('Scheduling is not supported here (Linux needs a working systemd user session). '
       + 'The command to schedule at 04:30 local time still requires consent:\n'
-      + `${quote(node)} ${quote(cli)} nightly run`);
+      + `${settings.join('')}${quote(node)} ${quote(cli)} nightly run`);
   }
 
   if (install) fs.mkdirSync(path.dirname(file), { recursive: true });

@@ -10,9 +10,10 @@
 
 DEFAULT_API='__API_BASE__'
 ENGRAM_API="${ENGRAM_API:-$DEFAULT_API}"
-# A proxy named in the environment must not see requests to the local server.
+# A proxy named in the environment must not see requests to this server, whatever address it has.
+host=${DEFAULT_API#*://}; host=${host%:*}; host=${host#\[}; host=${host%\]}
 no_proxy="${no_proxy:-$NO_PROXY}"
-[ "$no_proxy" = "*" ] || export no_proxy="${no_proxy:+$no_proxy,}localhost,127.0.0.1,::1"
+[ "$no_proxy" = "*" ] || export no_proxy="${no_proxy:+$no_proxy,}localhost,127.0.0.1,::1,$host"
 NAMESPACE_MODE=__NAMESPACE_MODE__
 PROJECT=__NAMESPACE__
 # An older `engram update` leaves these two unrendered: behave as project mode.
@@ -28,8 +29,8 @@ case "$REASON" in resume) exit 0 ;; esac
 CWD=$(printf '%s' "$INPUT" | jq -r '.cwd | if . == null then "" elif type == "string" then . else error("invalid cwd") end') || exit 0
 case "$NAMESPACE_MODE" in
   project)
-    if [ -z "$PROJECT" ]; then
-      CWD=$(cd -- "${CWD:-.}" 2>/dev/null && pwd -L) || exit 0
+    # A folder that is gone counts as no project, as in the MCP server.
+    if [ -z "$PROJECT" ] && CWD=$(cd -- "${CWD:-.}" 2>/dev/null && pwd -L); then
       git_cmd=(git)
       if command -v timeout >/dev/null 2>&1; then git_cmd=(timeout 3 git); fi
       if common_dir=$("${git_cmd[@]}" -C "$CWD" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) &&
@@ -62,33 +63,34 @@ TRANSCRIPT=$(printf '%s' "$INPUT" | jq -er '.transcript_path | if type == "strin
 
 { [ -z "$TRANSCRIPT" ] || [ ! -f "$TRANSCRIPT" ]; } && exit 0
 
-# The last answer dates the session: its window can stay open for days, or be opened again just to
-# look, and then gets lines Claude Code wrote itself. The API would refuse an invalid date.
-ENDED_AT=$(jq -Rr 'fromjson? | objects | select(.type == "assistant") | select(.message.model? != "<synthetic>") | .timestamp
-  | select(try (sub("\\.\\d+Z$"; "Z") | fromdateiso8601 | true) catch false)' "$TRANSCRIPT" | tail -n 1)
-
-# Concatenate the assistant's text messages, keep the tail (most recent).
-# Line by line: a line cut off by a crash must not cost the whole session.
-SUMMARY=$(jq -Rr '
-  fromjson? | objects | select(.type == "assistant" and .message.role == "assistant")
-  | .message.content
+# The assistant's text messages, of which the tail (most recent) is kept, as the request body.
+# Line by line: a line cut off by a crash must not cost the whole session. One jq does it all and
+# reads the file itself: raw text on stdin (-R) loses characters at every 4096th byte.
+BODY=$(jq -nc --rawfile transcript "$TRANSCRIPT" --arg ns "$PROJECT" --arg session "${SESSION_ID:-unknown}" '
+  [$transcript | split("\n")[] | fromjson? | objects | select(.type == "assistant")] as $answers
+  # The last answer dates the session: its window can stay open for days, or be opened again just to
+  # look, and then gets lines Claude Code wrote itself. The API would refuse an invalid date.
+  | ([$answers[] | select(.message.model? != "<synthetic>") | .timestamp
+      | select(try (sub("\\.\\d+Z$"; "Z") | fromdateiso8601 | true) catch false)] | last) as $ended
+  | [$answers[] | select(.message.role == "assistant") | .message.content
   | if type == "array" then map(select(.type == "text") | .text
       | if type == "string" then . else error("invalid assistant text") end) | join(" ")
-    elif type == "string" then . else error("invalid assistant content") end
-' "$TRANSCRIPT" | jq -Rrs '.[-6000:] | gsub("\n"; " ")') || exit 0
-
-[ "${#SUMMARY}" -lt 20 ] && exit 0
-
-# jq builds the body, including the namespace selected by the configured mode.
-BODY=$(printf '%s' "Claude Code session ${SESSION_ID:-unknown}: ${SUMMARY}" | jq -Rsc --arg ns "$PROJECT" --arg ended "$ENDED_AT" '
-  {content:., type:"episodic", source:"claude-code", importance:0.3,
-   tags:["session","session-summary","auto-stored","pending-distill"]}
+    elif type == "string" then . else error("invalid assistant content") end | . + "\n"]
+  | add // "" | split("\u0000") | join("") | .[-6000:] | gsub("\n"; " ") | select(length >= 20)
+  | {content:"Claude Code session \($session): \(.)", type:"episodic", source:"claude-code", importance:0.3,
+     tags:["session","session-summary","auto-stored","pending-distill"]}
   + if $ns == "" then {} else {namespace:$ns} end
-  + if $ended == "" then {} else {eventAt:$ended} end') || exit 0
-curl -fsS --max-time 5 -X POST "${ENGRAM_API}/api/memory" \
-  -H "Content-Type: application/json" -H @- -d "$BODY" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}" >/dev/null
-# Only a failed connection guarantees that the API did not already save it.
-[ "$?" = 7 ] && [ "$ENGRAM_API" = "$DEFAULT_API" ] || exit 0
+  + if $ended then {eventAt:$ended} else {} end') || exit 0
+[ -n "$BODY" ] || exit 0
+
+# Text and key go through stdin: any local user can read command lines with ps. They go as
+# curl options, because the curl of Git Bash on Windows cannot open /dev/fd/3.
+STATUS=$(jq -r '"data-binary = \(tojson | @json)",
+    (env.ENGRAM_API_KEY // "" | select(. != "") | "header = \("Authorization: Bearer " + . | @json)")' <<<"$BODY" |
+  curl -fsS --max-time 5 -o /dev/null -w '%{http_code}' -X POST "${ENGRAM_API}/api/memory" \
+    -H "Content-Type: application/json" -K -)
+# Only a failed connection or a used-up rate limit guarantees that the API did not already save it.
+{ [ "$?" = 7 ] || [ "$STATUS" = 429 ]; } && [ "$ENGRAM_API" = "$DEFAULT_API" ] || exit 0
 
 MCP_ENV=(__MCP_ENV__)
 [ "${MCP_ENV[0]}" = "__MCP_""ENV__" ] && MCP_ENV=(ENGRAM_DB_PATH=__DB_PATH__ ENGRAM_SOURCE=claude-code)

@@ -25,6 +25,10 @@ let requests: Array<{ method: string | undefined; url: string | undefined; size:
 let requestBytes: number[];
 let responseStatus: number;
 let refuseNext: number;
+/** The rate limit of the stand-in: `max` requests per 1.5 seconds, 0 for none. */
+let limit: { max: number; count: number; resetAt: number; lowest: number };
+/** How far the clock of the stand-in is off. */
+let clockMs: number;
 
 const runImport = (input: string, args: string[] = []): Promise<{ status: number | null; stdout: string; stderr: string }> =>
   new Promise((resolve, reject) => {
@@ -49,6 +53,8 @@ beforeEach(async () => {
   requestBytes = [];
   responseStatus = 201;
   refuseNext = 0;
+  limit = { max: 0, count: 0, resetAt: 0, lowest: Infinity };
+  clockMs = 0;
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'engram-import-'));
   server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
@@ -65,6 +71,14 @@ beforeEach(async () => {
       received.push(...records);
       requests.push({ method: req.method, url: req.url, size: records.length });
       requestBytes.push(Buffer.concat(chunks).length);
+      if (limit.max > 0) {
+        if (Date.now() >= limit.resetAt) Object.assign(limit, { count: 0, resetAt: Date.now() + 1500 });
+        const remaining = limit.max - ++limit.count;
+        limit.lowest = Math.min(limit.lowest, remaining);
+        res.setHeader('X-RateLimit-Limit', limit.max).setHeader('X-RateLimit-Remaining', remaining)
+          .setHeader('X-RateLimit-Reset', Math.ceil((limit.resetAt + clockMs) / 1000))
+          .setHeader('Date', new Date(Date.now() + clockMs).toUTCString());
+      }
       res.writeHead(responseStatus, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ count: records.length }));
     });
@@ -115,6 +129,32 @@ describe('import', () => {
     expect(received.map((record) => record.content)).toEqual(['a', 'b', 'c']);
     expect(result.stdout.match(/Rate limit reached\. Continuing in 1s/g)).toHaveLength(2);
     expect(result.stdout).toContain('Imported: 3  Skipped: 0');
+  });
+
+  it.each([0, 3_600_000, -3_600_000])('leaves a fifth of the rate limit to the hooks of AI sessions (server clock off by %i ms)', async (off) => {
+    limit.max = 10;
+    clockMs = off;
+    const result = await runImport(JSON.stringify({ memories: Array.from({ length: 12 }, (_, i) => ({ content: `Fact ${i}` })) }));
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(received).toHaveLength(12);
+    expect(limit.lowest).toBe(1);
+    expect(result.stdout.match(/Rate limit: leaving room for AI sessions\. Continuing in \ds/g)).toHaveLength(1);
+  });
+
+  it('does not wait once the last memory is stored', async () => {
+    limit.max = 1;
+    const result = await runImport(JSON.stringify({ memories: [{ content: 'a' }] }));
+
+    expect(result.stdout).toContain('Imported: 1');
+    expect(result.stdout).not.toContain('Rate limit');
+  });
+
+  it.each([['stdin', []], ['--from', ['--from', 'claude']]])('says which server took the memories (%s)', async (_label, args) => {
+    const from = args.length > 0 ? [...args, fixture('facts.txt', 'Use pnpm')] : [];
+    const result = await runImport(memory({ content: 'a' }), from);
+
+    expect(result.stdout).toContain(`: 1  Skipped: 0  Server: http://127.0.0.1:${(server.address() as AddressInfo).port}\n`);
   });
 
   it.each(['JSON', 'NDJSON'])('stores a newest-first %s export oldest first', async (format) => {

@@ -143,7 +143,7 @@ const SYNC_URL = readEnvString(process.env, 'ENGRAM_SYNC_URL');
  * into a timer firing about every millisecond, i.e. a loop against the user's
  * own Postgres. Both are startup errors now.
  */
-const SYNC_MODE = readEnvEnum(process.env, 'ENGRAM_SYNC_MODE', ['auto', 'manual', 'off'] as const) ?? 'auto';
+export const SYNC_MODE = readEnvEnum(process.env, 'ENGRAM_SYNC_MODE', ['auto', 'manual', 'off'] as const) ?? 'auto';
 const SYNC_INTERVAL = readEnvNumber(process.env, 'ENGRAM_SYNC_INTERVAL', { min: 1, max: 2_147_483_647 });
 
 /**

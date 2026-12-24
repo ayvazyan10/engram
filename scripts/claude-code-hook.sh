@@ -23,18 +23,20 @@ TRANSCRIPT_PATH=$(echo "$INPUT" | jq -r '.transcript_path // empty')
 [ ! -f "$TRANSCRIPT_PATH" ] && exit 0
 
 # Line by line: a line cut off by a crash must not cost the rest of the session.
-SUMMARY=$(jq -Rr '
-  fromjson? | objects | select(.type == "assistant")
-  | .message.content
-  | if type == "array" then map(select(.type == "text") | .text) | join(" ") else . end
-' "$TRANSCRIPT_PATH" 2>/dev/null | jq -Rrs '.[-6000:] | gsub("\n"; " ")')
+# As a file: raw text on stdin (jq -R) loses characters at every 4096th byte.
+SUMMARY=$(jq -nr --rawfile transcript "$TRANSCRIPT_PATH" '
+  [$transcript | split("\n")[] | fromjson? | objects | select(.type == "assistant")
+  | (.message.content
+    | if type == "array" then map(select(.type == "text") | .text) | join(" ") else . end
+    | if type == "string" then . + "\n" else empty end)?]
+  | add // "" | .[-6000:] | gsub("\n"; " ")' 2>/dev/null) || exit 0
 
 [ ${#SUMMARY} -lt 20 ] && exit 0
 
 # The last answer dates the session, not the closing of its window. Opened again just to look, a session
 # gets lines Claude Code wrote itself.
 ENGRAM_SESSION_ENDED_AT=$(jq -Rr 'fromjson? | objects | select(.type == "assistant")
-  | select(.message.model? != "<synthetic>") | .timestamp | strings' "$TRANSCRIPT_PATH" 2>/dev/null | tail -n 1)
+  | select(.message.model? != "<synthetic>") | .timestamp | strings' "$TRANSCRIPT_PATH" 2>/dev/null | tail -n 1 | tr -d '\r')
 export ENGRAM_SESSION_ENDED_AT
 
 CONFIG_PATH="${ENGRAM_HOME:-$HOME/.engram}/config.json"
@@ -63,27 +65,29 @@ ENGRAM_NAMESPACE_MODE="${ENGRAM_NAMESPACE_MODE:-$(config_value namespaceMode)}"
 # own copy. So run it from the home folder, after naming the project as the MCP
 # server does. Keep this block in step with packages/cli/templates.
 if [ "${ENGRAM_NAMESPACE_MODE:-project}" = project ] && [ -z "$ENGRAM_NAMESPACE" ]; then
-  CWD=$(pwd -L)
   PROJECT=""
   git_cmd=(git)
   if command -v timeout >/dev/null 2>&1; then git_cmd=(timeout 3 git); fi
-  if common_dir=$("${git_cmd[@]}" -C "$CWD" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) &&
-      [[ "$common_dir" = /* || "$common_dir" = [A-Za-z]:/* ]]; then
-    if [[ $("${git_cmd[@]}" --git-dir "$common_dir" rev-parse --is-bare-repository 2>/dev/null) = true ]]; then
-      PROJECT="$common_dir"
-    elif [[ "$common_dir" = */.git ]]; then
-      PROJECT="${common_dir%/.git}"
+  # A folder that is gone counts as no project, as in the MCP server.
+  if CWD=$(cd -- "$PWD" 2>/dev/null && pwd -L); then
+    if common_dir=$("${git_cmd[@]}" -C "$CWD" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) &&
+        [[ "$common_dir" = /* || "$common_dir" = [A-Za-z]:/* ]]; then
+      if [[ $("${git_cmd[@]}" --git-dir "$common_dir" rev-parse --is-bare-repository 2>/dev/null) = true ]]; then
+        PROJECT="$common_dir"
+      elif [[ "$common_dir" = */.git ]]; then
+        PROJECT="${common_dir%/.git}"
+      fi
     fi
-  fi
-  if [ -z "$PROJECT" ]; then
-    PROJECT=$("${git_cmd[@]}" -C "$CWD" rev-parse --show-toplevel 2>/dev/null) || PROJECT=""
-  fi
-  if [ -z "$PROJECT" ]; then
-    case "$CWD" in /|"$HOME") PROJECT="" ;; *) PROJECT="$CWD" ;; esac
-    # Git Bash on Windows: name the folder as the MCP server does.
-    if [ -n "$PROJECT" ] && command -v cygpath >/dev/null 2>&1; then
-      PROJECT=$(cygpath -w "$PROJECT")
-      if [[ "$PROJECT" = ?:\\ ]]; then PROJECT=""; fi
+    if [ -z "$PROJECT" ]; then
+      PROJECT=$("${git_cmd[@]}" -C "$CWD" rev-parse --show-toplevel 2>/dev/null) || PROJECT=""
+    fi
+    if [ -z "$PROJECT" ]; then
+      case "$CWD" in /|"$HOME") PROJECT="" ;; *) PROJECT="$CWD" ;; esac
+      # Git Bash on Windows: name the folder as the MCP server does.
+      if [ -n "$PROJECT" ] && command -v cygpath >/dev/null 2>&1; then
+        PROJECT=$(cygpath -w "$PROJECT")
+        if [[ "$PROJECT" = ?:\\ ]]; then PROJECT=""; fi
+      fi
     fi
   fi
   export ENGRAM_NAMESPACE_MODE=filter ENGRAM_NAMESPACE="$PROJECT"

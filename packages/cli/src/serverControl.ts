@@ -11,13 +11,29 @@ import fs, { statSync } from 'fs';
 import childProcess, { execFileSync } from 'child_process';
 import type { ChildProcess } from 'child_process';
 
+/** What `ps -eo pid=,etime=,args=` prints, read from /proc: small containers have no ps. */
+function linuxProcesses(): string {
+  const uptime = Number(fs.readFileSync('/proc/uptime', 'utf8').split(' ')[0]);
+  return fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name)).flatMap((pid) => {
+    try {
+      const args = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ').trimEnd();
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+      // The 22nd field: when it started, in hundredths of a second since the computer did.
+      const seconds = Math.max(0, uptime - Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]) / 100);
+      return [`${pid} ${Math.floor(seconds / 60)}:${Math.floor(seconds % 60)} ${args}`];
+    } catch {
+      return []; // It ended meanwhile.
+    }
+  }).join('\n');
+}
+
 /** Direct node invocations of the checkout's entrypoints that predate their build. */
 export function staleServerPids(repoPath: string, restartedPid?: number): number[] {
   if (process.platform !== 'linux' && process.platform !== 'darwin') return [];
   const scripts = ['packages/mcp/dist/server.js', 'apps/server/dist/index.js'].map(
     script => path.resolve(repoPath, script),
   );
-  const output = execFileSync('ps', ['-eo', 'pid=,etime=,args=', '-ww'], {
+  const output = process.platform === 'linux' ? linuxProcesses() : execFileSync('ps', ['-eo', 'pid=,etime=,args=', '-ww'], {
     encoding: 'utf8', timeout: 1500, maxBuffer: 16 * 1024 * 1024,
   });
   const now = Date.now();
@@ -52,9 +68,14 @@ export function pidAlive(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
-    return true;
   } catch {
     return false;
+  }
+  try {
+    // An ended process keeps its PID until its parent clears it. A container without an init process never does.
+    return !fs.readFileSync(`/proc/${pid}/stat`, 'utf8').includes(') Z ');
+  } catch {
+    return true; // No /proc, as on macOS and Windows.
   }
 }
 
@@ -161,6 +182,51 @@ export function portListenerPid(port: number): number | null {
   }
 }
 
+/** The environment a running process was started with. Only Linux shows it: null elsewhere. */
+export function startedWith(pid: number): NodeJS.ProcessEnv | null {
+  try {
+    return Object.fromEntries(fs.readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').filter(Boolean)
+      .map((entry) => [entry.slice(0, entry.indexOf('=')), entry.slice(entry.indexOf('=') + 1)]));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Why the running server must not be replaced by one with the environment `next`, or null.
+ * Without the key everybody who can reach the port could read it. Without the address or
+ * the passphrase cloud sync would stop.
+ */
+export async function restartObstacle(
+  started: NodeJS.ProcessEnv | null, next: NodeJS.ProcessEnv, { host, port }: { host: string; port: number },
+): Promise<string | null> {
+  const restart = 'run: engram stop, then engram start';
+  const needsKey = `it needs an API key that ENGRAM_API_KEY does not hold here.\n      Where it is set, ${restart}`;
+  // The old address may have come from either. Nobody can tell one that was removed from one that is missing here.
+  const needsAddress = 'it syncs, but neither config.json nor ENGRAM_SYNC_URL names the address here.\n'
+    + `      Where it is set, or here if you turned sync off, ${restart}`;
+  if (started) {
+    const missing = (name: string): boolean => Boolean(started[name]) && started[name] !== next[name];
+    if (missing('ENGRAM_API_KEY')) return needsKey;
+    if (!next['ENGRAM_SYNC_URL']) return started['ENGRAM_SYNC_URL'] && started['ENGRAM_SYNC_MODE'] !== 'off' ? needsAddress : null;
+    return missing('ENGRAM_SYNC_ENCRYPTION_KEY')
+      ? `its cloud sync needs a passphrase that ENGRAM_SYNC_ENCRYPTION_KEY does not hold here.\n      Where it is set, ${restart}` : null;
+  }
+  const key = next['ENGRAM_API_KEY'];
+  const ask = (route: string): Promise<Response> => fetch(serverUrl(host, port) + route, {
+    headers: key ? { Authorization: `Bearer ${key}` } : {},
+    signal: AbortSignal.timeout(10_000),
+  });
+  try {
+    if ((await ask('/api/decay/policy')).status === 401) return needsKey;
+    const { enabled, mode } = await (await ask('/api/sync/status')).json() as { enabled?: boolean; mode?: string };
+    return enabled && mode !== 'off' && !next['ENGRAM_SYNC_URL'] ? needsAddress : null;
+  } catch {
+    // Not "no key needed": the port may have changed since the server started, or it is busy.
+    return `it does not answer on :${port}, so it may need an API key.\n      Where it is set, ${restart}`;
+  }
+}
+
 export interface StartupResult {
   healthy: boolean;
   exited: boolean;
@@ -215,7 +281,11 @@ export function verifyServer(pid: number, port: number, serverScript?: string): 
       const args = process.platform === 'win32'
         ? execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
           `(Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}').CommandLine`], processLookupOptions)
-        : execFileSync('ps', ['-ww', '-p', String(pid), '-o', 'args='], processLookupOptions);
+        // Small containers have no ps.
+        : process.platform === 'linux' ? fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ')
+          : execFileSync('ps', ['-ww', '-p', String(pid), '-o', 'args='], processLookupOptions);
+      // Kernel threads have no command line. After a restart of the computer one of them can hold the recorded PID.
+      if (!args && process.platform === 'linux') return { state: 'stopped' };
       if (args.trim()) {
         const command = /^(?:"([^"]+)"|(\S+))\s+(.+)$/.exec(args.trim());
         const executable = path.basename(command?.[1] ?? command?.[2] ?? '');

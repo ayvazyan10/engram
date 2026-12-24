@@ -4,9 +4,21 @@
 
 DEFAULT_API='__API_BASE__'
 ENGRAM_API="${ENGRAM_API:-$DEFAULT_API}"
-# A proxy named in the environment must not see requests to the local server.
+# A proxy named in the environment must not see requests to this server, whatever address it has.
+host=${DEFAULT_API#*://}; host=${host%:*}; host=${host#\[}; host=${host%\]}
 no_proxy="${no_proxy:-$NO_PROXY}"
-[ "$no_proxy" = "*" ] || export no_proxy="${no_proxy:+$no_proxy,}localhost,127.0.0.1,::1"
+[ "$no_proxy" = "*" ] || export no_proxy="${no_proxy:+$no_proxy,}localhost,127.0.0.1,::1,$host"
+# post <route> <seconds> <json>: ps shows neither the text nor the key.
+post() {
+  case "$OSTYPE" in
+    # Git Bash on Windows: its curl cannot open /dev/fd/3, but takes both as options on stdin.
+    msys*|cygwin*) jq -r '"data-binary = \(tojson | @json)",
+        (env.ENGRAM_API_KEY // "" | select(. != "") | "header = \("Authorization: Bearer " + . | @json)")' <<<"$3" |
+      curl -fsS --max-time "$2" -X POST "${ENGRAM_API}$1" -H "Content-Type: application/json" -K - ;;
+    *) curl -fsS --max-time "$2" -X POST "${ENGRAM_API}$1" -H "Content-Type: application/json" \
+      -H @- -d @/dev/fd/3 3<<<"$3" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}" ;;
+  esac
+}
 NAMESPACE_MODE=__NAMESPACE_MODE__
 PROJECT=__NAMESPACE__
 # An older `engram update` leaves these two unrendered: behave as project mode.
@@ -22,21 +34,25 @@ CONFIG_DIR=$CLAUDE_CONFIG_DIR
 # Windows paths arrive with backslashes.
 [[ "$FILE" = [A-Za-z]:* ]] && { FILE=${FILE//\\//}; CONFIG_DIR=${CONFIG_DIR//\\//}; }
 CONFIG_DIR=${CONFIG_DIR%/}
-if [ -n "$CONFIG_DIR" ] && [[ "$FILE" = "$CONFIG_DIR"/projects/* ]]; then
-  MEMORY_FILE=${FILE#"$CONFIG_DIR"/projects/}
+home=$HOME
+command -v cygpath >/dev/null 2>&1 && home=$(cygpath -m "$HOME")
+if [ -n "$CONFIG_DIR" ] && [ "$CONFIG_DIR" != "$home/.claude" ] && [[ "$FILE" = "$CONFIG_DIR"/projects/* ]]; then
+  # Another account than ~/.claude can have a file of the same name for the same project: keep the whole path.
+  MEMORY_FILE=$FILE
+  [[ "${FILE#"$CONFIG_DIR"/projects/}" =~ ^[^/]+/memory/[^/]*\.md$ ]] || exit 0
 else
   [[ "$FILE" = */.claude/projects/* ]] || exit 0
   MEMORY_FILE=${FILE##*/.claude/projects/}
+  [[ "$MEMORY_FILE" =~ ^[^/]+/memory/[^/]*\.md$ ]] || exit 0
 fi
-[[ "$MEMORY_FILE" =~ ^[^/]+/memory/[^/]*\.md$ ]] || exit 0
 BASENAME=${FILE##*/}
 [ "$BASENAME" != MEMORY.md ] && [ -f "$FILE" ] && [ ! -L "$FILE" ] || exit 0
 
 CWD=$(printf '%s' "$INPUT" | jq -r '.cwd | if . == null then "" elif type == "string" then . else error("invalid cwd") end') || exit 0
 case "$NAMESPACE_MODE" in
   project)
-    if [ -z "$PROJECT" ]; then
-      CWD=$(cd -- "${CWD:-.}" 2>/dev/null && pwd -L) || exit 0
+    # A folder that is gone counts as no project, as in the MCP server.
+    if [ -z "$PROJECT" ] && CWD=$(cd -- "${CWD:-.}" 2>/dev/null && pwd -L); then
       git_cmd=(git)
       if command -v timeout >/dev/null 2>&1; then git_cmd=(timeout 3 git); fi
       if common_dir=$("${git_cmd[@]}" -C "$CWD" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) &&
@@ -72,7 +88,5 @@ BODY=$(jq -cne --rawfile content "$FILE" --arg name "$BASENAME" \
   | {content:$content, type:"semantic", source:"claude-code",
      tags:["memory-file", ("memory-file:" + $name)], metadata:{claudeMemoryFile:$file}}
   + if $ns == "" then {} else {namespace:$ns} end') || exit 0
-curl -fsS --max-time 5 -X POST "${ENGRAM_API}/api/memory" \
-  -H "Content-Type: application/json" -H @/dev/fd/3 --data-binary @- \
-  3<<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}" <<<"$BODY" >/dev/null || true
+post /api/memory 5 "$BODY" >/dev/null || true
 exit 0

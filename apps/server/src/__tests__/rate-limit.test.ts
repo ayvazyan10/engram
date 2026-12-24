@@ -16,7 +16,8 @@ import path from 'path';
 import os from 'os';
 import type { FastifyInstance } from 'fastify';
 import { cleanupTestDb } from '../test-helpers/cleanupTestDb.js';
-import { createRateLimiter, tiersFor, readRateLimitConfig } from '../security/rateLimit.js';
+import Fastify from 'fastify';
+import { createRateLimiter, installRateLimit, tiersFor, readRateLimitConfig } from '../security/rateLimit.js';
 
 const dbPath = path.join(os.tmpdir(), `engram-rate-limit-${process.pid}.db`);
 
@@ -28,6 +29,7 @@ beforeAll(async () => {
   process.env['ENGRAM_DB_PATH'] = dbPath;
   process.env['ENGRAM_DECAY_INTERVAL'] = '0';
   process.env['ENGRAM_RATE_LIMIT_MAX'] = '4';
+  process.env['ENGRAM_RATE_LIMIT_HEAVY_MAX'] = '2';
   process.env['ENGRAM_RATE_LIMIT_WINDOW_MS'] = '60000';
 
   const mod = await import('../index.js');
@@ -42,6 +44,7 @@ afterAll(async () => {
   try { brain?.shutdown(); } catch { /* best effort */ }
   cleanupTestDb(dbPath);
   delete process.env['ENGRAM_RATE_LIMIT_MAX'];
+  delete process.env['ENGRAM_RATE_LIMIT_HEAVY_MAX'];
   delete process.env['ENGRAM_RATE_LIMIT_WINDOW_MS'];
 });
 
@@ -59,6 +62,27 @@ describe('the /api/* limiter', () => {
     expect(limited.statusCode).toBe(429);
     expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
     expect(limited.headers['x-ratelimit-limit']).toBe('4');
+  });
+
+  it('says on every answer what is left of the tightest budget', async () => {
+    const left = async (method: 'GET' | 'POST', url: string) => {
+      const { headers } = await app.inject({ method, url, payload: method === 'POST' ? {} : undefined, remoteAddress: '127.0.0.3' });
+      expect(Number(headers['x-ratelimit-reset']) * 1000).toBeGreaterThan(Date.now());
+      return `${String(headers['x-ratelimit-remaining'])} of ${String(headers['x-ratelimit-limit'])}`;
+    };
+    expect(await left('GET', '/api/health')).toBe('3 of 4');
+    // Charged to `heavy` (2) as well, and that is now the tighter one.
+    expect(await left('POST', '/api/search')).toBe('1 of 2');
+    expect(await left('GET', '/api/health')).toBe('1 of 4');
+    expect((await app.inject({ method: 'GET', url: '/', remoteAddress: '127.0.0.3' })).headers['x-ratelimit-limit']).toBeUndefined();
+  });
+
+  it('reports no budget for a tier that is switched off', async () => {
+    const plain = Fastify();
+    installRateLimit(plain, readRateLimitConfig({ ENGRAM_RATE_LIMIT_HEAVY_MAX: '0', ENGRAM_RATE_LIMIT_MAX: '9' } as NodeJS.ProcessEnv));
+    plain.post('/api/search', () => ({}));
+    expect((await plain.inject({ method: 'POST', url: '/api/search' })).headers).toMatchObject({ 'x-ratelimit-limit': '9', 'x-ratelimit-remaining': '8' });
+    await plain.close();
   });
 
   it('does not rate-limit the dashboard shell', async () => {

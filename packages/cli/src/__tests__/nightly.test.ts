@@ -46,6 +46,8 @@ beforeEach(() => {
   vi.stubEnv('PATH', bin);
   vi.stubEnv('ENGRAM_HOME', home);
   vi.stubEnv('XDG_CONFIG_HOME', home);
+  vi.stubEnv('CLAUDE_CONFIG_DIR', undefined);
+  vi.stubEnv('CODEX_HOME', undefined);
   vi.spyOn(os, 'homedir').mockReturnValue(home);
   vi.spyOn(os, 'platform').mockReturnValue('linux');
   vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -134,12 +136,32 @@ describe('nightly schedule', () => {
     expect(fs.existsSync(file)).toBe(false);
   });
 
+  it.each(['linux', 'darwin'] as const)('keeps the folders of a second account in the %s schedule', async (platform) => {
+    vi.mocked(os.platform).mockReturnValue(platform);
+    executable('claude');
+    const file = platform === 'linux' ? path.join(home, 'systemd', 'user', 'engram-nightly.service')
+      : path.join(home, 'Library', 'LaunchAgents', 'ai.engram.nightly.plist');
+    await nightly('enable');
+    expect(fs.readFileSync(file, 'utf8')).not.toMatch(/CLAUDE_CONFIG_DIR|CODEX_HOME/);
+
+    vi.stubEnv('CLAUDE_CONFIG_DIR', path.join(home, 'work 100%'));
+    vi.stubEnv('CODEX_HOME', path.relative(process.cwd(), path.join(home, 'codex-work')));
+    await nightly('enable');
+    const text = fs.readFileSync(file, 'utf8');
+    for (const [key, value] of [['CLAUDE_CONFIG_DIR', path.join(home, 'work 100%')], ['CODEX_HOME', path.join(home, 'codex-work')]]) {
+      expect(text).toContain(platform === 'linux' ? `"${key}=${value!.replace('%', '%%')}"` : `<key>${key}</key><string>${value}</string>`);
+    }
+  });
+
   it('does not record consent without a working scheduler', async () => {
     executable('codex');
     vi.mocked(spawnSync).mockReturnValue({ status: 1 } as ReturnType<typeof spawnSync>);
     await expect(nightly('enable')).rejects.toThrow(/not supported.*\n.*nightly run$/);
     vi.mocked(os.platform).mockReturnValue('freebsd');
+    vi.stubEnv('CLAUDE_CONFIG_DIR', "/accounts/client's");
     await expect(nightly('enable')).rejects.toThrow(/not supported.*\n.*nightly run$/);
+    // A scheduler starts the printed command without the settings of this shell.
+    await expect(nightly('enable')).rejects.toThrow(`ENGRAM_HOME='${home}' CLAUDE_CONFIG_DIR='/accounts/client'\\''s' '${process.execPath}'`);
     vi.mocked(os.platform).mockReturnValue('darwin');
     await expect(nightly('enable')).rejects.toThrow(/launchctl/);
     await nightly('status');
