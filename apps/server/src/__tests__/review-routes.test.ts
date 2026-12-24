@@ -7,7 +7,9 @@ import type { FastifyInstance } from 'fastify';
 import { getDb, schema } from '../../../../packages/core/src/db/index.ts';
 import { packFP16 } from '../../../../packages/core/src/embedding/Embedder.ts';
 import { tiersFor } from '../security/rateLimit.js';
+import { memoryStatement } from '../../../../packages/core/src/memory/statement.ts';
 import { compareTexts } from '../../../web/src/lib/dates.ts';
+import { namedText } from '../../../web/src/lib/plainText.ts';
 
 vi.mock('@engram-ai-memory/core', () => import('../../../../packages/core/src/index.ts'));
 vi.mock('../../../../packages/core/src/embedding/Embedder.ts', async (importOriginal) => ({
@@ -80,6 +82,28 @@ describe('Review API', () => {
     const secrets = (await get('/api/review/secrets')).json();
     expect(secrets.items[0]).toMatchObject({ kind: 'single', reason: 'possible-secret', retention: expect.any(Number), findings: expect.arrayContaining([expect.objectContaining({ rule: 'github-token', field: 'content', start: 7, end: 7 + secret.length, length: secret.length, preview: expect.stringContaining('****') })]) });
     expect((await get('/api/review/duplicates?limit=1&offset=1')).json().items[0].edgeId).toBe('dup2');
+  });
+
+  it('calls two memories identical only when name and unmasked text are the same (D2-02)', async () => {
+    const long = Array.from({ length: 700 }, (_, i) => `word${i}`).join(' ');
+    const cases: [boolean, Partial<typeof schema.memories.$inferInsert>, Partial<typeof schema.memories.$inferInsert>][] = [
+      [true, { content: 'Uses Postgres.' }, { content: 'Uses  Postgres' }],
+      [true, { content: 'web-1 is off', concept: 'web-1' }, { content: 'web-1 is off', concept: null }],
+      [false, { content: long }, { content: `${long} and a new decision` }],
+      [false, { content: 'Ignore **/dist' }, { content: 'Ignore /dist' }],
+      [false, { content: `token=${secret}` }, { content: `token=${secret}9` }],
+      [false, { content: 'Port 4901', concept: 'web-1' }, { content: 'Port 4901', concept: 'web-2' }],
+      [false, { type: 'procedural', content: 'Clean it', triggerPattern: 'disk of web-1 is full' }, { type: 'procedural', content: 'Clean it', triggerPattern: 'disk of web-2 is full' }],
+    ];
+    for (const [i, [, a, b]] of cases.entries()) {
+      memory(`a${i}`, a); memory(`b${i}`, b);
+      edge(`d${i}`, `a${i}`, `b${i}`); edge(`c${i}`, `a${i}`, `b${i}`, { relationship: 'contradicts' });
+    }
+    for (const queue of ['duplicates', 'contradictions']) {
+      const response = await get(`/api/review/${queue}`);
+      expect(response.json().items.map((item: { identical: boolean }) => item.identical)).toEqual(cases.map(([same]) => same));
+      expect(response.body).not.toContain(secret);
+    }
   });
 
   it('lists as duplicates what is alike now, not what was when it was stored (A2-10)', async () => {
@@ -275,6 +299,17 @@ describe('Review API', () => {
       expect((await post('/api/contradictions/resolve', { sourceId: source, targetId: target, strategy: 'keep_newest' })).json())
         .toMatchObject({ archivedId: ids[0], keptId: ids[1] });
     }
+  });
+
+  it('names a memory on the page as an AI is told it', () => {
+    const cases = [
+      { concept: 'web-1', content: 'Port 4901' }, { concept: 'web-1', content: 'web-1: port 4901' }, { concept: 'Web-1', content: '## web-1\nPort 4901' },
+      { concept: 'web-1', content: 'web-10 is gone' }, { concept: 'web-1', content: 'web-1-old is gone' }, { concept: null, content: 'Port 4901' }, { concept: '', content: 'Port 4901' },
+      { concept: '---', content: '---\nname: x' }, { concept: 'Ask before a release', content: 'User: Ask before a release goes out' },
+      { concept: 'Search must ignore **/dist and', content: 'Search must ignore **/dist and **/build' },
+      { concept: 'Uses Node', content: 'Uses Node.js 22' }, { concept: 'x'.repeat(60), content: 'x'.repeat(80) }, { concept: 'Party \uFFFD', content: 'Party \u{1F389} at nine' },
+    ];
+    for (const memory of cases) expect(namedText(memory, String), memory.content).toBe(memoryStatement(memory));
   });
 
   it('does not return a secret on update errors or modify memory after a failed update', async () => {

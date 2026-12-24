@@ -44,6 +44,7 @@ function pair(n: number, a = `The app uses Postgres ${n}`, b = `The app uses Mon
     edgeId: `e${n}`,
     strength: 0.82,
     sharedWordRatio: 0.4,
+    identical: a === b,
   };
 }
 
@@ -135,6 +136,31 @@ describe('Review: queues and counts', () => {
     expect(within(first).getByText('Postgres').tagName).toBe('MARK');
     expect(within(screen.getByRole('region', { name: 'Second memory' })).getByText('MongoDB').tagName).toBe('MARK');
     expect(within(first).getByRole('link', { name: 'Open the first memory' })).toHaveAttribute('href', '#/review/contradictions?m=a1');
+  });
+
+  it.each<[string, Partial<ReviewMemory>, Partial<ReviewMemory>, string[]]>([
+    ['their names', { content: 'Port 4901', concept: 'web-1' }, { content: 'Port 4901', concept: 'web-2' }, ['web-1:', 'web-2:']],
+    ['Markdown marks', { content: 'Ignore **/dist** here' }, { content: 'Ignore /dist here' }, ['**/dist**', '/dist']],
+    ['the end of a long note', { content: 'word '.repeat(700) + 'done' }, { content: 'word '.repeat(700) + 'done and archived' }, ['and archived']],
+  ])('shows two notes that differ only in %s as different (D2-02)', async (_, a, b, marks) => {
+    serve({ duplicates: [{ ...pair(4), a: memory('a4', '', a), b: memory('b4', '', b), identical: false } as ReviewItem] });
+    go('/review/duplicates');
+    view();
+    expect(await screen.findByRole('heading', { name: 'Nearly the same note' })).toBeInTheDocument();
+    expect(Array.from(document.querySelectorAll('mark'), (mark) => mark.textContent)).toEqual(marks);
+    expect(screen.queryByText(/identical/i)).not.toBeInTheDocument();
+  });
+
+  it('does not call two notes identical whose only difference is hidden (D2-02)', async () => {
+    const hidden = { ...pair(4, 'Password: [REDACTED]', 'Password: [REDACTED]'), sharedWordRatio: 1, identical: false } as ReviewItem;
+    serve({ contradictions: [hidden], duplicates: [hidden] });
+    view();
+    expect(await screen.findByRole('heading', { name: 'These look like the same note' })).toBeInTheDocument();
+    expect(screen.getByText(/differ in something this card does not show/)).toBeInTheDocument();
+    go('/review/duplicates');
+    expect(await screen.findByRole('heading', { name: 'Nearly the same note' })).toBeInTheDocument();
+    expect(screen.getByText(/differ in something this card does not show/)).toBeInTheDocument();
+    expect(screen.queryByText(/identical/i)).not.toBeInTheDocument();
   });
 
   it('says when the two texts are identical, with nothing to highlight', async () => {

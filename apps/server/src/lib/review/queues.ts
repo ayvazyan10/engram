@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { contentDates, cosineSimilarity, DecayEngine, getDb, schema, unpackFP16 } from '@engram-ai-memory/core';
+import { contentDates, cosineSimilarity, DecayEngine, getDb, sameStatement, schema, unpackFP16 } from '@engram-ai-memory/core';
 import { and, eq, getTableColumns, gte, inArray, isNull } from 'drizzle-orm';
 import { brain } from '../../index.js';
 import { configuredScope } from '../scope.js';
@@ -30,6 +30,8 @@ export function memoryLite(memory: Memory, findings = scanSecrets(memory)) {
 type MemoryLite = ReturnType<typeof memoryLite>;
 export interface PairItem {
   kind: 'pair'; a: MemoryLite; b: MemoryLite; edgeId: string; strength: number; sharedWordRatio: number;
+  /** Both say the same, compared before anything is masked, shortened or stripped for the card. */
+  identical: boolean;
 }
 export interface SingleItem {
   kind: 'single'; memory: MemoryLite; retention: number; reason: string; findings?: Finding[];
@@ -49,12 +51,12 @@ function currentSimilarity(a: string, b: string): number | undefined {
   return v.length === w.length ? Math.round(cosineSimilarity(v, w, v.length) * 100) / 100 : undefined;
 }
 
-function pair(a: MemoryLite, b: MemoryLite, edge: { id: string; strength: number }): PairItem {
+function pair(a: MemoryLite, b: MemoryLite, edge: { id: string; strength: number }, identical: boolean): PairItem {
   const words = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
   const aw = words(a.content), bw = words(b.content);
   const shared = [...aw].filter((word) => bw.has(word)).length;
   const union = new Set([...aw, ...bw]).size;
-  return { kind: 'pair', a, b, edgeId: edge.id, strength: edge.strength, sharedWordRatio: union ? shared / union : 0 };
+  return { kind: 'pair', a, b, edgeId: edge.id, strength: edge.strength, sharedWordRatio: union ? shared / union : 0, identical };
 }
 
 /** One cache per app, bounded to its most recently requested scope. */
@@ -120,10 +122,11 @@ export function reviewReader() {
       if (dismissed.has(itemKey('duplicates', [edge.sourceId, edge.targetId]))) continue;
       const strength = currentSimilarity(edge.sourceId, edge.targetId) ?? edge.strength;
       if (strength < DUPLICATE) continue;
-      result.duplicates.push(pair(lite.get(edge.sourceId)!, lite.get(edge.targetId)!, { id: edge.id, strength }));
+      result.duplicates.push(pair(lite.get(edge.sourceId)!, lite.get(edge.targetId)!, { id: edge.id, strength },
+        sameStatement(byId.get(edge.sourceId)!, byId.get(edge.targetId)!)));
     }
     for (const { edge, source, target } of contradictions) {
-      if (lite.has(source.id) && lite.has(target.id)) result.contradictions.push(pair(lite.get(source.id)!, lite.get(target.id)!, edge));
+      if (lite.has(source.id) && lite.has(target.id)) result.contradictions.push(pair(lite.get(source.id)!, lite.get(target.id)!, edge, sameStatement(source, target)));
     }
     cached = result;
     return result;

@@ -5,7 +5,7 @@ import { showToast } from '../../shell/Toasts.js';
 import { Icon } from '../../shell/icons.js';
 import { api } from '../../lib/api.js';
 import { asMemoryRecord } from '../../hooks/useWebSocket.js';
-import { toPlainText, toReadableText } from '../../lib/plainText.js';
+import { namedText, toPlainText, toReadableText } from '../../lib/plainText.js';
 import { compareTexts, formatDateTime, formatRelative, formatShortDate, textDate } from '../../lib/dates.js';
 import { useServerStats } from '../../lib/serverStats.js';
 import { projectLabel } from '../../lib/projects.js';
@@ -587,7 +587,7 @@ function Sheet({ id, closing, dirty, setDirty, held }: {
                         title={`${link.relationship.replace(/_/g, ' ')}, strength ${Math.round(link.strength * 100)}%`}
                       >
                         {link.other ? <TypeMark type={link.other.type} hollow={isReflection(link.other)} size={12} /> : <span />}
-                        <span className="mm-conn-t">{link.other ? toPlainText(link.other.content) : link.otherId.slice(0, 8)}</span>
+                        <span className="mm-conn-t">{link.other ? namedText(link.other) : link.otherId.slice(0, 8)}</span>
                         <i style={{ width: `${Math.max(4, Math.round(link.strength * 100))}%` }} aria-hidden="true" />
                       </button>
                     </li>
@@ -686,7 +686,7 @@ function Fault({
   return (
     <div className="mm-fault" data-done={Boolean(done)}>
       <button type="button" className="mm-fault-t" onClick={() => onOpen(link.otherId)}>
-        {other ? toPlainText(other.content) : link.otherId.slice(0, 8)}
+        {other ? namedText(other) : link.otherId.slice(0, 8)}
       </button>
       {other && (
         <p className="mm-fault-m">

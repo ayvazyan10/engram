@@ -575,7 +575,7 @@ describe('Shell routes', () => {
       byNamespace: [{ namespace: null, count: 1 }, { namespace: '/code/api', count: 2 }],
     } as never);
     const memory = (id: string) => ({ id, type: 'semantic' as const, content: `Note ${id}`, concept: null, summary: null, importance: 0.5, createdAt: '2026-10-01T10:00:00.000Z' });
-    const pair = (n: number) => ({ kind: 'pair' as const, a: memory(`a${n}`), b: memory(`b${n}`), edgeId: `e${n}`, strength: 0.9, sharedWordRatio: 0.5 });
+    const pair = (n: number) => ({ kind: 'pair' as const, a: memory(`a${n}`), b: memory(`b${n}`), edgeId: `e${n}`, strength: 0.9, sharedWordRatio: 0.5, identical: false });
     vi.mocked(api.getReviewQueue).mockResolvedValue({ total: 2, items: [pair(1), pair(2)] });
     render(<Shell />);
     act(() => go('/review'));

@@ -35,10 +35,19 @@ describe('wordDiff', () => {
     expect(d.changed).toBe(2);
   });
 
+  it('finds what was added after hundreds of equal words (D2-02)', () => {
+    const long = Array.from({ length: DIFF_WORD_CAP * 3 }, (_, i) => `w${i}`).join(' ');
+    const d = wordDiff(`${long} the end`, `${long} and a new decision the end`);
+    expect(d).toMatchObject({ changed: 4, cut: false });
+    expect(marked(d.b)).toEqual(['and a new decision']);
+    expect(text(d.b)).toBe(`${long} and a new decision the end`);
+    expect(wordDiff('one two two', 'one two')).toMatchObject({ changed: 1, cut: false });
+  });
+
   it('compares at most the cap and shows the rest unmarked', () => {
     const long = (word: string) => Array.from({ length: DIFF_WORD_CAP + 5 }, (_, i) => `${word}${i}`).join(' ');
     const d = wordDiff(long('a'), long('b'));
-    expect(d.changed).toBe(DIFF_WORD_CAP * 2);
+    expect(d).toMatchObject({ changed: DIFF_WORD_CAP * 2, cut: true });
     expect(d.a[d.a.length - 1]).toEqual({ text: expect.stringContaining(`a${DIFF_WORD_CAP + 4}`), changed: false });
     expect(text(d.a)).toBe(long('a'));
   });

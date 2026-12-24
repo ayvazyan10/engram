@@ -196,6 +196,8 @@ export interface ReviewPair {
   edgeId: string;
   strength: number;
   sharedWordRatio: number;
+  /** Name and full text are the same. The server compares them: the texts above are masked. */
+  identical: boolean;
 }
 
 export interface SecretFinding {

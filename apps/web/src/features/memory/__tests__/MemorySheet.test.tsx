@@ -204,10 +204,14 @@ describe('MemorySheet: reading', () => {
   });
 
   it('names the memory at the other end of every link, and opens it', async () => {
+    const node = graph();
+    vi.mocked(api.getGraph).mockResolvedValue({ ...node, neighbors: [{ ...other, concept: 'Staging' }, neighbour] } as never);
     renderSheet();
     open();
     const sheet = await screen.findByRole('dialog');
     expect(await within(sheet).findByText('Contradicts 1 memory')).toBeInTheDocument();
+    // With the name it was stored under, or two servers read like one.
+    expect(within(sheet).getByText('Staging: Sync encryption is on by default in the cloud.')).toBeInTheDocument();
     expect(within(sheet).getByText('Connected to 1')).toBeInTheDocument();
     fireEvent.click(within(sheet).getByRole('button', { name: /Rotate the sync key/ }));
     expect(useNeuralStore.getState().selectedNeuronId).toBe('c');

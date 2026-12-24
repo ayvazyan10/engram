@@ -34,7 +34,7 @@ function Num({ n }: { n: number }) {
 }
 
 function rowMeta(item: ReviewItem): string {
-  if (item.kind === 'pair') return item.sharedWordRatio >= 0.999 ? 'Identical words' : `${percent(item.sharedWordRatio)} shared words`;
+  if (item.kind === 'pair') return item.identical ? 'Identical words' : `${percent(item.sharedWordRatio)} shared words`;
   if (item.reason === 'possible-secret') {
     const n = item.findings?.length ?? 0;
     return `${n} ${n === 1 ? 'value' : 'values'} found`;
