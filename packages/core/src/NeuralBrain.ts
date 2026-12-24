@@ -48,7 +48,7 @@ import { WebhookManager } from './webhooks/WebhookManager.js';
 import { PluginRegistry } from './plugins/PluginRegistry.js';
 import type { EngramPlugin, PluginInfo } from './plugins/PluginRegistry.js';
 import { assertValidImportance, clampImportance } from './retrieval/ImportanceScorer.js';
-import { ContextAssembler, matchesMemoryFilters } from './retrieval/ContextAssembler.js';
+import { ContextAssembler, matchesMemoryFilters, withoutEmptyFilters } from './retrieval/ContextAssembler.js';
 import type { RecallOptions, RecallResult, RecallExplanation, RecallChunk, RecallStreamComplete } from './retrieval/ContextAssembler.js';
 import { VectorSearch } from './retrieval/VectorSearch.js';
 import { hybridSearch } from './retrieval/HybridSearch.js';
@@ -1333,8 +1333,9 @@ export class NeuralBrain {
   /**
    * Semantic search across memories, with optional hybrid full-text ranking.
    */
-  async search(query: string, options: SearchOptions = {}): Promise<SearchHit[]> {
+  async search(query: string, given: SearchOptions = {}): Promise<SearchHit[]> {
     this.assertInitialized();
+    const options = withoutEmptyFilters(given);
     await this.syncIndexFromStore();
 
     const model = getEmbeddingModelId();
@@ -2131,7 +2132,7 @@ export class NeuralBrain {
 
   private editTag(memoryId: string, tag: string, operation: 'add' | 'remove'): string[] {
     this.assertInitialized();
-    const match = and(eq(schema.memories.id, memoryId), this.memoryScope(true));
+    const match = and(eq(schema.memories.id, memoryId), isNull(schema.memories.archivedAt), this.memoryScope(true));
     return getDb().transaction((tx) => {
       const memory = tx.select({ tags: schema.memories.tags }).from(schema.memories).where(match).get();
       if (!memory) throw new Error(`Memory ${memoryId} not found`);

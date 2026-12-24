@@ -142,6 +142,12 @@ export interface RecallPlan extends RecallExplanation {
 
 export const FILTER_CANDIDATE_MULTIPLIER = 4;
 
+/** An AI often fills an unused filter with an empty list: that means no filter, not no result. */
+export function withoutEmptyFilters<T extends Pick<RecallOptions, 'types' | 'sources' | 'tags'>>(options: T): T {
+  const given = <V>(list?: V[]) => list?.length ? list : undefined;
+  return { ...options, types: given(options.types), sources: given(options.sources), tags: given(options.tags) };
+}
+
 export function hasRecallFilters(options: RecallOptions): boolean {
   return options.since !== undefined || options.until !== undefined || options.tags !== undefined
     || options.sources !== undefined || options.types !== undefined
@@ -185,8 +191,9 @@ export class ContextAssembler {
   }
 
   /** Select, rank, budget and format using reads and embedding only. */
-  async plan(query: string, options: RecallOptions = {}): Promise<RecallPlan> {
+  async plan(query: string, given: RecallOptions = {}): Promise<RecallPlan> {
     const startTime = Date.now();
+    const options = withoutEmptyFilters(given);
     const {
       maxTokens = 2000,
       types,
