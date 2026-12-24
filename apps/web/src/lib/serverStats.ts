@@ -32,6 +32,8 @@ export interface ServerStats {
   byNamespace: { namespace: string | null; count: number }[];
   /** The database file the server reads, when it says. */
   dbPath: string | null;
+  /** The project the server is fixed to (ENGRAM_NAMESPACE), or null. */
+  namespace: string | null;
 }
 
 const POLL_INTERVAL_MS = 15000;
@@ -59,6 +61,7 @@ export async function refreshServerStats(): Promise<void> {
       bySource,
       byNamespace: Array.isArray(res.byNamespace) ? res.byNamespace : [],
       dbPath: typeof res.dbPath === 'string' ? res.dbPath : null,
+      namespace: typeof res.namespace === 'string' ? res.namespace : null,
     };
     for (const listener of listeners) listener();
   } catch {

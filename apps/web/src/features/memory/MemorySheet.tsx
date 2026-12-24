@@ -115,14 +115,19 @@ export function resetPolicyCache(): void {
  * The memory sheet, opened over any route by `?m=<id>` (the shell keeps the
  * link and the selection in step). It stays mounted through its exit, takes
  * focus when it opens, keeps Tab inside, and hands focus back to whatever
- * opened it when it closes.
+ * opened it when it closes. Whatever closes it or opens another memory in its
+ * place (Escape, the rail, Back, a link) waits while the Edit form holds
+ * unsaved changes: the sheet stays and asks.
  */
 export default function MemorySheet() {
   const openId = useNeuralStore((s) => s.selectedNeuronId);
   const [shown, setShown] = useState<{ id: string; closing: boolean } | null>(openId ? { id: openId, closing: false } : null);
   const opener = useRef<HTMLElement | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const held = dirty && shown !== null && openId !== shown.id;
 
   useEffect(() => {
+    if (held) return;
     if (openId) {
       setShown((prev) => {
         if (!prev) opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -140,13 +145,21 @@ export default function MemorySheet() {
       else document.querySelector<HTMLElement>('input[aria-label="Search memories"], main')?.focus();
     }, reduced ? 0 : EXIT_MS);
     return () => clearTimeout(timer);
-  }, [openId]);
+  }, [openId, held]);
 
   if (!shown) return null;
-  return <Sheet key={shown.id} id={shown.id} closing={shown.closing} />;
+  return <Sheet key={shown.id} id={shown.id} closing={shown.closing} dirty={dirty} setDirty={setDirty} held={held} />;
 }
 
-function Sheet({ id, closing }: { id: string; closing: boolean }) {
+function Sheet({ id, closing, dirty, setDirty, held }: {
+  id: string;
+  closing: boolean;
+  /** The Edit form holds unsaved changes. */
+  dirty: boolean;
+  setDirty: (dirty: boolean) => void;
+  /** Something would close the sheet over them. */
+  held: boolean;
+}) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const editTabRef = useRef<HTMLButtonElement>(null);
@@ -162,7 +175,8 @@ function Sheet({ id, closing }: { id: string; closing: boolean }) {
     const i = s.model?.at.get(id);
     return i === undefined ? undefined : s.model!.nodes[i];
   });
-  const [mode, setMode] = useState<'read' | 'edit'>('read');
+  const [chosen, setMode] = useState<'read' | 'edit'>('read');
+  const mode = held ? 'edit' : chosen;
   const [expanded, setExpanded] = useState(false);
   const [allLinks, setAllLinks] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -227,6 +241,12 @@ function Sheet({ id, closing }: { id: string; closing: boolean }) {
   const tags = parseTags(memory?.tags);
   const close = useCallback(() => selectNeuron(null), [selectNeuron]);
 
+  const keepEditing = () => {
+    setMode('edit');
+    selectNeuron(id);
+    editTabRef.current?.focus();
+  };
+
   /** A changed memory, in the list it came from and in this sheet. */
   const keep = (next: MemoryRecord) => {
     useMemoryStore.getState().updateRecord(next);
@@ -236,14 +256,16 @@ function Sheet({ id, closing }: { id: string; closing: boolean }) {
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') {
       event.preventDefault();
-      if (mode === 'edit') {
+      if (held) keepEditing();
+      else if (mode === 'edit') {
         setMode('read');
         editTabRef.current?.focus();
       } else close();
       return;
     }
     if (event.key !== 'Tab' || !dialogRef.current) return;
-    const focusables = [...dialogRef.current.querySelectorAll<HTMLElement>('button:not(:disabled), [href], input:not(:disabled), textarea:not(:disabled)')];
+    const focusables = [...dialogRef.current.querySelectorAll<HTMLElement>('button:not(:disabled), [href], input:not(:disabled), textarea:not(:disabled)')]
+      .filter((el) => !el.closest('[hidden]'));
     const first = focusables[0];
     const last = focusables[focusables.length - 1];
     if (!first || !last) return;
@@ -434,23 +456,31 @@ function Sheet({ id, closing }: { id: string; closing: boolean }) {
             </div>
           )}
         </div>
-      ) : mode === 'edit' ? (
+      ) : (
+        <>
+        {(mode === 'edit' || dirty) && (
         <MemoryEdit
           key={memory.id}
           memory={memory}
           tags={tags}
+          hidden={mode !== 'edit'}
+          leave={held ? { onKeep: keepEditing, onDiscard: () => setDirty(false) } : null}
+          onDirty={setDirty}
           onCancel={() => {
+            setDirty(false);
             setMode('read');
             editTabRef.current?.focus();
           }}
           onSaved={(next, reindexed) => {
             keep(next);
+            setDirty(false);
             setMode('read');
             editTabRef.current?.focus();
             showToast(reindexed ? 'Saved and re-indexed for search' : 'Saved');
           }}
         />
-      ) : (
+        )}
+        {mode === 'read' && (
         <>
           <div className="mm-body">
             {actionError && (
@@ -567,8 +597,12 @@ function Sheet({ id, closing }: { id: string; closing: boolean }) {
             {current.status === 'error' && <p className="mm-sec mm-small">Could not load this memory’s connections.</p>}
           </div>
           <div className="mm-foot">
-            <p className="mm-foot-note">Archiving takes it out of search and recall, with a moment to undo.</p>
-            <button type="button" className="at-btn danger" onClick={archive}>
+            {dirty ? (
+              <p>Unsaved changes are waiting in Edit.</p>
+            ) : (
+              <p className="mm-foot-note">Archiving takes it out of search and recall, with a moment to undo.</p>
+            )}
+            <button type="button" className="at-btn danger" onClick={archive} disabled={dirty}>
               <Icon name="archive" size={16} />
               Archive
             </button>
@@ -577,6 +611,8 @@ function Sheet({ id, closing }: { id: string; closing: boolean }) {
               Edit
             </button>
           </div>
+        </>
+        )}
         </>
       )}
       </div>

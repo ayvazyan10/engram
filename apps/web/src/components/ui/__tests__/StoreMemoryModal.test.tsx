@@ -5,11 +5,13 @@ import { join } from 'node:path';
 import StoreMemoryModal from '../StoreMemoryModal.js';
 import ModalShell from '../ModalShell.js';
 import { api } from '../../../lib/api.js';
+import { useMemoryStore } from '../../../store/memoryStore.js';
 
-vi.mock('../../../lib/api.js', () => ({ api: { storeMemory: vi.fn() } }));
+vi.mock('../../../lib/api.js', () => ({ api: { storeMemory: vi.fn(), stats: vi.fn().mockResolvedValue({ total: 1, byType: {}, bySource: {} }) } }));
 
 let sheet: HTMLStyleElement;
 beforeEach(() => {
+  vi.mocked(api.storeMemory).mockReset();
   sheet = document.createElement('style');
   sheet.textContent = readFileSync(join(__dirname, '../ui.css'), 'utf-8') + readFileSync(join(__dirname, '../../../styles/global.css'), 'utf-8');
   document.head.append(sheet);
@@ -44,6 +46,46 @@ describe('StoreMemoryModal drag-select close bug (W7)', () => {
     fireEvent.click(overlay, { target: overlay });
 
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('StoreMemoryModal unsaved text (D-13)', () => {
+  it('asks before a click beside it or Escape would drop typed text', () => {
+    const onClose = vi.fn();
+    render(<StoreMemoryModal onClose={onClose} onStored={vi.fn()} />);
+    const textarea = screen.getByPlaceholderText(/what do you want to remember/i);
+    fireEvent.change(textarea, { target: { value: 'A long thought' } });
+    const overlay = textarea.closest('[role="dialog"]')!.parentElement!;
+    fireEvent.mouseDown(overlay);
+    fireEvent.click(overlay);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('This memory is not stored yet.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keep writing' }));
+    expect(textarea).toHaveValue('A long thought');
+    expect(textarea).toHaveFocus();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('StoreMemoryModal project (D-04)', () => {
+  it.each([
+    [undefined, {}, /^Global/],
+    [null, { namespace: null }, /^Global/],
+    ['/work/alpha', { namespace: '/work/alpha' }, /working in alpha/],
+  ] as const)('stores under the scope on screen (%s) and names it', async (scope, sent, hint) => {
+    useMemoryStore.setState({ projectFilter: scope });
+    vi.mocked(api.storeMemory).mockResolvedValue({} as never);
+    const { container } = render(<StoreMemoryModal onClose={vi.fn()} onStored={vi.fn()} />);
+    expect(container.querySelector('.ui-hint')).toHaveTextContent(hint);
+    fireEvent.change(screen.getByPlaceholderText(/what do you want to remember/i), { target: { value: 'x' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Store Memory' }));
+    await screen.findByText('Engram returned an invalid memory.');
+    expect(JSON.parse(JSON.stringify(vi.mocked(api.storeMemory).mock.calls[0]![0]))).toMatchObject({ content: 'x', ...sent });
+    useMemoryStore.setState({ projectFilter: undefined });
   });
 });
 

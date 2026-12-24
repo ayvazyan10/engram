@@ -606,6 +606,10 @@
   flex-direction: column;
 }
 
+.mm-form[hidden] {
+  display: none;
+}
+
 .mm-fields {
   min-width: 0;
   margin: 0;

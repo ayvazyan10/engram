@@ -298,6 +298,61 @@ describe('MemorySheet: edit', () => {
   });
 });
 
+describe('MemorySheet: unsaved changes (D-13)', () => {
+  async function draft(text = 'A new wording') {
+    renderSheet();
+    open();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Edit' }));
+    fireEvent.change(screen.getByLabelText('Content'), { target: { value: text } });
+  }
+
+  it('keeps the draft through Read and back, and says it is waiting', async () => {
+    await draft();
+    fireEvent.click(screen.getByRole('tab', { name: 'Read' }));
+    expect(screen.getByText('Unsaved changes are waiting in Edit.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Archive/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('tab', { name: 'Edit' }));
+    expect(screen.getByLabelText('Content')).toHaveValue('A new wording');
+  });
+
+  it('asks before anything closes it: keeps the text, or lets it go', async () => {
+    await draft();
+    // As the rail does: the address loses the memory.
+    act(() => useNeuralStore.getState().selectNeuron(null));
+    expect(screen.getByRole('alert')).toHaveTextContent('Your changes are not saved.');
+    // A button of its own, not the Save button with another label.
+    const keepEditing = screen.getByRole('button', { name: 'Keep editing' });
+    expect(keepEditing).toHaveFocus();
+    fireEvent.click(keepEditing);
+    expect(keepEditing).not.toBeInTheDocument();
+    expect(useNeuralStore.getState().selectedNeuronId).toBe('a');
+    expect(screen.getByLabelText('Content')).toHaveValue('A new wording');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.updateMemory).not.toHaveBeenCalled();
+  });
+
+  it('Cancel drops the draft, and a tag added in Read is not undone by the form', async () => {
+    await draft();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Edit' }));
+    expect(screen.getByLabelText('Content')).toHaveValue(record().content);
+
+    fireEvent.change(screen.getByLabelText('Concept'), { target: { value: 'encryption' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Read' }));
+    vi.mocked(api.addTag).mockResolvedValue({ id: 'a', tags: ['sync', 'cloud', 'new'] });
+    fireEvent.change(screen.getByLabelText('Add tag'), { target: { value: 'new' } });
+    fireEvent.keyDown(screen.getByLabelText('Add tag'), { key: 'Enter' });
+    await screen.findByText('new');
+    vi.mocked(api.updateMemory).mockResolvedValue({ id: 'a', content: record().content, importance: 0.75, tags: '["sync","cloud","new"]', concept: 'encryption', updatedAt: 'now' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(api.updateMemory).toHaveBeenCalledWith('a', { concept: 'encryption' }));
+  });
+});
+
 describe('MemorySheet: archive with undo', () => {
   it('hides the memory at once, sends the archive after the undo window, then drops it and keeps it hidden', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });

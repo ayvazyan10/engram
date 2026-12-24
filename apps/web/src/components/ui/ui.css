@@ -105,6 +105,12 @@
 .ui-importance { color: var(--ink-2); }
 .ui-range { width: 100%; min-height: 34px; accent-color: var(--ink); }
 
+.ui-hint,
+.ui-footer-note { margin: 0; font-size: 13px; line-height: 1.45; color: var(--ink-3); }
+.ui-hint b { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.ui-footer-note { flex: 1 1 160px; align-self: center; color: var(--ink); }
+@media (max-width: 480px) { .ui-footer-note { flex-basis: 100%; } }
+
 .ui-form-error {
   padding: var(--s-2) var(--s-3);
   border-left: 3px solid var(--fault);

@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { asMemoryRecord } from '../../hooks/useWebSocket.js';
 import { api } from '../../lib/api.js';
-import type { MemoryRecord } from '../../store/memoryStore.js';
+import { projectLabel } from '../../lib/projects.js';
+import { useServerStats } from '../../lib/serverStats.js';
+import { useMemoryStore, type MemoryRecord } from '../../store/memoryStore.js';
 import ModalShell from './ModalShell.js';
 import './ui.css';
 
@@ -23,6 +25,24 @@ export default function StoreMemoryModal({ onClose, onStored }: Props) {
   const [tagsInput, setTagsInput] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [asking, setAsking] = useState(false);
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  const scope = useMemoryStore((s) => s.projectFilter);
+  const stats = useServerStats();
+  // With no project picked, the server decides: its own project, or global.
+  const target = scope === undefined ? (stats?.namespace ?? null) : scope;
+
+  // Typed text is never dropped by one stray click or Escape: they ask first.
+  const typed = Boolean(content.trim() || concept.trim() || tagsInput.trim());
+  const requestClose = () => {
+    if (asking) keepWriting();
+    else if (typed) setAsking(true);
+    else onClose();
+  };
+  const keepWriting = () => {
+    setAsking(false);
+    textRef.current?.focus();
+  };
 
   async function handleSave() {
     if (!content.trim()) return;
@@ -37,6 +57,7 @@ export default function StoreMemoryModal({ onClose, onStored }: Props) {
         concept: concept.trim() || undefined,
         tags: tags.length > 0 ? tags : undefined,
         source: 'dashboard',
+        namespace: scope,
       });
       const record = asMemoryRecord(res.memory);
       if (res.discarded || res.memory?.archivedAt) {
@@ -56,12 +77,22 @@ export default function StoreMemoryModal({ onClose, onStored }: Props) {
   return (
     <ModalShell
       title="Store Memory"
-      onClose={onClose}
-      footer={
+      onClose={requestClose}
+      footer={asking ? (
+        <>
+          <p className="ui-footer-note" role="alert">This memory is not stored yet.</p>
+          <button className="ec-hover-tint ui-secondary" onClick={onClose}>
+            Discard
+          </button>
+          <button className="ec-primary ui-primary" onClick={keepWriting} autoFocus>
+            Keep writing
+          </button>
+        </>
+      ) : (
         <>
           <button
             className="ec-hover-tint ui-secondary"
-            onClick={onClose}
+            onClick={requestClose}
           >
             Cancel
           </button>
@@ -73,9 +104,10 @@ export default function StoreMemoryModal({ onClose, onStored }: Props) {
             {saving ? 'Storing…' : 'Store Memory'}
           </button>
         </>
-      }
+      )}
     >
       <textarea
+        ref={textRef}
         aria-label="What do you want to remember?"
         className="ui-input ui-textarea"
         value={content}
@@ -130,6 +162,14 @@ export default function StoreMemoryModal({ onClose, onStored }: Props) {
         <label htmlFor="store-memory-tags" className="ui-label">Tags (comma-separated)</label>
         <input id="store-memory-tags" className="ui-input" value={tagsInput} onChange={(e) => setTagsInput(e.target.value)} placeholder="e.g. important, project:alpha" />
       </div>
+
+      <p className="ui-hint">
+        {target === null ? (
+          'Global: an AI in any project can recall it.'
+        ) : (
+          <>Only AIs working in <b title={target}>{projectLabel(target, stats?.byNamespace.map((b) => b.namespace) ?? [])}</b> can recall it.</>
+        )}
+      </p>
 
       {error && <div className="ui-form-error">{error}</div>}
     </ModalShell>

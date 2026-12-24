@@ -331,13 +331,13 @@ function codeQuery(params: Record<string, string>): string {
 }
 
 /** `namespace`: a path is one project, `null` the global memories, and
- *  leaving it out is every memory — the same as listMemories. */
+ *  leaving it out is every memory. On a server fixed to one project that is
+ *  the project and, by `includeGlobal`, the global memories /stats counts. */
 function scopeQuery(namespace: string | null | undefined, extra: Record<string, string> = {}): string {
   const q = new URLSearchParams(extra);
   if (typeof namespace === 'string') q.set('namespace', namespace);
-  if (namespace === null) q.set('global', 'true');
-  const text = q.toString();
-  return text ? `?${text}` : '';
+  else q.set(namespace === null ? 'global' : 'includeGlobal', 'true');
+  return `?${q}`;
 }
 
 export const api = {
@@ -352,20 +352,19 @@ export const api = {
       bySource: Record<string, number>;
       byNamespace?: { namespace: string | null; count: number }[];
       dbPath?: string;
+      namespace?: string | null;
     }>('/stats'),
 
   /** `namespace`: a path lists one project, `null` the global memories, and
    *  leaving it out lists every memory. */
   listMemories: (params?: { type?: string; namespace?: string | null; limit?: number; offset?: number; before?: string }) => {
-    const q = new URLSearchParams();
-    if (params?.type) q.set('type', params.type);
+    const q: Record<string, string> = {};
+    if (params?.type) q['type'] = params.type;
     // ISO date-time: only memories stored strictly before it (Timeline paging).
-    if (params?.before) q.set('before', params.before);
-    if (typeof params?.namespace === 'string') q.set('namespace', params.namespace);
-    if (params?.namespace === null) q.set('global', 'true');
-    if (params?.limit) q.set('limit', String(params.limit));
-    if (params?.offset) q.set('offset', String(params.offset));
-    return request<{ count: number; memories: unknown[] }>(`/memory?${q}`);
+    if (params?.before) q['before'] = params.before;
+    if (params?.limit) q['limit'] = String(params.limit);
+    if (params?.offset) q['offset'] = String(params.offset);
+    return request<{ count: number; memories: unknown[] }>(`/memory${scopeQuery(params?.namespace, q)}`);
   },
 
   storeMemory: (body: {
@@ -375,6 +374,8 @@ export const api = {
     tags?: string[];
     importance?: number;
     concept?: string;
+    /** A project's path, or `null` for global; left out, the server's own. */
+    namespace?: string | null;
   }) => request<{
     memory: {
       id: string; type: string; content: string; importance: number; source: string | null;
@@ -394,10 +395,15 @@ export const api = {
       body: JSON.stringify({ query, maxTokens }),
     }),
 
+  /** With a project: what an AI working there receives, its own memories and
+   *  the global ones. */
   explainRecall: (query: string, maxTokens = 2000, namespace?: string | null) =>
     request<RecallExplanation>('/recall/explain', {
       method: 'POST',
-      body: JSON.stringify({ query, maxTokens, namespace: namespace ?? undefined, global: namespace === null ? true : undefined }),
+      body: JSON.stringify({
+        query, maxTokens, namespace: namespace ?? undefined, global: namespace === null ? true : undefined,
+        includeGlobal: typeof namespace === 'string' ? true : undefined,
+      }),
     }),
 
   /** `threshold` is the server's cosine floor (0.45 when left out). */
@@ -414,13 +420,7 @@ export const api = {
 
   /** The map for one scope: a path is one project, `null` the global
    *  memories, and leaving it out every memory. */
-  getMap: (namespace?: string | null) => {
-    const q = new URLSearchParams();
-    if (typeof namespace === 'string') q.set('namespace', namespace);
-    if (namespace === null) q.set('global', 'true');
-    const query = q.toString();
-    return request<MapPayload>(`/map${query ? `?${query}` : ''}`);
-  },
+  getMap: (namespace?: string | null) => request<MapPayload>(`/map${scopeQuery(namespace)}`),
 
   /**
    * Every edge between live memories, ids only. The map's Faults lens draws
@@ -428,7 +428,7 @@ export const api = {
    * memories' text with each pair, about 1.8 KB a pair, where this is ids.
    */
   getGraphEdges: (minStrength = 0) =>
-    request<EdgeSummary>(`/graph/edges?minStrength=${minStrength}`),
+    request<EdgeSummary>(`/graph/edges${scopeQuery(undefined, { minStrength: String(minStrength) })}`),
 
   // Tags
   addTag: (memoryId: string, tag: string) =>
@@ -507,12 +507,12 @@ export const api = {
   /**
    * GET /api/analytics — windowed and all-time figures, with the window stated.
    *
-   * `days` (1-365) is the ONLY accepted query parameter; anything else is a
-   * 400, so no cache-buster may be appended here. The response shape lives in
+   * `days` (1-365) and the scope are the ONLY accepted query parameters;
+   * anything else is a 400, so no cache-buster may be appended here. The response shape lives in
    * store/analyticsStore.ts, which also owns the boundary guard the view runs
    * before trusting it.
    */
-  getAnalytics: (days = 30) => request<AnalyticsData>(`/analytics?days=${days}`),
+  getAnalytics: (days = 30) => request<AnalyticsData>(`/analytics${scopeQuery(undefined, { days: String(days) })}`),
 
   // Reflections
   getReflections: (limit = 20, type?: string) => {
