@@ -160,7 +160,7 @@ function unknownTarget(name: string) {
 function unassignedCallers(unassigned: number, name: string) {
   return unassigned ? {
     unassigned,
-    message: `${unassigned} caller${unassigned === 1 ? '' : 's'} cannot be matched to one definition, because more than three share the name (${name}). Search the text for them before you change it.`,
+    message: `${unassigned} caller${unassigned === 1 ? '' : 's'} cannot be matched to one definition, because several share the name (${name}). Search the text for them before you change it.`,
   } : {};
 }
 

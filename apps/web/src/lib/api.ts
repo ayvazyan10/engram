@@ -317,7 +317,7 @@ export interface CodeSymbolDetail {
   symbol: { name: string; path: string; symbolKind: string; startLine: number; endLine: number };
   /** Depth 1, ranked by confidence. */
   callers: { name: string; path: string; symbolKind: string; startLine: number | null; confidence: number; depth: number }[];
-  /** Callers that fit too many definitions of this name to be listed. */
+  /** Callers that are not listed, because the call may mean another definition of this name. */
   unassigned: number;
   /** Two levels deep. */
   impact: { name: string; path: string; kind: string; depth: number; confidence: number; via: string }[];

@@ -35,7 +35,7 @@ function Unassigned({ detail: { symbol, callers, unassigned } }: { detail: CodeS
   if (!unassigned) return null;
   return (
     <p className={callers.length ? 'cd-legend' : 'cd-empty'}>
-      {plural(unassigned, 'caller')} of {symbol.name} cannot be matched to one definition, because more than three share this name. Search the code for the name before you change it.
+      {plural(unassigned, 'caller')} of {symbol.name} cannot be matched to one definition, because several share this name. Search the code for the name before you change it.
     </p>
   );
 }

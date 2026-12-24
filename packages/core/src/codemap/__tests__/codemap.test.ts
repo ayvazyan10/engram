@@ -469,6 +469,33 @@ describe('CodeMap', () => {
     expect(map.whoCalls({ namespace, symbol: 'remove' }).callers).toMatchObject([{ node: { name: 'start' }, confidence: 0.8 }]);
   });
 
+  it('gives a call on an import to the import, not to the function of that name around it', async () => {
+    write('store.ts', 'export function saveOrder() {}\n');
+    write('api.ts', "import * as store from './store';\nexport function saveOrder() { store.saveOrder(); }\n");
+    write('shop/services.py', 'def cancel():\n    pass\n');
+    write('shop/views.py', 'from shop import services\ndef cancel():\n    services.cancel()\n');
+    // An imported object: its method is defined somewhere else, never around the call.
+    write('brain.ts', 'export class Brain { halt() {} }\n');
+    write('app.ts', "import { brain } from './main';\nexport function halt() { brain.halt(); }\n");
+    write('main.ts', 'export const brain = {};\n');
+    await map.index({ root, namespace });
+    const callers = (symbol: string, path: string) => map.whoCalls({ namespace, symbol, path });
+    expect(callers('saveOrder', 'store.ts')).toMatchObject({ callers: [{ node: { path: 'api.ts' }, confidence: 0.8 }], unassigned: 0 });
+    expect(callers('saveOrder', 'api.ts')).toMatchObject({ callers: [], unassigned: 0 });
+    expect(callers('cancel', 'shop/services.py')).toMatchObject({ callers: [{ node: { path: 'shop/views.py' }, confidence: 0.8 }], unassigned: 0 });
+    expect(callers('halt', 'brain.ts')).toMatchObject({ callers: [{ node: { path: 'app.ts' }, confidence: 0.5 }], unassigned: 0 });
+  });
+
+  it('says that a caller is unsure when the object of the call could be of another file', async () => {
+    write('repo.ts', 'export class Repo { archive() {} }\n');
+    write('service.ts', 'export class Service {\n  repo: any;\n  archive() { this.repo.archive(); }\n  twice() { this.archive(); }\n}\n');
+    write('jobs.py', 'class Job:\n    def archive(self):\n        super().archive()\n    def later(self):\n        self.archive()\n');
+    await map.index({ root, namespace });
+    // Two callers: Service.archive and Job.archive. `this.archive()` and `self.archive()` are certain.
+    expect(map.whoCalls({ namespace, symbol: 'archive', path: 'repo.ts' })).toMatchObject({ callers: [], unassigned: 2 });
+    expect(map.whoCalls({ namespace, symbol: 'archive', path: 'service.ts' })).toMatchObject({ callers: [{ node: { name: 'twice' }, confidence: 0.9 }], unassigned: 1 });
+  });
+
   it('does not guess between two folders that hold the same Python module, and prefers the importing one (B2-09)', async () => {
     for (const service of ['one', 'two']) {
       write(`${service}/common/config.py`, 'TIMEOUT = 3\n');
