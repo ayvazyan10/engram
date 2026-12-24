@@ -9,6 +9,103 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ## [Unreleased]
 
+## [0.21.0] — 2026-12-24
+
+Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.21.0 and `@engram-ai-memory/vis` 0.5.1. Private workspace versions unchanged.
+
+A full audit of Engram found and fixed about a hundred faults. Two of them could lose memories. Run `engram update`, or reinstall the npm packages, and restart your AI clients. There is no migration of your local store and no re-embedding.
+
+**With cloud sync: update every device.** A version up to 0.20.1 can still use an existing sync database, but cannot join one that 0.21.0 created.
+
+### Fixed
+
+**Memories that got lost**
+
+- A corrected or longer version of a memory is stored. Engram used to take it for a duplicate, keep the old text and still tell the AI that it was stored. Only texts that are equal apart from white space and a final full stop are merged now, and the AI is told when that happens.
+- A computer that was off or offline no longer undoes corrections, brings back forgotten memories or archives memories you use elsewhere. With cloud sync, automatic cleanup waits until a sync succeeded within the last hour.
+- Facts that an AI stores without a type no longer disappear after about ten days.
+- Automatic summaries of old events keep every line, their date and their tags. Groups longer than 500 characters stay as separate memories.
+- An event that is repeated or corrected no longer disappears because of its old age.
+- "Keep newest" keeps the memory that was corrected last.
+- Review never offers a memory it has just archived as the one to keep, and "Archive older" keeps one memory of every chain of versions.
+- `POST /api/consolidate` leaves pinned, protected and waiting memories alone.
+
+**Backup, setup and commands**
+
+- Backups of more than 300 memories can be restored: `engram import` waits for the rate limit instead of skipping the rest. A restored backup keeps the order of your memories, so the latest handover stays the latest.
+- `engram export` includes global memories in `filter` mode and starts over if a memory is archived meanwhile.
+- Importing large note folders works. Code blocks stay whole, headings that are rules are kept, and names with a backslash no longer stop the import.
+- `engram setup` over a remote entry switches the client to the local server. For Codex it asks you to remove the old table first.
+- `engram update` stops when `config.json` cannot be read, instead of using defaults.
+- `engram stop` and `engram update` work without `lsof`. `engram start` leaves a server running that is still downloading its model, and `--foreground` exits with an error when the server is killed, so systemd can restart it.
+- Setup, update and doctor follow `CLAUDE_CONFIG_DIR`, and setup and update build with `NODE_ENV=production` in the shell.
+- On Windows, Claude memory files are mirrored, and folders outside Git use the same project name everywhere.
+- A transcript with one damaged line is still saved. An update no longer breaks the session-start hook that is running.
+- `engram init` works when `.clinerules` is a folder. `engram configure set` keeps a linked `config.json` linked.
+- `--importance` and `--threshold` refuse anything but a number from 0 to 1. Before, "high" or "0,8" was stored as 0.
+- Ollama proxy: model uploads of any size pass through, and replies from more OpenAI-compatible servers are remembered.
+
+**Cloud sync**
+
+- Moving to a new Postgres brings all memories, including those of computers you no longer use.
+- Sync recovers when the connection dies silently, and sends the last memory when the client closes.
+- Sync no longer fails while memories are being imported, or after a clock correction.
+- Memories lost by copying a backup over the database come back from Postgres.
+- `engram cloud sync` uses the embedding model your store was built with.
+- Engram can share a Postgres database with an app that uses Drizzle.
+
+**AI clients and search**
+
+- The MCP server ends when its AI client crashes. It could keep a whole CPU core busy until it was killed.
+- The ID shown at session start opens the full memory with `search_memory`, and pinned notes with a "User:" line appear there.
+- `code_map` accepts absolute paths, says when a target is unknown or an answer is cut, and no longer counts outside Python functions as callers.
+- Empty `types` or `sources` lists mean "no filter", and an empty namespace means the current project.
+- A slow Git no longer files memories under a subfolder.
+- The server keeps answering during cleanup and re-embedding, and a search no longer interrupts a move to another model.
+- An interrupted model download is fetched again instead of breaking every later start. A model file already cut short by an older version has to be deleted by hand.
+- A global rules file that is not UTF-8 is left unchanged instead of being destroyed.
+- Several AI clients can start together on a new database without "database is locked".
+- `~/` works in the index path and no longer creates a folder named `~`.
+- Hybrid recall no longer ranks linked memories above better matches.
+- Engram says at start when memories are left out of search because their embedding model is unknown.
+
+**Server, dashboard and Docker**
+
+- Docker: the container can store, search and recall. It keeps its embedding model when it is recreated.
+- The dashboard works from a phone, another computer or behind a proxy without extra settings.
+- "Store a memory" saves to the project you selected and says who can recall it.
+- Typed text is no longer lost: the Store dialog and the memory sheet ask before closing, and a draft survives switching between Edit and Read.
+- "What my AI would be told" includes the global memories an AI in that project receives. On a server fixed to one project, the lists, map, Review and Insights show the global memories the totals count.
+- The map shows edited and redacted text at once, names memories without a concept, keeps your region names, and works above 125,000 memories. "Protected" there means lasting protection, not the day after a recall.
+- A memory your AI stores no longer throws you back in the list, River, Sky or Landscape.
+- Keyboard shortcuts and search highlighting work on Russian, Armenian and Greek layouts. On Code, Enter presses the focused button, and G then M no longer merges areas.
+- Reflection is no longer shown as due right after your AI did it. Code opens while a project is being indexed.
+- With an API key, a new tab no longer opens the welcome page. A tab left open across an update reloads itself.
+- Review says so when the database refused an archive, and bulk tagging keeps tags another tool sets at the same moment.
+- API: `null` in an optional field means "not set", and batch items accept `namespace: null`. Tagging a forgotten memory reports an error. MCP over HTTP explains mistakes the AI can fix.
+- `@engram-ai-memory/vis`: `stop()` works inside a listener.
+
+### Changed
+
+- `store_memory` stores facts by default. Use `episodic` for events that may fade.
+- Setup and update name the database and isolation values they replace in a client entry, and warn when hooks from an earlier setup are still active next to the plugin.
+- Claude tells you once when the server refuses its API key. `engram doctor` reports no false problems after `engram setup --npx`.
+- A nightly run that cleared nothing no longer stops connected AIs from being asked to clear the queue.
+- `engram cloud disconnect` also clears the local sync progress. If you only remove `ENGRAM_SYNC_URL`, automatic cleanup stays paused until you run it.
+- Webhooks with a login in the URL or without events are refused.
+- npm library: opening a second database file in the same process throws an error instead of silently using the first one. `brain.episodic`, `brain.semantic` and `brain.procedural` stay within the active project in `filter` mode.
+- API: new optional `includeGlobal` on `/api/memory`, `/api/map`, `/api/review/*`, `/api/analytics`, `/api/graph/edges` and `/api/recall/explain`. `counter` in `/api/reflection/status` counts the memories stored since the newest reflection. `POST /api/memory/bulk/archive` answers 500 when the database refuses. `POST /api/embeddings/backfill` labels old memories with the model of that time.
+- The guides explain Postgres servers with their own certificate, projects with different paths on two computers, and how much of a memory search reads.
+
+### Security
+
+- `engram update` no longer restarts a server without the API key it was started with. If the key is missing in your shell, the server keeps running and the update tells you.
+- With `http_proxy` or `ALL_PROXY` set, the Claude Code hooks no longer send prompts, session text and the API key to the proxy. Requests to the local server stay on your computer.
+- Engram creates its data folder so that only your account can open it. For an existing installation run `chmod 700 ~/.engram`.
+- A sync database encrypted from the start by this version refuses unencrypted memories, so its operator cannot plant any.
+- "Possible secrets" finds passwords in JSON and in URLs without a user name, and hides and redacts every copy of a secret. A long text full of addresses can no longer stall the server during a Review count.
+- The standalone session hook no longer shows session text in the process list and no longer runs a copy of the package found inside a project.
+
 ## [0.20.1] — 2026-12-22
 
 Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.20.1. Private workspace versions unchanged.

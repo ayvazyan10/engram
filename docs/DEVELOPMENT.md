@@ -282,7 +282,7 @@ GitHub Actions workflows in `.github/workflows/`:
 | `ci.yml` | any branch push / PR targeting `master` | install → typecheck → lint → build → generate/apply SQLite migrations → cache or fetch embedding models → coverage with PostgreSQL 16 |
 | `release.yml` | push tag `v*` or manual dispatch | require `NPM_TOKEN`, install, build and verify package names. Tag runs publish missing versions of core, mcp, cli and vis. Tag runs create or update the GitHub release with changelog notes. |
 
-The v0.20.1 tag ships core, mcp and cli at 0.20.1. The publish loop checks each package’s own version, including vis at 0.5.0.
+The v0.21.0 tag ships core, mcp and cli at 0.21.0. The publish loop checks each package’s own version, including vis at 0.5.1.
 
 ### Local CI simulation
 
