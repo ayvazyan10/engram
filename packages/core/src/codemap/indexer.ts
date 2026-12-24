@@ -295,6 +295,9 @@ export async function indexFiles(db: Database, opts: Options): Promise<IndexRepo
     const external = new Set<string>();
     for (const { specifier, bindings } of sources) {
       const candidates = importPaths(file, specifier, lang, aliases);
+      // `from shop import config` can name the module shop/config.py.
+      const imported = lang === 'python' ? bindings[0]?.imported : undefined;
+      if (imported && imported !== '*') candidates.unshift(...importPaths(file, `${specifier}.${imported}`, lang, aliases));
       const bare = lang === 'python' ? !specifier.startsWith('.')
         : (lang === 'typescript' || lang === 'javascript' || lang === 'tsx')
           && !/^\.{1,2}(\/|$)/.test(specifier)

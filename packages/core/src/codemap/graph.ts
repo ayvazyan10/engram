@@ -143,7 +143,8 @@ function linkPythonModules(db: Database, namespace: string, listed: string[]): S
     const names = JSON.parse(candidates) as string[];
     if (pythonModules.has(names[0]!.split('/')[0]!.replace(/\.py$/, ''))) continue;
     const matches = names.flatMap((name) => (folders.get(name) ?? []).map((folder) => ({ folder, file: folder + name })))
-      .filter(({ file }) => file !== path);
+      .filter(({ file }) => file !== path)
+      .filter(({ folder }, i, all) => all.findIndex((other) => other.folder === folder) === i);
     const above = matches.filter(({ folder }) => path.startsWith(folder)).sort((a, b) => b.folder.length - a.folder.length)[0];
     const match = above ?? (matches.length === 1 ? matches[0] : undefined);
     if (match) link.run(namespace, match.file, id);

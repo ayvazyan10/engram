@@ -449,8 +449,24 @@ describe('CodeMap', () => {
     write(`${folder}shop/tool.py`, 'import json\nfrom shop import config\n');
     await map.index({ root, namespace });
     const affected = (target: string) => map.impact({ namespace, target, depth: 1 }).affected.map((x) => x.node.path);
-    expect(affected(`${folder}shop/config.py`)).toEqual([`${folder}shop/client.py`]);
-    expect(affected(`${folder}shop/__init__.py`)).toEqual([`${folder}shop/tool.py`]);
+    expect(affected(`${folder}shop/config.py`)).toEqual([`${folder}shop/client.py`, `${folder}shop/tool.py`]);
+    expect(affected(`${folder}shop/__init__.py`)).toEqual([]);
+  });
+
+  it.each([['', true], ['', false], ['backend/', true], ['backend/', false]])('links a module that is imported from its package (under "%s", __init__.py: %s)', async (folder, init) => {
+    if (init) for (const name of ['shop', 'shop/models']) write(`${folder}${name}/__init__.py`, name === 'shop' ? 'def setup():\n    pass\n' : '');
+    write(`${folder}shop/db.py`, 'def remove():\n    pass\n');
+    write(`${folder}shop/models/user.py`, 'ROLES = 1\n');
+    write(`${folder}main.py`, 'from shop import db, setup\nfrom shop.models import user as u\ndef start():\n    setup()\n    db.remove()\n');
+    write(`${folder}shop/views.py`, 'from .models import user\nprint(user.ROLES)\n');
+    write('tests/test_db.py', 'from shop import db\n');
+    await map.index({ root, namespace });
+    const affected = (file: string) => map.impact({ namespace, target: folder + file, depth: 1 }).affected
+      .filter((x) => x.via === 'imports').map((x) => x.node.path).sort();
+    expect(affected('shop/db.py')).toEqual([`${folder}main.py`, 'tests/test_db.py'].sort());
+    expect(affected('shop/models/user.py')).toEqual([`${folder}main.py`, `${folder}shop/views.py`]);
+    if (init) expect(affected('shop/__init__.py')).toEqual([`${folder}main.py`]);
+    expect(map.whoCalls({ namespace, symbol: 'remove' }).callers).toMatchObject([{ node: { name: 'start' }, confidence: 0.8 }]);
   });
 
   it('does not guess between two folders that hold the same Python module, and prefers the importing one (B2-09)', async () => {
