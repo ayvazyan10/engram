@@ -50,8 +50,9 @@ Versioning: [Semantic Versioning](https://semver.org/)
 - Cloud sync: the first sync finishes on a slow line again. Since 0.21.0 every page had 30 seconds, too little for 500 long sessions below about 1 Mbit/s, and it started over each time.
 - Facts from a session outside a project, such as one in your home folder, stay available everywhere. They used to land in whichever project cleared the upkeep, and were missing at home.
 - Code map: an AI that works in a linked worktree and passes absolute paths gets answers for them, and its `code_refs` appear at the function they name.
-- Code map: `impact` finds what imports a Python file whose package lies under `src/`, `backend/` or another folder. It said that nothing depends on it. The map rebuilds itself at the next start or commit.
-- Code map: `who_calls`, `impact` and the Code page say how many callers they had to leave out because more than three definitions share the name (`unassigned`). They used to answer that nobody calls it.
+- Code map: `impact` finds what imports a Python file whose package lies under `src/`, `backend/` or another folder. It said that nothing depends on it. The same holds for a module that is imported from its package (`from shop import db`), wherever it lies. The map rebuilds itself at the next start or commit.
+- Code map: `who_calls`, `impact` and the Code page say how many callers they had to leave out because several definitions share the name (`unassigned`). They used to answer that nobody calls it.
+- Code map: a function that calls one of the same name in an imported file, such as `saveOrder` calling `store.saveOrder()`, is found as its caller. It was taken for a call to itself.
 - One rule now says what a memory states: its name and its text. See [what a memory says](docs/ARCHITECTURE.md#what-a-memory-says).
   - An AI is told the name of a fact it recalls. "May be restarted at any time" came back without "web-1", and two true facts about two servers looked like a conflict in which one had to go. Recall, search, conflict tasks, the session digest, reflection prompts, tag lists and the code map all give it now, as do `engram search` and the memory lists of the dashboard.
   - The same text under another name, trigger or action is stored as its own memory. It was dropped, and the AI was told that the text already exists.

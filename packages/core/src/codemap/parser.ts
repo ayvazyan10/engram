@@ -212,7 +212,7 @@ function collectCall(node: Node, caller: number | undefined, calls: Call[], sour
   const property = fn.childForFieldName('property') ?? fn.childForFieldName('attribute');
   const object = fn.childForFieldName('object');
   // Only a name can match an import. Don't store arbitrary expressions as receivers.
-  const receiver = object?.type === 'identifier' ? object.text : property ? '*' : '';
+  const receiver = object?.type === 'identifier' || object?.type === 'this' ? object.text : property ? '*' : '';
   if (!property && !['identifier', 'import'].includes(fn.type)) return;
   const name = (property ?? fn).text;
   if (!property && (name === 'require' || name === 'import')) {

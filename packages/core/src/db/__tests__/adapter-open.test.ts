@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { NeuralBrain } from '../../NeuralBrain.ts';
+import { getDeviceId } from '../../sync/deviceId.ts';
 import { closeDb, getDatabaseConnection, getDb, schema } from '../index.ts';
 
 const gate = vi.hoisted(() => ({ wait: undefined as Promise<void> | undefined }));
@@ -150,6 +151,9 @@ it('protects the facts that 0.20 stored as events, once', () => {
   row('session', { tags: '["session-summary","auto-stored","pending-distill"]' });
   row('hook', { source: 'claude-code' });
   row('odd-date', { updatedAt: 'long ago' });
+  // Stored while the clock ran ahead and corrected after it was put right. Another computer sends its own corrections.
+  row('ahead', { createdAt: '2026-12-01T12:00:00.000Z', deviceId: getDeviceId() });
+  row('ahead-elsewhere', { createdAt: '2026-12-01T12:00:00.000Z' });
   row('pinned', { tags: '["pinned"]' });
   row('archived', { archivedAt: at });
   row('semantic', { type: 'semantic' });
@@ -165,6 +169,8 @@ it('protects the facts that 0.20 stored as events, once', () => {
     fact: '["allergy","protected"] 2026-12-01T10:00:00.001Z ',
     'no-source': '["protected"] 2026-12-01T10:00:00.001Z ',
     'odd-date': '["protected"] long ago ',
+    ahead: '["protected"] 2026-12-01T12:00:00.002Z ',
+    'ahead-elsewhere': '["protected"] 2026-12-01T10:00:00.001Z ',
     session: untouched('["session-summary","auto-stored","pending-distill"]'),
     hook: untouched(), pinned: untouched('["pinned"]'), archived: untouched(), semantic: untouched(),
   });

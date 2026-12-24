@@ -449,8 +449,51 @@ describe('CodeMap', () => {
     write(`${folder}shop/tool.py`, 'import json\nfrom shop import config\n');
     await map.index({ root, namespace });
     const affected = (target: string) => map.impact({ namespace, target, depth: 1 }).affected.map((x) => x.node.path);
-    expect(affected(`${folder}shop/config.py`)).toEqual([`${folder}shop/client.py`]);
-    expect(affected(`${folder}shop/__init__.py`)).toEqual([`${folder}shop/tool.py`]);
+    expect(affected(`${folder}shop/config.py`)).toEqual([`${folder}shop/client.py`, `${folder}shop/tool.py`]);
+    expect(affected(`${folder}shop/__init__.py`)).toEqual([]);
+  });
+
+  it.each([['', true], ['', false], ['backend/', true], ['backend/', false]])('links a module that is imported from its package (under "%s", __init__.py: %s)', async (folder, init) => {
+    if (init) for (const name of ['shop', 'shop/models']) write(`${folder}${name}/__init__.py`, name === 'shop' ? 'def setup():\n    pass\n' : '');
+    write(`${folder}shop/db.py`, 'def remove():\n    pass\n');
+    write(`${folder}shop/models/user.py`, 'ROLES = 1\n');
+    write(`${folder}main.py`, 'from shop import db, setup\nfrom shop.models import user as u\ndef start():\n    setup()\n    db.remove()\n');
+    write(`${folder}shop/views.py`, 'from .models import user\nprint(user.ROLES)\n');
+    write('tests/test_db.py', 'from shop import db\n');
+    await map.index({ root, namespace });
+    const affected = (file: string) => map.impact({ namespace, target: folder + file, depth: 1 }).affected
+      .filter((x) => x.via === 'imports').map((x) => x.node.path).sort();
+    expect(affected('shop/db.py')).toEqual([`${folder}main.py`, 'tests/test_db.py'].sort());
+    expect(affected('shop/models/user.py')).toEqual([`${folder}main.py`, `${folder}shop/views.py`]);
+    if (init) expect(affected('shop/__init__.py')).toEqual([`${folder}main.py`]);
+    expect(map.whoCalls({ namespace, symbol: 'remove' }).callers).toMatchObject([{ node: { name: 'start' }, confidence: 0.8 }]);
+  });
+
+  it('gives a call on an import to the import, not to the function of that name around it', async () => {
+    write('store.ts', 'export function saveOrder() {}\n');
+    write('api.ts', "import * as store from './store';\nexport function saveOrder() { store.saveOrder(); }\n");
+    write('shop/services.py', 'def cancel():\n    pass\n');
+    write('shop/views.py', 'from shop import services\ndef cancel():\n    services.cancel()\n');
+    // An imported object: its method is defined somewhere else, never around the call.
+    write('brain.ts', 'export class Brain { halt() {} }\n');
+    write('app.ts', "import { brain } from './main';\nexport function halt() { brain.halt(); }\n");
+    write('main.ts', 'export const brain = {};\n');
+    await map.index({ root, namespace });
+    const callers = (symbol: string, path: string) => map.whoCalls({ namespace, symbol, path });
+    expect(callers('saveOrder', 'store.ts')).toMatchObject({ callers: [{ node: { path: 'api.ts' }, confidence: 0.8 }], unassigned: 0 });
+    expect(callers('saveOrder', 'api.ts')).toMatchObject({ callers: [], unassigned: 0 });
+    expect(callers('cancel', 'shop/services.py')).toMatchObject({ callers: [{ node: { path: 'shop/views.py' }, confidence: 0.8 }], unassigned: 0 });
+    expect(callers('halt', 'brain.ts')).toMatchObject({ callers: [{ node: { path: 'app.ts' }, confidence: 0.5 }], unassigned: 0 });
+  });
+
+  it('says that a caller is unsure when the object of the call could be of another file', async () => {
+    write('repo.ts', 'export class Repo { archive() {} }\n');
+    write('service.ts', 'export class Service {\n  repo: any;\n  archive() { this.repo.archive(); }\n  twice() { this.archive(); }\n}\n');
+    write('jobs.py', 'class Job:\n    def archive(self):\n        super().archive()\n    def later(self):\n        self.archive()\n');
+    await map.index({ root, namespace });
+    // Two callers: Service.archive and Job.archive. `this.archive()` and `self.archive()` are certain.
+    expect(map.whoCalls({ namespace, symbol: 'archive', path: 'repo.ts' })).toMatchObject({ callers: [], unassigned: 2 });
+    expect(map.whoCalls({ namespace, symbol: 'archive', path: 'service.ts' })).toMatchObject({ callers: [{ node: { name: 'twice' }, confidence: 0.9 }], unassigned: 1 });
   });
 
   it('does not guess between two folders that hold the same Python module, and prefers the importing one (B2-09)', async () => {

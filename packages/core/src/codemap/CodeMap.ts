@@ -240,7 +240,7 @@ export class CodeMap {
   whoCalls(q: { namespace: string; symbol: string; path?: string; line?: number; depth?: number }): {
     target: CodeNodeRef[];
     callers: Affected[];
-    /** Callers of this name that fit too many definitions to be linked to any. */
+    /** Callers of this name that are not listed, because the call may mean another definition. */
     unassigned: number;
   } {
     return this.db.transaction(() => {
@@ -256,7 +256,7 @@ export class CodeMap {
     affected: Affected[];
     /** More nodes depend on the target than this answer holds. */
     truncated: boolean;
-    /** Callers of its names that fit too many definitions to be linked to any. */
+    /** Callers of its names that are not listed, because the call may mean another definition. */
     unassigned: number;
   } {
     return this.db.transaction(() => {
@@ -274,6 +274,7 @@ export class CodeMap {
         AND (t.kind = 'file' OR s.id = t.id) AND s.symbol_kind NOT IN ('heading', 'route', 'page')
       JOIN unassigned_calls u ON u.name = s.name
       JOIN nodes c ON c.id = u.caller AND c.namespace = s.namespace AND (c.lang = 'bash') = (s.lang = 'bash')
+      WHERE NOT EXISTS (SELECT 1 FROM edges e WHERE e.src = u.caller AND e.dst = s.id AND e.kind = 'calls')
     `).get(JSON.stringify(rows.map((row) => row.id)))!.n;
   }
 

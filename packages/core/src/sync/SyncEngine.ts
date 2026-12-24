@@ -34,7 +34,7 @@ import { getDeviceId, resetDeviceId } from './deviceId.js';
 import {
   computeSyncId, migrateLegacySyncState, pullCursorWithOverlap, readCursor, writeCursor,
 } from './cursor.js';
-import { editedAt, shouldApplyPulledRow } from './conflict.js';
+import { shouldApplyPulledRow } from './conflict.js';
 import { PgSyncClient } from './PgSyncClient.js';
 import { EncryptionManager } from './encryption.js';
 import {
@@ -409,12 +409,16 @@ export class SyncEngine {
     const remote = await this.pgClient!.listOwnRevisions(this.deviceId);
     const { id, createdAt, updatedAt, deviceId } = schema.memories;
     // Such an edit can even be stamped earlier than the memory itself. Then it is surely
-    // the later version: stamped after the first one, it wins here and in Postgres.
-    this.db.update(schema.memories).set({ updatedAt: editedAt(createdAt, sql`${updatedAt}`) })
-      .where(and(eq(deviceId, this.deviceId), lt(updatedAt, createdAt))).run();
+    // the later version: stamped after the first one, it wins here and in Postgres. Two milliseconds,
+    // because another computer may have tagged its old copy with one (`untyped_events_protected_v1`).
+    const restamped = this.db.update(schema.memories)
+      .set({ updatedAt: sql`max(${updatedAt}, coalesce(strftime('%Y-%m-%dT%H:%M:%fZ', ${createdAt}, '+0.002 seconds'), ''))` })
+      .where(and(eq(deviceId, this.deviceId), lt(updatedAt, createdAt))).run().changes;
     const local = new Map(this.db.select({ id, updatedAt }).from(schema.memories).all().map((row) => [row.id, row.updatedAt]));
     const pushedAt = readCursor(this.db, this.syncId)?.lastPushAt ?? '';
     const lastPushAt = pushedAt > new Date().toISOString() ? '' : pushedAt;
+    // The memory can be older than the hour the next push looks back: send everything once.
+    if (restamped > 0) writeCursor(this.db, this.syncId, { lastPushAt: null });
     if (remote.every((row) => {
       const ours = local.get(row.id);
       return ours !== undefined && (ours >= row.updatedAt || row.updatedAt <= lastPushAt);
