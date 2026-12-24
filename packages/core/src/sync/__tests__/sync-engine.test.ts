@@ -558,12 +558,35 @@ describeWithPg('SyncEngine — multi-device convergence (Phase 2)', () => {
       await engine.sync();
       await emptyServer();
       insertMemory({ id: 'mem-new', deviceId: deviceIdA });
-      // The first cycles find a cut line, then no tables.
-      for (let i = 0; i < 4; i++) await engine.sync().catch(() => {});
-      expect(engine.status().lastError).toBeNull();
+      await engine.sync();
       expect(await serverRows('SELECT id FROM memories ORDER BY id')).toEqual(['mem-new', 'mem-old']);
     } finally {
       await engine.dispose();
+      await pgConn.pool.query(`DROP DATABASE IF EXISTS "engram_sync_lost_${process.pid}" WITH (FORCE)`);
+    }
+  });
+
+  it('takes the new key when another device set the emptied Postgres up again first (B2-06)', async () => {
+    const a = device();
+    const b = device();
+    await emptyServer();
+    insertMemory({ id: 'mem-old', deviceId: activateDevice(a), updatedAt: LONG_AGO });
+    const running = new SyncEngine({ syncUrl: lostUrl, mode: 'manual', encryptionKey: 'one passphrase' });
+    try {
+      await running.sync();
+      await emptyServer();
+      insertMemory({ id: 'mem-b', deviceId: activateDevice(b) });
+      await syncAsDevice(b, { syncUrl: lostUrl, encryptionKey: 'one passphrase' });
+
+      insertMemory({ id: 'mem-new', deviceId: activateDevice(a) });
+      // In real life each device is its own process with its own open database.
+      Object.assign(running, { db: getDb() });
+      await running.sync();
+      expect(await serverRows('SELECT id FROM memories ORDER BY id')).toEqual(['mem-b', 'mem-new', 'mem-old']);
+      await syncAsDevice(b, { syncUrl: lostUrl, encryptionKey: 'one passphrase' });
+      expect(readMemory('mem-new')?.content).toBe('content for mem-new');
+    } finally {
+      await running.dispose();
       await pgConn.pool.query(`DROP DATABASE IF EXISTS "engram_sync_lost_${process.pid}" WITH (FORCE)`);
     }
   });

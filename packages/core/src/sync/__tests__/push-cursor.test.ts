@@ -236,7 +236,7 @@ describe('connection push conflicts', () => {
 
 describe('time limits on a slow line (B2-07)', () => {
   it('gives a statement the time its size needs, and the first one of a cycle 30 seconds', async () => {
-    const query = vi.fn().mockResolvedValue({ rowCount: 1, rows: [{ ts: '' }] });
+    const query = vi.fn().mockResolvedValue({ rowCount: 1, rows: [] });
     const client = new PgSyncClient({ pool: { query }, db: {} } as unknown as PgSyncClientOptions);
     const session: Session = { id: 's', source: 'test', context: 'x', namespace: null, startedAt: '2026-01-01',
       endedAt: null, updatedAt: '2026-01-01', deletedAt: null, deviceId: OUR_DEVICE };
@@ -247,7 +247,7 @@ describe('time limits on a slow line (B2-07)', () => {
     expect(await limit('x')).toBeLessThan(31_000);
     // Two bytes per letter: 5 MB, 40 seconds at 1 Mbit/s and more than eight minutes at 80 kbit/s.
     expect(await limit('я'.repeat(2_500_000))).toBeGreaterThan(500_000);
-    await client.getPullStartTime();
+    await client.getSetupTime();
     expect(query.mock.lastCall![0].query_timeout).toBeLessThan(31_000);
   });
 });

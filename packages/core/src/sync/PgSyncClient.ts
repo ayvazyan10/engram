@@ -398,7 +398,7 @@ export class PgSyncClient {
     const client = await this.pool.connect();
     let failed: Error | undefined;
     try {
-      await client.query(timed('BEGIN ISOLATION LEVEL READ COMMITTED'));
+      await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
       // Bootstrap's first INSERT takes ROW EXCLUSIVE on this same table
       // until commit. SHARE also protects an empty metadata table.
       const needsClaim = model !== undefined && await this.getSyncMeta(MODEL_META_KEY, client) === null;
@@ -585,15 +585,11 @@ export class PgSyncClient {
   // plain `ne()` would silently exclude it — `isNull(...) OR ne(...)` covers
   // both cases explicitly.
 
-  /**
-   * Upper bound for the shared checkpoint, sampled before any table is scanned.
-   * Also the first statement of an idle cycle, so its short limit is what
-   * finds a line that died since the last one.
-   */
+  /** Upper bound for the shared checkpoint, sampled before any table is scanned. */
   async getPullStartTime(): Promise<string> {
-    const result = await this.pool.query<{ ts: string }>(timed(
+    const result = await this.pool.query<{ ts: string }>(
       "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', $1) AS ts", [CURSOR_TS_FORMAT]
-    ));
+    );
     return result.rows[0]!.ts;
   }
 
@@ -677,6 +673,24 @@ export class PgSyncClient {
   }
 
   // ─── embedding model compatibility (2.4) ─────────────────────────────────
+
+  /**
+   * When the first device claimed this database, or null if it has no tables.
+   * Another answer than before means another database behind the same address.
+   * The first statement of every cycle, so its short limit is also what finds
+   * a line that died since the last one.
+   */
+  async getSetupTime(): Promise<string | null> {
+    try {
+      const result = await this.pool.query<{ at: string }>(timed(
+        'SELECT created_at::text AS at FROM sync_metadata WHERE key = $1', [MODEL_META_KEY]
+      ));
+      return result.rows[0]?.at ?? null;
+    } catch (err) {
+      if ((err as { code?: string }).code === '42P01') return null;
+      throw err;
+    }
+  }
 
   /** First connection claims the model. Legacy targets take theirs from existing rows. */
   async assertEmbeddingModel(model: string, client: Pool | PoolClient = this.pool): Promise<void> {

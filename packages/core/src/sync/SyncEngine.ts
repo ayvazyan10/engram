@@ -113,6 +113,7 @@ export class SyncEngine {
   private pgClient: PgSyncClient | null = null;
   private connectingPromise: Promise<void> | null = null;
   private checkedEmbeddingModel: string | null = null;
+  private databaseSetupTime: string | null = null;
   private encryptionManager: EncryptionManager | null = null;
 
   private intervalTimer: NodeJS.Timeout | null = null;
@@ -298,10 +299,6 @@ export class SyncEngine {
     } catch (caught) {
       const err = databaseError(caught);
       this.currentPhase = null;
-      // Our tables are gone, so Postgres was set up again. The next cycle connects anew,
-      // which creates them and notices that everything has to be sent again.
-      const { code, cause } = err as { code?: string; cause?: { code?: string } };
-      if ((code ?? cause?.code) === '42P01') await this.disconnect();
       this.handleSyncError(err);
       this.config.onSyncStatus?.(this.status());
       throw err;
@@ -328,6 +325,8 @@ export class SyncEngine {
     if (this.disposed) {
       throw new Error('SyncEngine has been disposed; create a new instance to sync again.');
     }
+    // Set up again since we connected: its tables, its encryption key and our progress need a fresh look.
+    if (this.pgClient && await this.pgClient.getSetupTime() !== this.databaseSetupTime) await this.disconnect();
     if (this.pgClient) {
       await this.checkEmbeddingModelCompatibility(skipEmbeddingModelCheck);
       return this.pgClient;
@@ -352,6 +351,7 @@ export class SyncEngine {
         requireUnencrypted: !this.config.encryptionKey,
       });
       await this.checkEmbeddingModelCompatibility(skipEmbeddingModelCheck);
+      this.databaseSetupTime = await this.pgClient.getSetupTime();
       await this.initializeEncryption();
       await this.detectRestoredBackup();
       await this.detectEmptiedPostgres();
