@@ -20,6 +20,7 @@ Versioning: [Semantic Versioning](https://semver.org/)
   - After `engram import`, a restored correction is still newer than what it corrected, and events keep their day.
   - An event that happens again is found and shown under its new date.
 - Cloud sync: after a move to a new Postgres, memories, links and sessions of a computer you no longer use arrive completely, not only the first 500 of each. If you moved with 0.21.0, the next sync sends the missing links and sessions once.
+- Cloud sync: when the Postgres behind the same address was lost and set up again, or a memory in it is missing, every device sends everything it holds again, also while it keeps running. Until now only new memories arrived, and the status said all was fine. A memory deleted by hand in Postgres comes back this way. Forget it in Engram instead.
 - Cloud sync: an edit of a memory that was written while the clock ran ahead is no longer undone at the next start, and reaches your other computers. A correction made that way with an earlier version is kept too.
 
 ### Changed

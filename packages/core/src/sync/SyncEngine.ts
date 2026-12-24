@@ -21,7 +21,7 @@
  * which live entirely outside this class.
  */
 
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { getDb, schema } from '../db/index.js';
 import type { MemoryConnection } from '../db/schema.js';
 import type { PgMemory, PgMemoryConnection, PgSession } from '../db/pg/schema.js';
@@ -238,7 +238,10 @@ export class SyncEngine {
     const unsent = this.debounceTimer !== null && Date.now() >= this.nextRetryAt;
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([
-      this.stop().then(() => (unsent ? this.sync().catch(() => {}) : undefined)).then(() => this.disconnect()),
+      this.stop().then(() => (unsent ? this.sync().catch(() => {}) : undefined)).then(() => {
+        this.disposed = true;
+        return this.disconnect();
+      }),
       new Promise((resolve) => { timer = setTimeout(resolve, DISPOSE_TIMEOUT_MS); }),
     ]);
     clearTimeout(timer);
@@ -246,10 +249,12 @@ export class SyncEngine {
   }
 
   private async disconnect(): Promise<void> {
-    this.disposed = true;
     const conn = this.pgConn;
     this.pgConn = null;
     this.pgClient = null;
+    this.connectingPromise = null;
+    this.encryptionManager = null;
+    this.checkedEmbeddingModel = null;
     await conn?.close().catch(() => {});
   }
 
@@ -293,6 +298,10 @@ export class SyncEngine {
     } catch (caught) {
       const err = databaseError(caught);
       this.currentPhase = null;
+      // Our tables are gone, so Postgres was set up again. The next cycle connects anew,
+      // which creates them and notices that everything has to be sent again.
+      const { code, cause } = err as { code?: string; cause?: { code?: string } };
+      if ((code ?? cause?.code) === '42P01') await this.disconnect();
       this.handleSyncError(err);
       this.config.onSyncStatus?.(this.status());
       throw err;
@@ -345,15 +354,10 @@ export class SyncEngine {
       await this.checkEmbeddingModelCompatibility(skipEmbeddingModelCheck);
       await this.initializeEncryption();
       await this.detectRestoredBackup();
+      await this.detectEmptiedPostgres();
       initializeAccessQueue(this.db, this.syncId);
     } catch (err) {
-      this.connectingPromise = null;
-      const conn = this.pgConn;
-      this.pgConn = null;
-      this.pgClient = null;
-      this.encryptionManager = null;
-      this.checkedEmbeddingModel = null;
-      if (conn) await conn.close().catch(() => {});
+      await this.disconnect();
       throw err;
     }
   }
@@ -415,6 +419,24 @@ export class SyncEngine {
     resetDeviceId();
     this.deviceId = getDeviceId();
     writeCursor(this.db, this.syncId, { pullCursor: null });
+  }
+
+  /**
+   * The progress in `sync_state` belongs to an address. If Postgres lacks a
+   * memory we sent before or received from it, another database answers there
+   * now (or 0.21.0 left out other devices' rows), so send and fetch everything.
+   */
+  private async detectEmptiedPostgres(): Promise<void> {
+    const lastPushAt = readCursor(this.db, this.syncId)?.lastPushAt;
+    if (!lastPushAt) return;
+    const { id, updatedAt, deviceId } = schema.memories;
+    const exchanged = this.db.select({ id }).from(schema.memories)
+      .where(or(ne(deviceId, this.deviceId), lt(updatedAt, lastPushAt))).all().map((row) => row.id);
+    if ((await this.pgClient!.missingMemoryIds(exchanged)).length === 0) return;
+
+    console.warn('[engram] Postgres lacks memories that were synced before, as after setting it up again. ' +
+      'Everything on this device is sent again.');
+    writeCursor(this.db, this.syncId, { lastPushAt: null, pullCursor: null });
   }
 
   /**

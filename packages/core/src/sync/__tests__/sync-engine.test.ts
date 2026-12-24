@@ -498,7 +498,75 @@ describeWithPg('SyncEngine — multi-device convergence (Phase 2)', () => {
     expect(rows.rows.map((r) => r.id)).toEqual(['mem-lost', 'mem-new']);
   });
 
+  /** A second database, for tests that lose the whole server. Same address every time. */
+  const lostUrl = withDatabase(BASE_PG_URL, `engram_sync_lost_${process.pid}`);
+  async function emptyServer(): Promise<void> {
+    await pgConn.pool.query(`DROP DATABASE IF EXISTS "engram_sync_lost_${process.pid}" WITH (FORCE)`);
+    await pgConn.pool.query(`CREATE DATABASE "engram_sync_lost_${process.pid}"`);
+  }
+  async function serverRows(text: string): Promise<string[]> {
+    const conn = await createPgSyncConnection(lostUrl);
+    try {
+      return (await conn.pool.query<{ id: string }>(text)).rows.map((row) => row.id);
+    } finally {
+      await conn.close();
+    }
+  }
   const LONG_AGO = '2026-01-01T00:00:00.000Z';
+
+  it('sends everything again when the Postgres behind the address was emptied (B2-06)', async () => {
+    const a = device();
+    const b = device();
+    await emptyServer();
+    try {
+      // The other computer is retired after its only sync.
+      const deviceIdB = activateDevice(b);
+      insertMemory({ id: 'mem-theirs', deviceId: deviceIdB, updatedAt: LONG_AGO });
+      insertMemory({ id: 'mem-theirs-2', deviceId: deviceIdB, updatedAt: LONG_AGO });
+      insertConnection({ id: 'edge-theirs', sourceId: 'mem-theirs', targetId: 'mem-theirs-2', deviceId: deviceIdB, updatedAt: LONG_AGO });
+      insertSession({ id: 'session-theirs', deviceId: deviceIdB, updatedAt: LONG_AGO });
+      await syncAsDevice(b, { syncUrl: lostUrl });
+      await syncAsDevice(a, { syncUrl: lostUrl });
+
+      // This one only ever received, then wrote after the loss.
+      await emptyServer();
+      insertMemory({ id: 'mem-new', deviceId: activateDevice(a) });
+      await syncAsDevice(a, { syncUrl: lostUrl });
+      expect(await serverRows('SELECT id FROM memories ORDER BY id')).toEqual(['mem-new', 'mem-theirs', 'mem-theirs-2']);
+      expect(await serverRows('SELECT id FROM memory_connections')).toEqual(['edge-theirs']);
+      expect(await serverRows('SELECT id FROM sessions')).toEqual(['session-theirs']);
+
+      // Nothing is missing now, so the next start sends only news again.
+      expect((await syncAsDevice(a, { syncUrl: lostUrl })).pushed).toEqual({ memories: 0, connections: 0, sessions: 0 });
+      const cursor = readCursor(getDb(), computeSyncId(lostUrl))!;
+      const engine = new SyncEngine({ syncUrl: lostUrl, mode: 'manual' });
+      await engine.push();
+      await engine.dispose();
+      expect(readCursor(getDb(), computeSyncId(lostUrl))!.pullCursor).toBe(cursor.pullCursor);
+    } finally {
+      await pgConn.pool.query(`DROP DATABASE IF EXISTS "engram_sync_lost_${process.pid}" WITH (FORCE)`);
+    }
+  });
+
+  it('notices an emptied Postgres without a restart (B2-06)', async () => {
+    const a = device();
+    await emptyServer();
+    const deviceIdA = activateDevice(a);
+    insertMemory({ id: 'mem-old', deviceId: deviceIdA, updatedAt: LONG_AGO });
+    const engine = new SyncEngine({ syncUrl: lostUrl, mode: 'manual' });
+    try {
+      await engine.sync();
+      await emptyServer();
+      insertMemory({ id: 'mem-new', deviceId: deviceIdA });
+      // The first cycles find a cut line, then no tables.
+      for (let i = 0; i < 4; i++) await engine.sync().catch(() => {});
+      expect(engine.status().lastError).toBeNull();
+      expect(await serverRows('SELECT id FROM memories ORDER BY id')).toEqual(['mem-new', 'mem-old']);
+    } finally {
+      await engine.dispose();
+      await pgConn.pool.query(`DROP DATABASE IF EXISTS "engram_sync_lost_${process.pid}" WITH (FORCE)`);
+    }
+  });
 
   it('sends every row of a retired device on the first push to a new Postgres, beyond one page (B2-01)', async () => {
     const a = device();
@@ -524,6 +592,9 @@ describeWithPg('SyncEngine — multi-device convergence (Phase 2)', () => {
     const { key } = schema.localMeta;
     getDb().delete(schema.localMeta).where(like(key, 'sync_first_scan:%')).run();
     getDb().insert(schema.localMeta).values({ key: `sync_connection_pairs:${computeSyncId(PG_URL)}`, value: 'done' }).run();
+    await syncAsDevice(a);
+    expect(await count()).toEqual({ memories: 1100, connections: 1099, sessions: 1100 });
+    await pgConn.pool.query("DELETE FROM memory_connections; DELETE FROM memories WHERE id > 'mem-0500'");
     await syncAsDevice(a);
     expect(await count()).toEqual({ memories: 1100, connections: 1099, sessions: 1100 });
   });
