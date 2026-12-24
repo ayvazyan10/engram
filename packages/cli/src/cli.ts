@@ -167,19 +167,26 @@ async function api<T>(method: string, path: string, body?: unknown, onAnswer?: (
 }
 
 interface SyncState {
+  enabled?: boolean;
+  mode?: string;
   state?: string;
   lastSyncAt?: string | null;
   lastError?: string | null;
 }
 
+/** What keeps the running server from syncing. An error from before somebody turned sync off does not count. */
+function syncError({ mode, state, lastError }: SyncState): string | null | undefined {
+  return state === 'error' && mode !== 'off' ? lastError : undefined;
+}
+
 /** Why the first sync of a server that has just started failed, if it did. Waits up to five seconds for it. */
-async function firstSyncError(config: EngramConfig, startedAt: number): Promise<string | null | undefined> {
-  if (!config.syncUrl || (config.syncMode ?? 'auto') !== 'auto') return undefined;
+async function firstSyncError(startedAt: number): Promise<string | null | undefined> {
   for (let i = 0; ; i++) {
     const sync = await api<SyncState>('GET', '/api/sync/status');
+    if (sync.enabled === false) return undefined;
     // Until a sync succeeds, an error can also be one the previous server left behind.
     if (sync.lastSyncAt && Date.parse(sync.lastSyncAt) >= startedAt) return undefined;
-    if (i === 10) return sync.state === 'error' ? sync.lastError : undefined;
+    if (i === 10 || (sync.mode ?? 'auto') !== 'auto') return syncError(sync);
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
 }
@@ -606,12 +613,10 @@ program
         const data = await res.json() as { status: string; uptime: number };
         ok(`API healthy: ${data.status} (uptime: ${Math.round(data.uptime)}s)`);
       } catch { fail(`Server running but API not responding on :${config.port}`); issues++; }
-      if (config.syncUrl) {
-        try {
-          const sync = await api<SyncState>('GET', '/api/sync/status');
-          if (sync.state === 'error') { fail(`Cloud sync does not work: ${sync.lastError}`); issues++; }
-        } catch (err) { warn(`Cloud sync: could not ask the server (${err instanceof Error ? err.message : String(err)})`); }
-      }
+      try {
+        const error = syncError(await api<SyncState>('GET', '/api/sync/status'));
+        if (error) { fail(`Cloud sync does not work: ${error}`); issues++; }
+      } catch (err) { warn(`Cloud sync not checked (${err instanceof Error ? err.message : String(err)}). A protected server needs ENGRAM_API_KEY here.`); }
     } else if (!npxOnly) { warn('Server not running — start with: engram start'); }
 
     // Report the client config files that are actually loaded. ~/.mcp.json was
@@ -688,8 +693,8 @@ program
       const stats = await api<BrainStats>('GET', '/api/stats');
       console.log(`  Memories: ${stats.total} (E:${stats.byType.episodic ?? 0} S:${stats.byType.semantic ?? 0} P:${stats.byType.procedural ?? 0})`);
       printMixedEmbeddingModels(stats);
-      const sync = await api<SyncState>('GET', '/api/sync/status');
-      if (sync.state === 'error') console.log(`  Sync:    ${R}not working${X}: ${sync.lastError}`);
+      const error = syncError(await api<SyncState>('GET', '/api/sync/status'));
+      if (error) console.log(`  Sync:    ${R}not working${X}: ${error}`);
     } catch { warn('Could not reach API'); }
 
     if (fs.existsSync(config.dbPath)) {
@@ -1183,26 +1188,6 @@ program
         // SIGTERM, unlinked the pidfile and slept a fixed second, so a server
         // still holding the port met its own replacement on the way out — and a
         // stale pidfile got an unrelated process signalled.
-        const service = systemdServiceForPid(pid!);
-        const started = startedWith(pid!);
-        const obstacle = service ? null : await restartObstacle(started, config);
-        const stopped = !service && !obstacle && await stopRunningServer(pid!, config.port);
-        if (service) {
-          try {
-            restartedPid = await restartSystemdServer(service, config.host, config.port);
-            ok(`Restarted ${service.unit} (PID ${restartedPid})`);
-          } catch (err) {
-            degraded.push(err instanceof Error ? err.message : String(err));
-          }
-        } else if (obstacle) {
-          degraded.push(`the server still runs the previous build: ${obstacle}.\n`
-            + '      Where it is set, run: engram stop, then engram start');
-        } else if (!stopped) {
-          // Starting a second server against the same database and port while
-          // the first is still alive is worse than not restarting at all.
-          degraded.push('the old server did not stop — the new one was not started');
-        }
-
         const serverScript = path.join(repoPath, 'apps', 'server', 'dist', 'index.js');
         const env = {
           ...process.env,
@@ -1219,10 +1204,29 @@ program
           ...(disablesSyncTls(config.syncUrl) ? { ENGRAM_SYNC_ALLOW_UNENCRYPTED: 'true' } : {}),
           ...(process.env['ENGRAM_SYNC_ENCRYPTION_KEY'] ? { ENGRAM_SYNC_ENCRYPTION_KEY: process.env['ENGRAM_SYNC_ENCRYPTION_KEY'] } : {}),
         };
+        const service = systemdServiceForPid(pid!);
+        const started = startedWith(pid!);
+        const obstacle = service ? null : await restartObstacle(started, env, config);
+        const stopped = !service && !obstacle && await stopRunningServer(pid!, config.port);
+        const restartedAt = Date.now();
+        if (service) {
+          try {
+            restartedPid = await restartSystemdServer(service, config.host, config.port);
+            ok(`Restarted ${service.unit} (PID ${restartedPid})`);
+          } catch (err) {
+            degraded.push(err instanceof Error ? err.message : String(err));
+          }
+        } else if (obstacle) {
+          degraded.push(`the server still runs the previous build: ${obstacle}`);
+        } else if (!stopped) {
+          // Starting a second server against the same database and port while
+          // the first is still alive is worse than not restarting at all.
+          degraded.push('the old server did not stop — the new one was not started');
+        }
+
         if (stopped) {
           const lost = Object.keys(started ?? {}).filter((name) => name.startsWith('ENGRAM_') && started?.[name] && !(name in env));
           if (lost.length > 0) warn(`The old server was started with ${lost.join(', ')}, the new one without.`);
-          const restartedAt = Date.now();
           fs.mkdirSync(path.dirname(LOG_PATH), { recursive: true, mode: 0o700 });
           const logFd = fs.openSync(LOG_PATH, 'a');
           const child = spawn('node', [serverScript], {
@@ -1247,8 +1251,6 @@ program
           if (result.healthy) {
             restartedPid = child.pid;
             ok(`Server restarted (PID ${child.pid})`);
-            const syncError = await firstSyncError(config, restartedAt).catch(() => undefined);
-            if (syncError) degraded.push(`cloud sync does not work: ${syncError}`);
           } else {
             if (result.exited) releasePidFileIfOwnedBy(child.pid);
             warn(result.exited
@@ -1258,6 +1260,15 @@ program
             degraded.push(result.exited
               ? 'the server did not come back up — Engram is not answering'
               : 'the server is still starting — Engram is not answering yet');
+          }
+        }
+        if (restartedPid) {
+          try {
+            const error = await firstSyncError(restartedAt);
+            if (error) degraded.push(`cloud sync does not work: ${error}`);
+          } catch (err) {
+            const syncs = config.syncUrl || (startedWith(restartedPid) ?? env)['ENGRAM_SYNC_URL'];
+            if (syncs) warn(`Cloud sync not checked (${err instanceof Error ? err.message : String(err)}). See: engram status`);
           }
         }
       } else {

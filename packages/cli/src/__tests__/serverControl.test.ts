@@ -256,22 +256,27 @@ describe('systemd server restart', () => {
 
 describe('restartObstacle where the system does not show the environment of a process', () => {
   const config = { host: '127.0.0.1', port: 4980 };
-  beforeEach(() => vi.stubEnv('ENGRAM_API_KEY', ''));
-  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+  const answer = (status: number, sync = {}) => vi.fn((url: string) => Promise.resolve(
+    url.endsWith('/api/sync/status') ? Response.json(sync) : new Response(null, { status })));
+  afterEach(() => vi.unstubAllGlobals());
 
   it.each([
-    [200, null],
-    [401, 'it needs an API key that ENGRAM_API_KEY does not hold here'],
-  ])('asks the server itself (%s)', async (status, obstacle) => {
-    const ask = vi.fn().mockResolvedValue({ status });
+    [200, {}, {}, null],
+    [401, {}, {}, expect.stringMatching(/needs an API key.*\n.*Where it is set, run: engram stop, then engram start$/)],
+    [200, { enabled: false }, {}, null],
+    [200, { enabled: true }, { ENGRAM_SYNC_URL: 'postgres://u@host/db' }, null],
+    [200, { enabled: true, mode: 'off' }, {}, null],
+    [200, { enabled: true }, {}, expect.stringMatching(/ENGRAM_SYNC_URL.*\n.*Where it is set, or here if you turned sync off, run: engram stop/)],
+  ])('asks the server itself (%s, sync %j, here %j)', async (status, sync, next, obstacle) => {
+    const ask = answer(status, sync);
     vi.stubGlobal('fetch', ask);
-    expect(await restartObstacle(null, config)).toBe(obstacle);
+    expect(await restartObstacle(null, next, config)).toEqual(obstacle);
     expect(ask).toHaveBeenCalledWith('http://127.0.0.1:4980/api/decay/policy', expect.anything());
   });
 
   it('takes silence for no answer, not for "no key needed"', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('fetch failed')));
-    expect(await restartObstacle(null, config)).toMatch(/does not answer on :4980.*may need an API key/);
+    expect(await restartObstacle(null, {}, config)).toMatch(/does not answer on :4980.*may need an API key/);
   });
 });
 

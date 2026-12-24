@@ -155,10 +155,29 @@ describe('update', () => {
     expect(result.output).not.toContain('correct horse');
     expect(serverPid()).toBe(before);
 
-    // Without cloud sync the passphrase does nothing.
-    fs.rmSync(path.join(home, '.engram', 'build.json'));
-    configure({ syncUrl: undefined });
-    expect((await engram(['update'])).status).toBe(0);
+  });
+
+  it('does not worry about sync on a protected server that has none', async () => {
+    expect((await engram(['start'], { ENGRAM_API_KEY: 'secret' })).status).toBe(0);
+    const doctor = await engram(['doctor']);
+    expect(doctor.output).toContain('Cloud sync not checked');
+    expect(doctor.output).not.toContain('Cloud sync does not work');
+  });
+
+  it.runIf(process.platform === 'linux')('leaves a server running whose cloud sync would lose the address or passphrase of its shell', async () => {
+    const shell = { ENGRAM_SYNC_URL: syncUrl, ENGRAM_SYNC_ENCRYPTION_KEY: 'correct horse' };
+    expect((await engram(['start'], shell)).status).toBe(0);
+    const before = serverPid();
+    for (const [env, named] of [[{}, 'ENGRAM_SYNC_URL'], [{ ENGRAM_SYNC_URL: syncUrl }, 'ENGRAM_SYNC_ENCRYPTION_KEY']] as const) {
+      const result = await engram(['update'], env);
+      expect(result.status, result.output).toBe(1);
+      expect(result.output).toContain(named);
+      expect(result.output).not.toContain('correct horse');
+      expect(serverPid()).toBe(before);
+      fs.rmSync(path.join(home, '.engram', 'build.json'));
+    }
+    const result = await engram(['update'], shell);
+    expect(result.status, result.output).toBe(0);
     expect(serverPid()).not.toBe(before);
   });
 
@@ -171,22 +190,55 @@ describe('update', () => {
     expect((await engram(['update'])).output).not.toContain('The old server was started with');
   });
 
-  it('says when cloud sync does not work after the restart', async () => {
-    configure({ syncUrl });
-    const failing = { SYNC_STATUS: JSON.stringify({ enabled: true, state: 'error', lastSyncAt: null, lastError: 'no passphrase configured' }) };
-    expect((await engram(['start'], failing)).status).toBe(0);
+  // `synced before`: the store has an old success, and the new server cannot sync.
+  const failing = (lastSyncAt: string | null, mode?: string) => ({ SYNC_STATUS: JSON.stringify({
+    enabled: true, mode, state: 'error', lastSyncAt, lastError: 'no passphrase configured',
+  }) });
 
-    const result = await engram(['update'], failing);
+  it.each([
+    ['config.json, never synced', { syncUrl }, {}, null], ['the shell, synced before', {}, { ENGRAM_SYNC_URL: syncUrl }, '2026-01-01T00:00:00.000Z'],
+  ])('says when cloud sync does not work after the restart (address from %s)', async (_label, values, shell, lastSyncAt) => {
+    configure(values);
+    const env = { ...shell, ...failing(lastSyncAt) };
+    expect((await engram(['start'], env)).status).toBe(0);
+
+    const result = await engram(['update'], env);
     expect(result.status, result.output).toBe(1);
     expect(result.output).toContain('cloud sync does not work: no passphrase configured');
     for (const command of ['status', 'doctor']) expect((await engram([command])).output, command).toContain('no passphrase configured');
+  });
 
-    // An error of the old server that the first sync cleared is no fault.
-    fs.rmSync(path.join(home, '.engram', 'build.json'));
-    const working = { SYNC_STATUS: JSON.stringify({ enabled: true, state: 'idle', lastSyncAt: '2999-01-01T00:00:00.000Z', lastError: null }) };
-    const fine = await engram(['update'], working);
-    expect(fine.status, fine.output).toBe(0);
-    expect((await engram(['status'])).output).not.toContain('Sync:');
+  it('does not complain about a sync that works again or is turned off', async () => {
+    configure({ syncUrl });
+    const working = { SYNC_STATUS: JSON.stringify({ enabled: true, mode: 'auto', state: 'idle', lastSyncAt: '2999-01-01T00:00:00.000Z', lastError: null }) };
+    expect((await engram(['start'], working)).status).toBe(0);
+    // The error is from the time before somebody turned sync off.
+    for (const env of [working, failing('2026-01-01T00:00:00.000Z', 'off')]) {
+      const result = await engram(['update'], env);
+      expect(result.status, result.output).toBe(0);
+      for (const command of ['status', 'doctor']) expect((await engram([command])).output, command).not.toMatch(/sync/i);
+      fs.rmSync(path.join(home, '.engram', 'build.json'));
+    }
+  });
+
+  // The service is this test's own: systemctl is a stand-in that restarts the server as a unit would.
+  const inService = process.platform === 'linux' && /\.service/.test(fs.readFileSync('/proc/self/cgroup', 'utf8'));
+  it.runIf(inService)('says when cloud sync does not work after restarting a systemd service', async () => {
+    configure({ syncUrl });
+    const env = failing('2026-01-01T00:00:00.000Z');
+    expect((await engram(['start'], env)).status).toBe(0);
+    const pidFile = path.join(home, '.engram', 'server.pid');
+    fs.writeFileSync(path.join(bin, 'systemctl'), `#!/bin/bash
+case "$*" in
+  *MainPID*) cat "${pidFile}" ;;
+  *restart*) kill "$(cat "${pidFile}")"; PORT=${port} HOST=127.0.0.1 node "${repo}/apps/server/dist/index.js" >/dev/null 2>&1 </dev/null & echo -n $! > "${pidFile}" ;;
+esac
+`, { mode: 0o755 });
+
+    const result = await engram(['update'], env);
+    expect(result.output).toContain('Restarted ');
+    expect(result.status, result.output).toBe(1);
+    expect(result.output).toContain('cloud sync does not work: no passphrase configured');
   });
 
   it('refuses a config.json it cannot read and builds without NODE_ENV', async () => {

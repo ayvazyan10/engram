@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { syncEngine } from '../index.js';
+import { syncEngine, SYNC_MODE } from '../index.js';
 import { runExclusive } from '../lib/exclusive.js';
 
 /**
@@ -16,7 +16,7 @@ export const syncRoutes: FastifyPluginAsync = async (app) => {
     },
     handler: async () => {
       if (!syncEngine) return { enabled: false };
-      return { enabled: true, ...syncEngine.status() };
+      return { enabled: true, mode: SYNC_MODE, ...syncEngine.status() };
     },
   });
 

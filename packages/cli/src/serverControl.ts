@@ -177,30 +177,37 @@ export function startedWith(pid: number): NodeJS.ProcessEnv | null {
 }
 
 /**
- * Why this shell must not replace the running server, or null. The new server gets the
- * environment of this shell: without the key everybody who can reach the port could read
- * it, and without the passphrase encrypted sync would stop.
+ * Why the running server must not be replaced by one with the environment `next`, or null.
+ * Without the key everybody who can reach the port could read it. Without the address or
+ * the passphrase cloud sync would stop.
  */
 export async function restartObstacle(
-  started: NodeJS.ProcessEnv | null, { host, port, syncUrl }: { host: string; port: number; syncUrl?: string },
+  started: NodeJS.ProcessEnv | null, next: NodeJS.ProcessEnv, { host, port }: { host: string; port: number },
 ): Promise<string | null> {
-  const needsKey = 'it needs an API key that ENGRAM_API_KEY does not hold here';
+  const restart = 'run: engram stop, then engram start';
+  const needsKey = `it needs an API key that ENGRAM_API_KEY does not hold here.\n      Where it is set, ${restart}`;
+  // The old address may have come from either. Nobody can tell one that was removed from one that is missing here.
+  const needsAddress = 'it syncs, but neither config.json nor ENGRAM_SYNC_URL names the address here.\n'
+    + `      Where it is set, or here if you turned sync off, ${restart}`;
   if (started) {
-    const missing = (name: string): boolean => Boolean(started[name]) && started[name] !== process.env[name];
+    const missing = (name: string): boolean => Boolean(started[name]) && started[name] !== next[name];
     if (missing('ENGRAM_API_KEY')) return needsKey;
-    return (syncUrl || process.env['ENGRAM_SYNC_URL']) && missing('ENGRAM_SYNC_ENCRYPTION_KEY')
-      ? 'its cloud sync needs a passphrase that ENGRAM_SYNC_ENCRYPTION_KEY does not hold here' : null;
+    if (!next['ENGRAM_SYNC_URL']) return started['ENGRAM_SYNC_URL'] && started['ENGRAM_SYNC_MODE'] !== 'off' ? needsAddress : null;
+    return missing('ENGRAM_SYNC_ENCRYPTION_KEY')
+      ? `its cloud sync needs a passphrase that ENGRAM_SYNC_ENCRYPTION_KEY does not hold here.\n      Where it is set, ${restart}` : null;
   }
-  const key = process.env['ENGRAM_API_KEY'];
+  const key = next['ENGRAM_API_KEY'];
+  const ask = (route: string): Promise<Response> => fetch(serverUrl(host, port) + route, {
+    headers: key ? { Authorization: `Bearer ${key}` } : {},
+    signal: AbortSignal.timeout(10_000),
+  });
   try {
-    const res = await fetch(`${serverUrl(host, port)}/api/decay/policy`, {
-      headers: key ? { Authorization: `Bearer ${key}` } : {},
-      signal: AbortSignal.timeout(10_000),
-    });
-    return res.status === 401 ? needsKey : null;
+    if ((await ask('/api/decay/policy')).status === 401) return needsKey;
+    const { enabled, mode } = await (await ask('/api/sync/status')).json() as { enabled?: boolean; mode?: string };
+    return enabled && mode !== 'off' && !next['ENGRAM_SYNC_URL'] ? needsAddress : null;
   } catch {
     // Not "no key needed": the port may have changed since the server started, or it is busy.
-    return `it does not answer on :${port}, so it may need an API key`;
+    return `it does not answer on :${port}, so it may need an API key.\n      Where it is set, ${restart}`;
   }
 }
 

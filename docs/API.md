@@ -2021,7 +2021,7 @@ Get the active reflection configuration.
 
 ### `GET /api/sync/status`
 
-**Response `200`** — `{ "enabled": false }` without a sync engine. When enabled, the object also includes `state` (`idle`, `pushing`, `pulling`, `error`), `deviceId`, `pendingPushCount`, and nullable strings `lastSyncAt`, `lastError`, `pullCursor` and `embeddingModel`.
+**Response `200`** — `{ "enabled": false }` without a sync engine. When enabled, the object also includes `mode` (`auto`, `manual`, `off`), `state` (`idle`, `pushing`, `pulling`, `error`), `deviceId`, `pendingPushCount`, and nullable strings `lastSyncAt`, `lastError`, `pullCursor` and `embeddingModel`.
 
 ---
 
