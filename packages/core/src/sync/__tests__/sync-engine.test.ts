@@ -566,6 +566,28 @@ describeWithPg('SyncEngine — multi-device convergence (Phase 2)', () => {
     }
   });
 
+  it('sends an edit again that only the lost Postgres had, although the memory is back in its old version (B2-06)', async () => {
+    const a = device();
+    const b = device();
+    await emptyServer();
+    try {
+      insertMemory({ id: 'mem-shared', deviceId: activateDevice(a), content: 'old text', updatedAt: LONG_AGO });
+      await syncAsDevice(a, { syncUrl: lostUrl });
+      await syncAsDevice(b, { syncUrl: lostUrl });
+      const deviceIdB = activateDevice(b);
+      getDb().update(schema.memories).set({ content: 'corrected text', updatedAt: '2026-02-01T00:00:00.000Z', deviceId: deviceIdB }).run();
+      await syncAsDevice(b, { syncUrl: lostUrl });
+
+      await emptyServer();
+      await syncAsDevice(a, { syncUrl: lostUrl });
+      await syncAsDevice(b, { syncUrl: lostUrl });
+      await syncAsDevice(a, { syncUrl: lostUrl });
+      expect(readMemory('mem-shared')?.content).toBe('corrected text');
+    } finally {
+      await pgConn.pool.query(`DROP DATABASE IF EXISTS "engram_sync_lost_${process.pid}" WITH (FORCE)`);
+    }
+  });
+
   it('takes the new key when another device set the emptied Postgres up again first (B2-06)', async () => {
     const a = device();
     const b = device();

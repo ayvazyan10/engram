@@ -422,21 +422,30 @@ export class SyncEngine {
   }
 
   /**
-   * The progress in `sync_state` belongs to an address. If Postgres lacks a
-   * memory we sent before or received from it, another database answers there
-   * now (or 0.21.0 left out other devices' rows), so send and fetch everything.
+   * The progress in `sync_state` belongs to an address. Send and fetch
+   * everything if another database answers there now, or if it lacks a memory
+   * we sent before or received from it: it was emptied, or 0.21.0 left out
+   * other devices' rows.
    */
   private async detectEmptiedPostgres(): Promise<void> {
+    const key = `sync_database:${this.syncId}`;
+    const value = this.databaseSetupTime;
+    const known = this.db.select().from(schema.localMeta).where(eq(schema.localMeta.key, key)).get()?.value;
     const lastPushAt = readCursor(this.db, this.syncId)?.lastPushAt;
-    if (!lastPushAt) return;
-    const { id, updatedAt, deviceId } = schema.memories;
-    const exchanged = this.db.select({ id }).from(schema.memories)
-      .where(or(ne(deviceId, this.deviceId), lt(updatedAt, lastPushAt))).all().map((row) => row.id);
-    if ((await this.pgClient!.missingMemoryIds(exchanged)).length === 0) return;
-
-    console.warn('[engram] Postgres lacks memories that were synced before, as after setting it up again. ' +
-      'Everything on this device is sent again.');
-    writeCursor(this.db, this.syncId, { lastPushAt: null, pullCursor: null });
+    if (lastPushAt) {
+      const { id, updatedAt, deviceId } = schema.memories;
+      const exchanged = this.db.select({ id }).from(schema.memories)
+        .where(or(ne(deviceId, this.deviceId), lt(updatedAt, lastPushAt))).all().map((row) => row.id);
+      if ((known && known !== value) || (await this.pgClient!.missingMemoryIds(exchanged)).length > 0) {
+        console.warn('[engram] Postgres was set up again, or lacks memories that were synced before. ' +
+          'Everything on this device is sent again.');
+        writeCursor(this.db, this.syncId, { lastPushAt: null, pullCursor: null });
+      }
+    }
+    if (value && value !== known) {
+      this.db.insert(schema.localMeta).values({ key, value })
+        .onConflictDoUpdate({ target: schema.localMeta.key, set: { value } }).run();
+    }
   }
 
   /**

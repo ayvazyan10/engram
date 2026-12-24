@@ -683,7 +683,7 @@ export class PgSyncClient {
   async getSetupTime(): Promise<string | null> {
     try {
       const result = await this.pool.query<{ at: string }>(timed(
-        'SELECT created_at::text AS at FROM sync_metadata WHERE key = $1', [MODEL_META_KEY]
+        'SELECT extract(epoch FROM created_at)::text AS at FROM sync_metadata WHERE key = $1', [MODEL_META_KEY]
       ));
       return result.rows[0]?.at ?? null;
     } catch (err) {
