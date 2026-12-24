@@ -379,7 +379,7 @@ With Claude Code detected and the plugin inactive, local `engram setup` writes f
 - **PostToolUse** (`engram-code-hint.sh`, 5 s) sends Grep patterns and eligible Bash search commands (`grep`, `egrep` or `rg`) to `POST /api/code/hint`.
 - **SessionEnd** (`engram-session-end.sh`, 15 s) saves an episodic summary in the configured namespace tagged `session`, `session-summary`, `auto-stored` and `pending-distill` at importance 0.3. It keeps the last 6000 characters of assistant text, captures `/clear` and skips `resume`. Each end of a session is one record, so a session you continue with `--continue` is saved again when it ends. If curl cannot connect to the installation’s default API (exit 7), the hook saves the same record directly in the configured database and namespace. A timeout may mean the API already saved it, so the hook never retries a timeout. Setting `ENGRAM_API` to another server disables the fallback.
 
-In `project` mode the namespace follows the common Git repository or the current directory outside Git. Home and filesystem roots outside Git and a deleted working directory fall back to global scope. Without an active project SessionStart can still show a version notice. For the full text of a digest excerpt, open the memory in Atlas or use `GET /api/memory/:id` with its **full ID**. The eight-character digest prefix is insufficient. `search_memory` has no `id` parameter and returns at most 500 characters of content.
+In `project` mode the namespace follows the common Git repository or the current directory outside Git. Home and filesystem roots outside Git and a deleted working directory fall back to global scope. Without an active project SessionStart can still show a version notice. For the full text of a digest excerpt, call `search_memory` with the ID it shows, open the memory in Atlas or use `GET /api/memory/:id` with its **full ID**. `GET` does not accept the eight-character digest prefix.
 
 Prompt recall strips `<system-reminder>` blocks. It skips prompts under 12 characters, slash commands, shell passthrough, recognized agent and task wrappers, and prompts of up to five words without a technical marker. In a mapped project it can show code locations even if no memory qualifies. Search hints can show up to three callers per name and recommend `who_calls` for more. With a session ID the server suppresses repeated prompt locations or search names in its in-memory cache. Only indexed projects request that Claude Code load `code_map` up front.
 
@@ -427,10 +427,13 @@ With `ENGRAM_CODEMAP=1` use `where`, `who_calls`, `impact` or `outline` in the a
 
 Store any information as a persistent memory.
 
+Store one fact per memory. Search reads only about the first 2000 characters, and even within those a detail in a long text is hard to find. See [what the model reads](CONFIGURATION.md#embedder).
+
 ```
 Input:
   content     string   required  — nonempty text to store
-  type        string   optional  — 'episodic' | 'semantic' | 'procedural' (default: episodic)
+  type        string   optional  — 'episodic' | 'semantic' | 'procedural' (default: semantic)
+                                   episodic memories fade and are archived when nobody recalls them
   source      string   optional  — defaults to ENGRAM_SOURCE, then the MCP client's name, then 'mcp-client'
   tags        string[] optional  — categorization
   importance  float    optional  — 0.0–1.0
@@ -500,7 +503,7 @@ Output:
 
 #### `search_memory`
 
-Search for specific memories by semantic similarity. On REST use `topK` and on the CLI use `--top`.
+Search for specific memories by semantic similarity. On REST use `topK` and on the CLI use `--top`. Results show the first 500 characters. Pass a memory ID, or its first eight characters, as the query to read that memory in full.
 
 ```
 Input:

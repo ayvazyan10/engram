@@ -55,23 +55,37 @@ export async function runPgSyncMigrations(
   pool: Pool
 ): Promise<void> {
   const client = await pool.connect();
+  let failed: Error | undefined;
   try {
     await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
     // A transaction-scoped lock also works through transaction poolers.
     // Drizzle's migrate() starts its own transaction after reading the journal.
     await client.query("SELECT pg_advisory_xact_lock(hashtext('engram.sync.migrations'))");
     try {
-      await client.query('CREATE SCHEMA IF NOT EXISTS drizzle');
-      await client.query(`CREATE TABLE IF NOT EXISTS drizzle.__drizzle_migrations (
-        id serial PRIMARY KEY, hash text NOT NULL, created_at bigint)`);
-      const journal = await client.query<{ created_at: string }>(
-        'SELECT created_at FROM drizzle.__drizzle_migrations ORDER BY created_at DESC LIMIT 1'
+      const migrations = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER });
+      const journal = await client.query<{ own: string | null; shared: string | null }>(
+        "SELECT to_regclass('drizzle.__engram_migrations') AS own, to_regclass('drizzle.__drizzle_migrations') AS shared"
       );
-      const lastMigration = journal.rows[0];
-      for (const migration of readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER })) {
+      if (!journal.rows[0]!.own) {
+        await client.query('CREATE SCHEMA IF NOT EXISTS drizzle');
+        await client.query(`CREATE TABLE drizzle.__engram_migrations (
+          id serial PRIMARY KEY, hash text NOT NULL, created_at bigint)`);
+        if (journal.rows[0]!.shared) {
+          // Earlier releases kept their entries in Drizzle's default journal,
+          // which every other Drizzle app in this database uses too.
+          await client.query(`INSERT INTO drizzle.__engram_migrations (hash, created_at)
+            SELECT hash, created_at FROM drizzle.__drizzle_migrations WHERE created_at = ANY($1::bigint[])`,
+            [migrations.map((migration) => migration.folderMillis)]);
+        }
+      }
+      const applied = await client.query<{ created_at: string }>(
+        'SELECT created_at FROM drizzle.__engram_migrations ORDER BY created_at DESC LIMIT 1'
+      );
+      const lastMigration = applied.rows[0];
+      for (const migration of migrations) {
         if (lastMigration && migration.folderMillis <= Number(lastMigration.created_at)) continue;
         for (const statement of migration.sql) await client.query(statement);
-        await client.query('INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ($1, $2)',
+        await client.query('INSERT INTO drizzle.__engram_migrations (hash, created_at) VALUES ($1, $2)',
           [migration.hash, migration.folderMillis]);
       }
     } catch (err) {
@@ -82,17 +96,18 @@ export async function runPgSyncMigrations(
     await createServerUpdatedAtTriggers(client);
     await client.query('COMMIT');
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
+    failed = err as Error;
     throw err;
   } finally {
-    client.release();
+    // Dropping the connection rolls back, also when it no longer answers.
+    client.release(failed);
   }
 }
 
 /**
- * `CREATE OR REPLACE FUNCTION` plus one `DROP TRIGGER IF EXISTS` /
- * `CREATE TRIGGER` pair per synced table. The pairs run in one transaction
- * on one client so concurrent writes cannot miss the timestamp trigger.
+ * `CREATE OR REPLACE FUNCTION` plus one trigger per synced table, created
+ * only where it is missing: every connect runs this, and re-creating a trigger
+ * takes an exclusive lock that can deadlock with another device's push.
  */
 async function createServerUpdatedAtTriggers(client: PoolClient): Promise<void> {
   try {
@@ -114,8 +129,10 @@ async function createServerUpdatedAtTriggers(client: PoolClient): Promise<void> 
   for (const table of SYNCED_TABLES) {
     const triggerName = `trg_${table}_server_updated_at`;
     try {
-      // Transactional DROP + CREATE also supports PostgreSQL 12 and 13.
-      await client.query(`DROP TRIGGER IF EXISTS ${triggerName} ON ${table};`);
+      const existing = await client.query(
+        'SELECT 1 FROM pg_trigger WHERE tgname = $1 AND tgrelid = $2::regclass', [triggerName, table]
+      );
+      if (existing.rows.length) continue;
       await client.query(`
         CREATE TRIGGER ${triggerName}
           BEFORE UPDATE ON ${table}

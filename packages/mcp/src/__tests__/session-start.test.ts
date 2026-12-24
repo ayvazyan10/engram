@@ -90,6 +90,12 @@ describe('sessionLines', () => {
       .toBe(`Latest handover:\n[12345678 · 2026-11-21 · mcp-client] ${start.trimEnd()} … (full: search_memory id 12345678)`);
   });
 
+  it('shows a pinned memory with a "User:" line, but no raw transcript', () => {
+    const pin = { ...hit, tags: '["pinned"]' };
+    expect(sessionLines([{ ...pin, content: 'Staging login\nUser: deploy' }], hit.source, now)).toContain('User: deploy');
+    expect(sessionLines([{ ...pin, content: 'User: hello\nAssistant: hi' }], hit.source, now)).toBe('');
+  });
+
   it('applies the rolling cutoff inclusively and keeps up to three older pins', () => {
     const cutoff = now - 7 * 86400000;
     const old = { ...hit, createdAt: new Date(cutoff - 1).toISOString() };
@@ -121,7 +127,7 @@ describe('runSessionStart', () => {
     await runSessionStart('{"cwd":"/work/feature-worktree/nested"}', env, vi.fn());
     expect(mocks.git).toHaveBeenCalledWith('git', [
       '-C', '/work/feature-worktree/nested', 'rev-parse', '--path-format=absolute', '--git-common-dir',
-    ], expect.objectContaining({ timeout: 500 }));
+    ], expect.objectContaining({ timeout: 3000 }));
     expect(queriedScope()).toBe('namespace = /work/neuralCore AND archivedAt IS NULL');
   });
 

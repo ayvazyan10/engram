@@ -141,10 +141,10 @@ async function columnNames(pool: PgPool, table: string): Promise<string[]> {
   return rows.map((r) => r.column_name);
 }
 
-/** How many drizzle migrations this database has recorded as applied. */
-async function appliedMigrationCount(pool: PgPool): Promise<number> {
+/** How many of Engram's migrations this database has recorded as applied; earlier releases used the shared journal. */
+async function appliedMigrationCount(pool: PgPool, journal = '__engram_migrations'): Promise<number> {
   const { rows } = await pool.query<{ count: string }>(
-    'SELECT count(*)::text AS count FROM drizzle.__drizzle_migrations'
+    `SELECT count(*)::text AS count FROM drizzle.${journal}`
   );
   return Number(rows[0]?.count ?? '0');
 }
@@ -196,7 +196,7 @@ describeWithPg('runPgSyncMigrations — upgrading a database written by an earli
   });
 
   it('starts from the exact state an earlier release leaves: 0000 recorded, sync_metadata already present', async () => {
-    expect(await appliedMigrationCount(conn.pool)).toBe(1);
+    expect(await appliedMigrationCount(conn.pool, '__drizzle_migrations')).toBe(1);
     expect(await columnNames(conn.pool, 'sync_metadata')).toEqual([
       'key',
       'value',
@@ -279,7 +279,43 @@ describeWithPg('runPgSyncMigrations — upgrading a database written by an earli
   });
 
   it('is idempotent: running it again on the upgraded database is a no-op', async () => {
+    const triggers = async () => (await conn.pool.query("SELECT oid FROM pg_trigger WHERE tgname LIKE 'trg_%_server_updated_at' ORDER BY oid")).rows;
+    const before = await triggers();
+    expect(before).toHaveLength(3);
     await expect(runPgSyncMigrations(conn.db, conn.pool)).resolves.toBeUndefined();
     expect(await appliedMigrationCount(conn.pool)).toBe(2);
+    // Re-creating them would lock the tables against other devices' pushes.
+    expect(await triggers()).toEqual(before);
+  });
+
+  it('shares a database with another Drizzle app, whichever of the two migrated first', async () => {
+    const { migrate } = await import('drizzle-orm/node-postgres/migrator');
+    const { Pool } = await import('pg');
+    const admin = new Pool({ connectionString: BASE_PG_URL, connectionTimeoutMillis: 3000 });
+    const app = fs.mkdtempSync(path.join(os.tmpdir(), 'engram-drizzle-app-'));
+    fs.mkdirSync(path.join(app, 'meta'));
+    fs.writeFileSync(path.join(app, '0000_users.sql'), 'CREATE TABLE "app_users" ("id" integer);');
+    try {
+      // Older than Engram's own migrations, then newer.
+      for (const [when, engramFirst] of [['2026-06-01', true], ['2099-01-01', false]] as const) {
+        fs.writeFileSync(path.join(app, 'meta', '_journal.json'), JSON.stringify({ version: '7', dialect: 'postgresql',
+          entries: [{ idx: 0, version: '7', when: Date.parse(when), tag: '0000_users', breakpoints: true }] }));
+        const name = `${dbName}_shared`;
+        await admin.query(`CREATE DATABASE "${name}"`);
+        const shared = await openRaw(withDatabase(BASE_PG_URL, name));
+        try {
+          const steps = [() => runPgSyncMigrations(shared.db, shared.pool), () => migrate(shared.db, { migrationsFolder: app })];
+          for (const step of engramFirst ? steps : steps.reverse()) await step();
+          expect(await columnNames(shared.pool, 'app_users')).toEqual(['id']);
+          expect(await columnNames(shared.pool, 'sync_metadata')).toContain('key');
+        } finally {
+          await shared.pool.end();
+          await admin.query(`DROP DATABASE "${name}" WITH (FORCE)`);
+        }
+      }
+    } finally {
+      await admin.end();
+      fs.rmSync(app, { recursive: true, force: true });
+    }
   });
 });

@@ -166,6 +166,11 @@ export class WebhookManager {
     // Reject SSRF targets (loopback, link-local metadata, RFC1918) before the
     // subscription is ever persisted.
     await assertSafeWebhookUrl(opts.url, this.guardOptions());
+    const { username, password } = new URL(opts.url);
+    if (username || password) {
+      throw new UnsafeWebhookUrlError('Webhook URLs cannot carry a login, because it would never be sent. ' +
+        'Use a token in the path, or a secret to sign the deliveries.');
+    }
 
     const id = uuidv4();
     const now = new Date().toISOString();

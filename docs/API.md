@@ -2068,9 +2068,9 @@ For `search_memory` and `recall_context`, `since` and `until` are inclusive on e
 
 | Tool | Parameters | Returns |
 |---|---|---|
-| `store_memory` | `content` nonempty string; `type?` memory type (episodic), `source?`, `concept?`, `sessionId?`, `namespace?` strings, `tags?` string[], `importance?` number 0–1 (same defaults as REST store), `global?` boolean, `code_refs?` array with `ENGRAM_CODEMAP=1` (see [MCP code map](#mcp-code-map)) | `{ id, type, importance, deduplicated, message, contradictionCandidates?, codeRefsError? }`. Global true overrides namespace; conflicting writes are refused in isolated mode. Candidates have `count` and `items` with `existingMemoryId`, `content` (first 500 characters), `createdAt`, `confidence`, signal names and `suggestedStrategy`. |
+| `store_memory` | `content` nonempty string; `type?` memory type (semantic; episodic memories fade and are archived when nobody recalls them), `source?`, `concept?`, `sessionId?`, `namespace?` strings, `tags?` string[], `importance?` number 0–1 (same defaults as REST store), `global?` boolean, `code_refs?` array with `ENGRAM_CODEMAP=1` (see [MCP code map](#mcp-code-map)) | `{ id, type, importance, deduplicated, message, contradictionCandidates?, codeRefsError? }`. Global true overrides namespace; conflicting writes are refused in isolated mode. Candidates have `count` and `items` with `existingMemoryId`, `content` (first 500 characters), `createdAt`, `confidence`, signal names and `suggestedStrategy`. |
 | `update_memory` | `id` string (full ID or unique prefix ≥ 8 characters), plus at least one of `content?` nonempty string, `importance?` number 0–1, `tags?` string[], `concept?` string | `{ id, content, importance, tags, concept, message }` with the replacement values and parsed tags |
-| `search_memory` | `query` string; `topK?` or its alias `limit?` (integer 1–50, default 10, `topK` wins), `threshold?` number 0–1 (0.45, hybrid keyword matches may score lower), `types?` memory type[], `since?`, `until?` ISO date-time strings with timezone, `tags?` string[], `crossNamespace?` boolean (false) | `{ count, results }`. Each hit has `id`, `type`, `content` (first 500 characters), `summary`, `importance`, `source`, `createdAt`. |
+| `search_memory` | `query` string, or a memory ID or its first 8 characters to read that memory in full; `topK?` or its alias `limit?` (integer 1–50, default 10, `topK` wins), `threshold?` number 0–1 (0.45, hybrid keyword matches may score lower), `types?` memory type[], `since?`, `until?` ISO date-time strings with timezone, `tags?` string[], `crossNamespace?` boolean (false) | `{ count, results }`. Each hit has `id`, `type`, `content` (first 500 characters), `summary`, `importance`, `source`, `createdAt`. |
 | `recall_context` | `query` string; `maxTokens?` integer 100–8000 (2000), `types?` memory type[], `sources?`, `tags?` string[], `since?`, `until?` ISO date-time strings with timezone, `crossNamespace?`, `progressive?` booleans (false) | Formatted context text, or `No relevant memories found.` Progressive mode assembles the final text from streaming recall. |
 | `add_knowledge` | `concept`, `content` strings; `tags?` string[], `importance?` number 0–1 (0.7) | `{ id, concept, message }` for a semantic memory |
 | `forget` | `ids` string[] (full IDs or unique prefixes ≥ 8 characters), `reason?` string (reported as `not specified` if omitted) | `{ archived, notFound, reason, message }`. Valid IDs are archived once. Missing or ambiguous IDs set `isError`. |
@@ -2091,13 +2091,15 @@ Set `ENGRAM_CODEMAP=1` in the MCP server environment. Fresh CLI setup enables it
 | `op` | Other arguments | Result |
 |---|---|---|
 | `where` | Required name `query`. Optional `kind` (`project`, `module`, `file` or `symbol`) and `limit` (1–100, default 20) | `nodes` and up to five `suggestions` on a miss |
-| `who_calls` | Required symbol `query`. Optional file `path` and `depth` (1–5, default 1) | `target` and `callers` |
-| `impact` | Symbol or file in `query`, or a file in `path` if `query` is omitted. Optional `depth` (1–5, default 2) and `limit` (1–100) | `target` and `affected` |
+| `who_calls` | Required symbol `query`. Optional file `path`, `depth` (1–5, default 1) and `limit` (1–100, otherwise at most 200) | `target`, `callers`, `truncated?` |
+| `impact` | Symbol or file in `query`, or a file in `path` if `query` is omitted. Optional `depth` (1–5, default 2) and `limit` (1–100, otherwise at most 200) | `target`, `affected`, `truncated?` |
 | `outline` | Optional repository-relative file or directory `path`. Omit for the project. | `node` and `children` |
 
 Use only the documented keys. Depths and limits are integers. All operations accept `memory_limit` (0–10, default 3). Results include `memories` with previews of up to 160 characters and `moreMemories` when additional matches remain. Set `memory_limit` to 0 to skip the lookup. For symbol queries, matching symbol references precede file-level matches. Within each group explicit links come first, then newer memories.
 
-With the same flag, `store_memory` accepts up to 20 `code_refs`, each with a nonempty repository-relative `path` and optional `symbol`. For example, link a decision to the function it concerns.
+Paths may also be absolute or start with `./`. `truncated: true` means that more nodes depend on the target than the answer lists. An unknown target comes with a `message` saying that it is not in the code map.
+
+With the same flag, `store_memory` accepts up to 20 `code_refs`, each with a nonempty repository-relative `path` and optional `symbol`. A path outside the project is reported in `codeRefsError`. For example, link a decision to the function it concerns.
 
 ```json
 {

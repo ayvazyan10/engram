@@ -161,7 +161,7 @@ engram stats --json
 
 Engram indexes modules, files, symbols, imports and calls in `codemap.db` beside the memory database. It uses tree-sitter for JavaScript and TypeScript (including JSX and TSX), Python and Bash. It also indexes Markdown headings.
 
-Rendering `<Panel />` counts as a call of `Panel`. JS/TS imports resolve by relative path and by `compilerOptions.paths` of the nearest `tsconfig.json` or `jsconfig.json` (`extends` is not followed). A name imported from a package outside the repository never matches a project symbol. The structural index stays separate from memory search, recall, the knowledge graph and sync.
+Rendering `<Panel />` counts as a call of `Panel`. JS/TS imports resolve by relative path and by `compilerOptions.paths` of the nearest `tsconfig.json` or `jsconfig.json` (`extends` is not followed). A name imported from a package outside the repository never matches a project symbol. For Python, that is an absolute import whose module exists under no folder of the repository. The structural index stays separate from memory search, recall, the knowledge graph and sync.
 
 `engram setup` sets `ENGRAM_CODEMAP=1` in new MCP entries and preserves any existing value. `engram setup --no-code-map` explicitly sets `0`. Updates and refreshes leave the setting untouched, including when absent.
 
@@ -387,6 +387,8 @@ Embedding inference runs locally via ONNX Runtime on the CPU. Uncached weights d
 | Cache dir | `~/.engram/models` | Reused after the first download, kept by updates. A checkout also reads models that 0.20.0 and earlier downloaded inside the `@xenova/transformers` package |
 | Quantization | Quantized ONNX weights, FP16 stored | FP16 halves the vector bytes compared with FP32 |
 
+The model reads at most 512 tokens of a memory, roughly the first 2000 characters. Text after that is stored and shown, but search by meaning cannot find it. The vector also stands for the text as a whole, so a single detail in a long memory is hard to find even near its beginning. Several short memories are found more reliably than one long one.
+
 ### `ENGRAM_EMBEDDING_MODEL`
 
 Set this variable for directly launched MCP, REST and one-shot CLI sync. For `engram start`, set the CLI’s `embeddingModel`. An explicit model takes effect at startup. Run `re_embed` to convert existing vectors. With automatic selection, new databases use the multilingual model above. Existing stores prefer the most common labelled model among live embeddings, or `Xenova/all-MiniLM-L6-v2` for a store with only unlabelled vectors. Unlabelled and other-model vectors stay out of vector search until repaired.
@@ -574,6 +576,8 @@ The secret is **write-only**. Reads report a `hasSecret` boolean instead of the 
 Webhook URLs come from the API, so they are attacker-supplyable, and deliveries are issued by the server itself. Before a subscription is stored the target is resolved and refused if it lands on loopback, link-local (cloud metadata), RFC1918, CGNAT, multicast or reserved space — for IPv4 and IPv6 alike, including the mapped and translated IPv6 spellings of a private IPv4 address.
 
 At delivery time the socket is pinned to the address that was validated, connection pooling is off so a socket cannot outlive the check that authorised it, and **redirects are not followed at all** — a `302` to an internal address is an ordinary failed delivery.
+
+A URL with a login (`https://user:password@…`) is refused, because deliveries would never send it. Use a token in the path or a secret for the signature.
 
 | Variable | Default | Description |
 |---|---|---|

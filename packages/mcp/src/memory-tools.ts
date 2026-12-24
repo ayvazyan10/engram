@@ -1,7 +1,8 @@
+import path from 'node:path';
 import { z } from 'zod';
 import { getDb } from '@engram-ai-memory/core';
 import type { ToolContext } from './tools.ts';
-import { codeMapEnabled, getCodeMap } from './codemap-tool.js';
+import { codeMapEnabled, getCodeMap, repoPath } from './codemap-tool.js';
 
 /** Core memory registrations, shared by both transports. */
 export function registerMemoryTools(context: ToolContext): void {
@@ -15,11 +16,11 @@ export function registerMemoryTools(context: ToolContext): void {
 function registerStoreMemory({ server, brain, ensureInitialized, syncEngine, clientSource }: ToolContext): void {
   server.registerTool(
     'store_memory', {
-      description: 'Store durable facts, decisions, conventions, fixes, or user preferences in persistent memory, following the user\'s wishes about what to store.',
+      description: 'Store durable facts, decisions, conventions, fixes, or user preferences in persistent memory, following the user\'s wishes about what to store. Search reads only about the first 2000 characters of a memory, and a detail in a long text is hard to find: store one fact per memory.',
       inputSchema: z.strictObject({
         content: z.string().min(1).describe('The content to store as a memory'),
-        type: z.enum(['episodic', 'semantic', 'procedural']).optional().default('episodic')
-          .describe('Memory type: episodic (events/conversations), semantic (facts/knowledge), procedural (patterns/skills)'),
+        type: z.enum(['episodic', 'semantic', 'procedural']).optional().default('semantic')
+          .describe('Memory type: semantic (facts/knowledge, default), procedural (patterns/skills), episodic (events/conversations). Episodic memories fade and are archived when nobody recalls them.'),
         source: z.string().optional().describe('Source system storing this memory'),
         tags: z.array(z.string()).optional().describe('Tags for categorization'),
         importance: z.number().min(0).max(1).optional().describe('Importance score 0.0–1.0 (default varies by type)'),
@@ -38,7 +39,7 @@ function registerStoreMemory({ server, brain, ensureInitialized, syncEngine, cli
     }, async ({ content, type, source, tags, importance, concept, sessionId, namespace, global, ...rest }) => {
       await ensureInitialized();
       const result = await brain.store({ content, type, source: source ?? clientSource(), tags,
-        importance, concept, sessionId, namespace: global ? null : namespace });
+        importance, concept, sessionId, namespace: global ? null : namespace || undefined });
       syncEngine?.notifyWrite();
       const codeRefs = (rest as { code_refs?: { path: string; symbol?: string }[] }).code_refs;
       const codeRefsError = linkCodeRefs(result.memory.id, result.memory.namespace ?? brain.getNamespace(), codeRefs);
@@ -77,7 +78,10 @@ function linkCodeRefs(memoryId: string, namespace: string | null | undefined,
   if (!refs?.length) return undefined;
   if (!namespace) return 'code_refs need a project namespace; none is set.';
   try {
-    getCodeMap().addMemoryRefs(memoryId, namespace, refs);
+    const inside = refs.map((ref) => ({ ...ref, path: repoPath(namespace, ref.path) }));
+    const outside = inside.find((ref) => ref.path === '..' || ref.path.startsWith('../') || path.isAbsolute(ref.path));
+    if (outside) return `code_refs must name files of this project: ${outside.path}`;
+    getCodeMap().addMemoryRefs(memoryId, namespace, inside);
     return undefined;
   } catch (err: unknown) {
     return err instanceof Error ? err.message : String(err);
@@ -127,9 +131,9 @@ function registerUpdateMemory({ server, brain, ensureInitialized, syncEngine }: 
 function registerSearchMemory({ server, brain, ensureInitialized }: ToolContext): void {
   server.registerTool(
     'search_memory', {
-      description: 'Search memories by semantic similarity for a specific fact, prior decision, or project detail.',
+      description: 'Search memories by semantic similarity for a specific fact, prior decision, or project detail. Results show the first 500 characters. Pass a memory ID as the query to read the full text.',
       inputSchema: z.strictObject({
-        query: z.string().describe('The search query'),
+        query: z.string().describe('The search query, or a memory ID (or its first 8 characters) to read that memory in full'),
         topK: z.number().int().min(1).max(50).optional().describe('Number of results (default 10)'),
         limit: z.number().int().min(1).max(50).optional().describe('Alias of topK; topK wins when both are given'),
         threshold: z
@@ -151,6 +155,16 @@ function registerSearchMemory({ server, brain, ensureInitialized }: ToolContext)
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     }, async ({ query, topK, limit, threshold, types, since, until, tags, crossNamespace }) => {
       await ensureInitialized();
+      // The session digest points at a shortened memory as "search_memory id 1a2b3c4d".
+      const id = /^\s*(?:id\s+)?([0-9a-f][0-9a-f-]{7,35})\s*$/i.exec(query)?.[1];
+      const known = id && brain.resolveMemoryId(id.toLowerCase());
+      if (known) {
+        const results = await getDb().query.memories.findMany({
+          columns: { id: true, type: true, content: true, summary: true, importance: true, source: true, createdAt: true },
+          where: (m, { inArray }) => inArray(m.id, [known]),
+        });
+        return { content: [{ type: 'text', text: JSON.stringify({ count: results.length, results }) }] };
+      }
       const memories = await brain.search(query, { topK: topK ?? limit ?? 10, threshold, types, since, until, tags, crossNamespace });
       return {
         content: [{
@@ -220,7 +234,7 @@ function registerRecallContext({ server, brain, ensureInitialized, clientSource 
 function registerAddKnowledge({ server, brain, ensureInitialized, syncEngine, clientSource }: ToolContext): void {
   server.registerTool(
     'add_knowledge', {
-      description: 'Store a named fact (e.g., "TypeScript: project uses TS 5.7 strict"). Use for reusable knowledge — the concept field acts as a label for retrieval.',
+      description: 'Store a named fact (e.g., "TypeScript: project uses TS 5.7 strict"). Use for reusable knowledge — the concept field acts as a label for retrieval. Search reads only about the first 2000 characters: store one fact at a time.',
       inputSchema: z.strictObject({
         concept: z.string().describe('The concept or entity name (e.g. "TypeScript", "User")'),
         content: z.string().describe('The fact or knowledge content'),

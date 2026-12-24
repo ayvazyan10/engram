@@ -386,7 +386,7 @@ function registerWebhookSubscribe({ server, brain, ensureInitialized }: ToolCont
       description: 'Subscribe a URL to receive HTTP callbacks when memory events occur. Events: stored, forgotten, decayed, consolidated, contradiction, reflected.',
       inputSchema: z.strictObject({
         url: z.string().url().describe('The HTTP(S) URL to receive webhook POST requests'),
-        events: z.array(z.enum(['stored', 'forgotten', 'decayed', 'consolidated', 'contradiction', 'reflected'])).describe('Events to subscribe to'),
+        events: z.array(z.enum(['stored', 'forgotten', 'decayed', 'consolidated', 'contradiction', 'reflected'])).min(1).describe('Events to subscribe to'),
         secret: z.string().optional().describe('Shared secret for HMAC-SHA256 signature verification'),
         description: z.string().optional().describe('Human-readable description of this webhook'),
       }),

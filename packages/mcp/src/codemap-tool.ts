@@ -122,6 +122,22 @@ function slim(n: CodeNodeRef, omitPath = false) {
   };
 }
 
+/** A path as the map stores it: relative to the project root. A symbol name comes back unchanged. */
+export function repoPath(namespace: string, name: string): string {
+  if (path.isAbsolute(name)) {
+    const root = CodeMap.projectCounts(mapPath(), namespace)?.root ?? namespace;
+    return path.relative(root, name).split(path.sep).join('/') || '.';
+  }
+  return /^\.\.?\//.test(name) ? path.posix.normalize(name) : name;
+}
+
+/** Most callers one answer lists; `impact` has the same bound in core. */
+const MAX_RESULTS = 200;
+
+function unknownTarget(name: string) {
+  return { message: `"${name}" is not in the code map, so nothing is known about it. Pass a symbol name or a repo-relative file path.` };
+}
+
 function runOp(map: CodeMap, namespace: string, a: Args): { result: object; nodes: CodeNodeRef[] } {
   const need = (value: string | undefined, field: string): string => {
     if (!value) throw new Error(`op "${a.op}" needs "${field}".`);
@@ -137,29 +153,36 @@ function runOp(map: CodeMap, namespace: string, a: Args): { result: object; node
       return { result, nodes };
     }
     case 'who_calls': {
-      const { target, callers } = map.whoCalls({ namespace, symbol: need(a.query, 'query'), path: a.path, depth: a.depth });
+      const symbol = need(a.query, 'query');
+      const { target, callers: all } = map.whoCalls({ namespace, symbol, path: a.path, depth: a.depth });
+      const callers = all.slice(0, a.limit ?? MAX_RESULTS);
       return {
         result: {
           target: target.map((n) => slim(n)),
           callers: callers.map((c) => ({ ...c, node: slim(c.node) })),
+          ...(callers.length < all.length ? { truncated: true } : {}),
+          ...(target.length ? {} : unknownTarget(symbol)),
         },
         nodes: [...target, ...callers.map((c) => c.node)],
       };
     }
     case 'impact': {
-      const { target, affected: all } = map.impact({ namespace, target: need(a.query ?? a.path, 'query'), depth: a.depth });
+      const name = need(a.query ?? a.path, 'query');
+      const { target, affected: all, truncated } = map.impact({ namespace, target: name, depth: a.depth });
       const affected = a.limit ? all.slice(0, a.limit) : all;
       return {
         result: {
           target: target.map((n) => slim(n)),
           affected: affected.map((x) => ({ ...x, node: slim(x.node) })),
+          ...(truncated || affected.length < all.length ? { truncated: true } : {}),
+          ...(target.length ? {} : unknownTarget(name)),
         },
         nodes: [...target, ...affected.map((x) => x.node)],
       };
     }
     case 'outline': {
       const { node, children } = map.outline({ namespace, path: a.path ?? a.query });
-      if (!node) return { result: { node: null, children: [] }, nodes: [] };
+      if (!node) return { result: { node: null, children: [], ...unknownTarget(a.path ?? a.query ?? '') }, nodes: [] };
       const isFile = node.kind === 'file';
       const counts = isFile ? new Map<string, number>()
         : map.symbolCounts(namespace, children.filter((c) => c.kind === 'file').map((c) => c.path));
@@ -250,7 +273,7 @@ export function registerCodeMap({ server, brain, ensureInitialized, clientSource
         path: z.string().optional().describe('Repo-relative path: the file or directory for outline (omit for the project), or a file to narrow who_calls'),
         kind: z.enum(['project', 'module', 'file', 'symbol']).optional().describe('where only: restrict to this node kind'),
         depth: z.number().int().min(1).max(5).optional().describe('Hops for who_calls (default 1) and impact (default 2)'),
-        limit: z.number().int().min(1).max(100).optional().describe('Maximum results for where and impact'),
+        limit: z.number().int().min(1).max(100).optional().describe('Maximum results for where, who_calls and impact. An answer cut short carries truncated: true'),
         memory_limit: z.number().int().min(0).max(10).optional().default(3).describe('Linked memories to return (default 3, 0 for none)'),
       }),
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -260,7 +283,11 @@ export function registerCodeMap({ server, brain, ensureInitialized, clientSource
       await ensureInitialized();
       const map = getCodeMap();
       const started = performance.now();
-      const { result, nodes } = runOp(map, namespace, args);
+      const { result, nodes } = runOp(map, namespace, {
+        ...args,
+        path: args.path && repoPath(namespace, args.path),
+        query: args.op === 'where' ? args.query : args.query && repoPath(namespace, args.query),
+      });
       const latencyMs = performance.now() - started;
       try {
         map.logUsage({ namespace, op: args.op, query: args.query ?? args.path ?? '', hit: nodes.length > 0,

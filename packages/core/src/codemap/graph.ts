@@ -107,6 +107,18 @@ export function resolveEdges(db: Database, namespace: string, listed: string[]) 
     `
   ).run(namespace);
 
+  // Python resolves an absolute import from any folder on its path, such as
+  // src/. A module found under some folder may be ours, so keep matching by name.
+  const known = new Set(listed);
+  for (const file of listed) {
+    if (!file.endsWith('.py')) continue;
+    const parts = file.split('/');
+    for (let i = 0; i < parts.length; i++) {
+      known.add(parts.slice(i).join('/'));
+      if (i < parts.length - 1) known.add(parts.slice(i, -1).join('/') + '/__init__.py');
+    }
+  }
+
   // Prefer same-file definitions (.9), then resolved bindings (.8). Otherwise
   // use a unique project name (.5), 2–3 candidates (.3 each), or omit the call.
   // Shell commands only match local or uniquely named Bash functions.
@@ -151,7 +163,7 @@ export function resolveEdges(db: Database, namespace: string, listed: string[]) 
         AND (best > 0.5 OR total = 1 OR (lang <> 'bash' AND total <= 3))
       GROUP BY caller, id
     `
-  ).run({ ns: namespace, listed: JSON.stringify(listed) });
+  ).run({ ns: namespace, listed: JSON.stringify([...known]) });
 }
 
 // Compare matches left to right, lowest first. An exact path sorts before

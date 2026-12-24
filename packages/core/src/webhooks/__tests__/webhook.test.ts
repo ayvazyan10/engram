@@ -117,6 +117,13 @@ describe('WebhookManager — CRUD', () => {
     expect(hook.failCount).toBe(0);
   });
 
+  it('refuses a URL with a login, which no delivery would send', async () => {
+    const mgr = new WebhookManager();
+    await expect(mgr.subscribe({ url: 'https://bob:s3cret@93.184.216.34/wh', events: ['stored'] }))
+      .rejects.toThrow(/cannot carry a login/);
+    expect(await mgr.list()).toEqual([]);
+  });
+
   it('list returns all webhooks', async () => {
     const mgr = new WebhookManager();
     await mgr.subscribe({ url: 'https://a.com/wh', events: ['stored'] });

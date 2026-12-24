@@ -52,6 +52,7 @@ type MapResult = {
   target?: Node[];
   callers?: { node: Node }[];
   affected?: { node: Node }[];
+  truncated?: true;
   node?: Node | null;
   children?: Node[];
   memories?: {
@@ -199,6 +200,56 @@ describe('indexed repository', () => {
     expect(byPath.target?.[0]).not.toHaveProperty('id');
     expect(byPath.target?.[0]).not.toHaveProperty('lang');
     for (const { node } of bySymbol.affected ?? []) expect(node).not.toHaveProperty('lang');
+  });
+
+  it('takes absolute and ./ paths, and says when a target is unknown', async () => {
+    const wanted = await codeMap({ op: 'impact', query: 'src/util.ts' });
+    expect(wanted.affected?.length).toBeGreaterThan(0);
+    for (const file of [path.join(fs.realpathSync(repo), 'src/util.ts'), './src/util.ts']) {
+      expect(await codeMap({ op: 'impact', query: file })).toEqual(wanted);
+      expect((await codeMap({ op: 'who_calls', query: 'helper', path: file })).callers).toHaveLength(1);
+      expect((await codeMap({ op: 'outline', path: file })).node?.name).toBe('util.ts');
+    }
+    expect((await codeMap({ op: 'outline', path: fs.realpathSync(repo) })).node).toBeTruthy();
+    for (const op of ['impact', 'who_calls', 'outline']) {
+      const unknown = await codeMap({ op, query: 'src/missing.ts' });
+      expect(unknown.message).toContain('"src/missing.ts" is not in the code map');
+    }
+  });
+
+  it('says when an answer is cut short', async () => {
+    const file = path.join(repo, 'src', 'many.ts');
+    fs.writeFileSync(file, "import { helper } from './util.js';\n"
+      + Array.from({ length: 220 }, (_, i) => `export function user${i}() { helper(); }`).join('\n'));
+    try {
+      await getCodeMap().index({ root: repo, namespace: NAMESPACE, files: ['src/many.ts'] });
+      const impact = await codeMap({ op: 'impact', query: 'helper', depth: 1 });
+      expect(impact.affected).toHaveLength(200);
+      expect(impact.truncated).toBe(true);
+      const callers = await codeMap({ op: 'who_calls', query: 'helper', limit: 10 });
+      expect(callers.callers).toHaveLength(10);
+      expect(callers.truncated).toBe(true);
+    } finally {
+      fs.rmSync(file);
+      await getCodeMap().index({ root: repo, namespace: NAMESPACE, files: ['src/many.ts'] });
+    }
+    expect(await codeMap({ op: 'who_calls', query: 'helper' })).not.toHaveProperty('truncated');
+  });
+
+  it('links absolute code_refs and refuses files outside the project', async () => {
+    const root = fs.realpathSync(repo);
+    const stored = JSON.parse((await call('store_memory', {
+      content: 'The helper returns one on purpose', code_refs: [{ path: path.join(root, 'src/util.ts'), symbol: 'helper' }],
+    })).text) as { id: string; codeRefsError?: string };
+    expect(stored.codeRefsError).toBeUndefined();
+    const linked = await codeMap({ op: 'where', query: 'helper', kind: 'symbol' });
+    expect(linked.memories?.map((m) => m.id)).toContain(stored.id);
+    await call('forget', { ids: [stored.id] });
+    const outside = JSON.parse((await call('store_memory', {
+      content: 'The hosts file maps the printer', code_refs: [{ path: '/etc/hosts' }],
+    })).text) as { id: string; codeRefsError?: string };
+    expect(outside.codeRefsError).toMatch(/must name files of this project/);
+    await call('forget', { ids: [outside.id] });
   });
 
   it('outline returns the project without a path and a file with one', async () => {

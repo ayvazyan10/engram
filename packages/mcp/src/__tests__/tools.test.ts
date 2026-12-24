@@ -42,12 +42,9 @@ async function call(name: string, args: Record<string, unknown> = {}): Promise<s
  * rejection. Accept either, but require a failure.
  */
 async function expectToolError(name: string, args: Record<string, unknown>): Promise<void> {
-  try {
-    const result = await client.callTool({ name, arguments: args });
-    expect((result as { isError?: boolean }).isError, `${name} should report an error`).toBe(true);
-  } catch (err) {
-    expect(err).toBeTruthy();
-  }
+  const isError = await client.callTool({ name, arguments: args })
+    .then((result) => (result as { isError?: boolean }).isError, () => true);
+  expect(isError, `${name} should report an error`).toBe(true);
 }
 
 beforeAll(async () => {
@@ -149,6 +146,32 @@ describe('store_memory & search_memory', () => {
     } finally {
       search.mockRestore();
     }
+  });
+
+  it('stores a memory without a type as a fact, which does not fade', async () => {
+    const stored = JSON.parse(await call('store_memory', { content: 'The user is allergic to penicillin' })) as { type: string };
+    expect(stored.type).toBe('semantic');
+  });
+
+  it('treats an empty namespace as not given', async () => {
+    await call('store_memory', { content: 'The greenhouse is watered at dawn', namespace: '' });
+    const found = JSON.parse(await call('search_memory', { query: 'When is the greenhouse watered?' })) as { count: number };
+    expect(found.count).toBe(1);
+  });
+
+  it('returns a memory in full when the query is its id, as the session digest writes it', async () => {
+    const content = 'Release checklist. ' + 'Look at every page once more. '.repeat(40);
+    const { id } = JSON.parse(await call('store_memory', { content })) as { id: string };
+    for (const query of [id, id.slice(0, 8), `id ${id.slice(0, 8)}`]) {
+      const found = JSON.parse(await call('search_memory', { query })) as { results: { id: string; content: string }[] };
+      expect(found.results).toMatchObject([{ id, content }]);
+    }
+    const none = JSON.parse(await call('search_memory', { query: 'ffffffff', threshold: 1 })) as { count: number };
+    expect(none.count).toBe(0);
+  });
+
+  it('refuses a webhook without events', async () => {
+    await expectToolError('webhook_subscribe', { url: 'https://93.184.216.34/hook', events: [] });
   });
 
   it('rejects an out-of-range importance', async () => {

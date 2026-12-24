@@ -846,16 +846,17 @@ cloudCmd
     // See `cloud status` above for why this is not a top-level import.
     const { syncEngineOptions } = await import('./syncOptions.js');
     let reEmbedded: number | undefined;
-    if (opts.reEmbed) {
-      const brain = new NeuralBrain({ indexPath: config.indexPath });
-      try {
-        await brain.initialize();
+    const brain = new NeuralBrain({ indexPath: config.indexPath });
+    try {
+      // Picks the model an older store was built with, as the servers do.
+      await brain.initialize();
+      if (opts.reEmbed) {
         const { processed, failed } = await brain.reEmbed(true);
         if (failed > 0) throw new Error(`Failed to re-embed ${failed} local memories.`);
         reEmbedded = processed;
-      } finally {
-        brain.shutdown();
       }
+    } finally {
+      brain.shutdown();
     }
 
     const engine = new SyncEngine(syncEngineOptions({ syncUrl: config.syncUrl }));

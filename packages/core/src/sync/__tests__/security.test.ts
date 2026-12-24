@@ -30,6 +30,11 @@ const PG_URL =
   'postgres://postgres:engram_test_pass@localhost:5432/engram_sync_test?sslmode=disable';
 const SKIP_REQUESTED = Boolean(process.env['SKIP_PG_TESTS']);
 
+/** The same server with a login it refuses, whichever way it authenticates. */
+function withRejectedLogin(url: string, password: string): string {
+  return Object.assign(new URL(url), { username: 'engram_no_such_role', password }).toString();
+}
+
 let pgAvailable = false;
 if (!SKIP_REQUESTED) {
   try {
@@ -155,7 +160,7 @@ describeWithPg('SyncEngine — password redaction (Phase 4)', () => {
   it('does not leak the raw password in a sync() error thrown for a wrong password', async () => {
     activateFreshDevice();
     const secretPassword = 'SUPER_SECRET_p4ssw0rd';
-    const badUrl = `postgres://postgres:${secretPassword}@localhost:5432/engram_sync_test?sslmode=disable`;
+    const badUrl = withRejectedLogin(PG_URL, secretPassword);
 
     const engine = new SyncEngine({ syncUrl: badUrl, mode: 'manual' });
     try {
@@ -176,7 +181,7 @@ describeWithPg('SyncEngine — password redaction (Phase 4)', () => {
   it('status().lastError does not contain the raw password after a failed sync', async () => {
     activateFreshDevice();
     const secretPassword = `LEAK_TEST_${Date.now()}`;
-    const badUrl = `postgres://postgres:${secretPassword}@localhost:5432/engram_sync_test?sslmode=disable`;
+    const badUrl = withRejectedLogin(PG_URL, secretPassword);
 
     const engine = new SyncEngine({ syncUrl: badUrl, mode: 'manual' });
     try {

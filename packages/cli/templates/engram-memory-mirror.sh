@@ -38,7 +38,7 @@ case "$NAMESPACE_MODE" in
     if [ -z "$PROJECT" ]; then
       CWD=$(cd -- "${CWD:-.}" 2>/dev/null && pwd -L) || exit 0
       git_cmd=(git)
-      if command -v timeout >/dev/null 2>&1; then git_cmd=(timeout 0.5 git); fi
+      if command -v timeout >/dev/null 2>&1; then git_cmd=(timeout 3 git); fi
       if common_dir=$("${git_cmd[@]}" -C "$CWD" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) &&
           [[ "$common_dir" = /* || "$common_dir" = [A-Za-z]:/* ]]; then
         if [[ $("${git_cmd[@]}" --git-dir "$common_dir" rev-parse --is-bare-repository 2>/dev/null) = true ]]; then
