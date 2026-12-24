@@ -500,3 +500,40 @@ it('finishes a re-embed with a new model while searches run', async () => {
     actual.switchEmbeddingModel(model);
   }
 });
+
+it('edits a memory that holds half an emoji instead of retrying for good', async () => {
+  // SQLite returns half an emoji as other characters, so the stored text never equals the one read.
+  const { memory } = await brain.store({ content: 'The release party is on Friday \ud83d', type: 'semantic', concept: 'Party \ud83d' });
+  let calls = 0;
+  vi.mocked(embed).mockImplementation(async () => {
+    if (++calls > 5) throw new Error('the edit is retried without end');
+    return vector(0.9);
+  });
+  const edited = await brain.updateMemory(memory.id, { content: 'The release party is on Monday' });
+  expect(edited.content).toBe('The release party is on Monday');
+  expect(calls).toBe(1);
+
+  // A concurrent edit is still noticed: the vector must belong to the text that is stored.
+  calls = 0;
+  vi.mocked(embed).mockImplementation(async () => {
+    if (++calls === 1) getDb().update(schema.memories).set({ concept: 'Office \ud83d' }).where(eq(schema.memories.id, memory.id)).run();
+    return vector(0.8);
+  });
+  await brain.updateMemory(memory.id, { content: 'The release party is on Tuesday' });
+  expect(calls).toBe(2);
+});
+
+it('re-embeds a memory that holds half an emoji', async () => {
+  const { memory } = await brain.store({ content: 'The release party is on Friday \ud83d' });
+  getDb().update(schema.memories).set({ embeddingModel: 'other/model' }).where(eq(schema.memories.id, memory.id)).run();
+  expect(await brain.reEmbed()).toMatchObject({ total: 1, processed: 1, failed: 0 });
+});
+
+it('never cuts the automatic label through an emoji', async () => {
+  const content = `${'a'.repeat(59)}😀 is how the long build name of the release starts`;
+  const { memory } = await brain.store({ content });
+  expect(memory.concept).toBe('a'.repeat(59));
+  // A label that an earlier version cut through the emoji still follows the text.
+  getDb().update(schema.memories).set({ concept: `${'a'.repeat(59)}\ud83d` }).where(eq(schema.memories.id, memory.id)).run();
+  expect((await brain.updateMemory(memory.id, { content: 'The build has a short name' })).concept).toBe('The build has a short');
+});

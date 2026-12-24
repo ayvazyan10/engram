@@ -17,7 +17,7 @@ import { setImmediate as nextTurn } from 'timers/promises';
 import { and, desc, eq, gt, gte, inArray, isNull, like, lt, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
-import { assertSyncText, deleteAssembliesForMemories, releaseDatabase, getDatabaseConnection, getDb, schema, walCheckpoint } from './db/index.js';
+import { assertSyncText, cutText, deleteAssembliesForMemories, releaseDatabase, getDatabaseConnection, getDb, schema, walCheckpoint } from './db/index.js';
 import { resolveDbPath } from './db/adapter.js';
 import type { Memory, MemoryType, NewMemory, NewMemoryConnection, NewSession, RelationshipType } from './db/schema.js';
 import {
@@ -73,7 +73,7 @@ function extractConcept(content: string): string | null {
   if (text.length < 5 || !/[a-zA-Zа-яА-ЯёЁ]{3,}/.test(text)) return null;
   // Take first sentence or up to 60 chars
   const firstSentence = text.split(/[.!?\n]/)[0]?.trim() ?? text;
-  const label = firstSentence.slice(0, 60).trim();
+  const label = cutText(firstSentence, 60).trim();
   // Truncate to ~5 words
   const words = label.split(/\s+/).slice(0, 5).join(' ');
   return words.length >= 3 ? words : null;
@@ -88,15 +88,17 @@ function sameText(a: string, b: string): boolean {
   return plain(a) === plain(b);
 }
 
-/** A vector may be written only while its embedding inputs still match. */
-function unchangedEmbeddingInputs(memory: Memory): SQL {
-  return and(
-    eq(schema.memories.type, memory.type),
-    eq(schema.memories.content, memory.content),
-    sql`${schema.memories.concept} IS ${memory.concept}`,
-    sql`${schema.memories.triggerPattern} IS ${memory.triggerPattern}`,
-    sql`${schema.memories.actionPattern} IS ${memory.actionPattern}`,
-  )!;
+/**
+ * A vector may be written only while its embedding inputs still match. Compared
+ * as read, under the write lock: SQLite returns half an emoji as other
+ * characters, so a text bound to a query can differ from the row it came from.
+ */
+function writeIfSameText<T>(memory: Memory, live: SQL | undefined, write: () => T): T | undefined {
+  return getDb().transaction((tx) => {
+    const current = tx.select().from(schema.memories).where(live).get();
+    return current && (['type', 'content', 'concept', 'triggerPattern', 'actionPattern'] as const)
+      .every((field) => current[field] === memory[field]) ? write() : undefined;
+  }, { behavior: 'immediate' });
 }
 
 export type NamespaceMode = 'none' | 'filter' | 'isolated';
@@ -1483,7 +1485,9 @@ export class NeuralBrain {
       if (concept !== undefined) updates.concept = concept;
       if (summary !== undefined) updates.summary = summary;
       if (content !== undefined && content !== existing.content) {
-        if (concept === undefined && existing.concept === extractConcept(existing.content)) {
+        // Up to 0.21 an automatic label could end in half an emoji, which SQLite returns as U+FFFD.
+        if (concept === undefined
+          && (existing.concept?.replace(/\s*\uFFFD+$/, '') ?? null) === extractConcept(existing.content)) {
           updates.concept = extractConcept(content);
         }
         if (summary === undefined) updates.summary = null;
@@ -1502,10 +1506,9 @@ export class NeuralBrain {
         updates.embeddingDim = newVector.length;
         updates.embeddingModel = model;
       }
-      const memory = db.update(schema.memories).set({
-      this.assertInitialized();
+      const memory = writeIfSameText(existing, live, () => db.update(schema.memories).set({
         ...updates, updatedAt: editedAt(schema.memories.updatedAt, sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`), deviceId: deviceIdForWrite(),
-      }).where(and(live, unchangedEmbeddingInputs(existing))).returning().get();
+      }).where(live).returning().get());
       if (!memory) continue;
       if (newVector) {
         this.indexVector({
@@ -2307,7 +2310,8 @@ export class NeuralBrain {
         this.assertInitialized();
           try {
             this.checkIndexClaimBeforeWrite();
-            const updated = db
+            const live = and(eq(schema.memories.id, memory.id), isNull(schema.memories.archivedAt));
+            const updated = writeIfSameText(memory, live, () => db
               .update(schema.memories)
               .set({
                 embedding: embeddingBuf,
@@ -2316,10 +2320,9 @@ export class NeuralBrain {
                 updatedAt: editedAt(schema.memories.updatedAt, new Date().toISOString()),
                 deviceId: deviceIdForWrite(),
               })
-              .where(and(eq(schema.memories.id, memory.id),
-                unchangedEmbeddingInputs(memory), isNull(schema.memories.archivedAt)))
-              .run();
-            if (updated.changes !== 1) continue;
+              .where(live)
+              .run());
+            if (updated?.changes !== 1) continue;
 
             // Update in-memory vector index
             this.indexVector({

@@ -26,6 +26,11 @@ export function assertSyncText(fields: object): void {
   }
 }
 
+/** The first `max` characters without half an emoji at the end, which SQLite would return as other characters. */
+export function cutText(text: string, max: number): string {
+  return text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
+}
+
 /** Remove device-local recall history in the transaction archiving these memories. */
 export function deleteAssembliesForMemories(tx: Pick<DrizzleDb, 'delete'>, ids: string[]): void {
   tx.delete(schema.contextAssemblies).where(sql`exists (
