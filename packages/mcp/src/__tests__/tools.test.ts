@@ -151,6 +151,11 @@ describe('store_memory & search_memory', () => {
     }
   });
 
+  it('stores a memory without a type as a fact, which does not fade', async () => {
+    const stored = JSON.parse(await call('store_memory', { content: 'The user is allergic to penicillin' })) as { type: string };
+    expect(stored.type).toBe('semantic');
+  });
+
   it('rejects an out-of-range importance', async () => {
     await expectToolError('store_memory', { content: 'x', importance: 42 });
   });

@@ -18,8 +18,8 @@ function registerStoreMemory({ server, brain, ensureInitialized, syncEngine, cli
       description: 'Store durable facts, decisions, conventions, fixes, or user preferences in persistent memory, following the user\'s wishes about what to store.',
       inputSchema: z.strictObject({
         content: z.string().min(1).describe('The content to store as a memory'),
-        type: z.enum(['episodic', 'semantic', 'procedural']).optional().default('episodic')
-          .describe('Memory type: episodic (events/conversations), semantic (facts/knowledge), procedural (patterns/skills)'),
+        type: z.enum(['episodic', 'semantic', 'procedural']).optional().default('semantic')
+          .describe('Memory type: semantic (facts/knowledge, default), procedural (patterns/skills), episodic (events/conversations). Episodic memories fade and are archived when nobody recalls them.'),
         source: z.string().optional().describe('Source system storing this memory'),
         tags: z.array(z.string()).optional().describe('Tags for categorization'),
         importance: z.number().min(0).max(1).optional().describe('Importance score 0.0–1.0 (default varies by type)'),

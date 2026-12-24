@@ -430,7 +430,8 @@ Store any information as a persistent memory.
 ```
 Input:
   content     string   required  — nonempty text to store
-  type        string   optional  — 'episodic' | 'semantic' | 'procedural' (default: episodic)
+  type        string   optional  — 'episodic' | 'semantic' | 'procedural' (default: semantic)
+                                   episodic memories fade and are archived when nobody recalls them
   source      string   optional  — defaults to ENGRAM_SOURCE, then the MCP client's name, then 'mcp-client'
   tags        string[] optional  — categorization
   importance  float    optional  — 0.0–1.0
