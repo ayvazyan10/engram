@@ -138,6 +138,14 @@ describe('predictLoser', () => {
     expect(predictLoser(fromBackup, older, 'keep_newest')).toBe('new');
   });
 
+  it('keeps the text stored last when both are from the same date, whichever is named first', () => {
+    const said = { contentUpdatedAt: '2025-12-01T00:00:00.000Z' };
+    const [first, last] = [{ ...older, ...said }, { ...newer, ...said }];
+    expect([predictLoser(first, last, 'keep_newest'), predictLoser(last, first, 'keep_newest')]).toEqual(['old', 'old']);
+    const twin = { ...older, id: 'twin' };
+    expect([predictLoser(older, twin, 'keep_newest'), predictLoser(twin, older, 'keep_newest')]).toEqual(['old', 'old']);
+  });
+
   it('keeps the source on an importance tie', () => {
     expect(predictLoser({ ...older, importance: 0.5 }, { ...newer, importance: 0.5 }, 'keep_important')).toBe('new');
   });

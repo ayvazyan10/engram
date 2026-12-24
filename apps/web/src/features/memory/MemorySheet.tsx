@@ -6,7 +6,7 @@ import { Icon } from '../../shell/icons.js';
 import { api } from '../../lib/api.js';
 import { asMemoryRecord } from '../../hooks/useWebSocket.js';
 import { toPlainText, toReadableText } from '../../lib/plainText.js';
-import { formatDateTime, formatRelative, formatShortDate, textDate } from '../../lib/dates.js';
+import { compareTexts, formatDateTime, formatRelative, formatShortDate, textDate } from '../../lib/dates.js';
 import { useServerStats } from '../../lib/serverStats.js';
 import { projectLabel } from '../../lib/projects.js';
 import MemoryEdit from './MemoryEdit.js';
@@ -75,7 +75,7 @@ export function predictLoser(
 ): string | null {
   if (strategy === 'keep_both') return null;
   if (strategy === 'keep_important') return source.importance >= target.importance ? target.id : source.id;
-  const [newer, older] = Date.parse(textDate(source)) >= Date.parse(textDate(target)) ? [source, target] : [target, source];
+  const [newer, older] = compareTexts(source, target) > 0 ? [source, target] : [target, source];
   return strategy === 'keep_newest' ? older.id : newer.id;
 }
 

@@ -419,6 +419,7 @@ describe('indexed repository', () => {
       { id: 'dated-corrected', createdAt: old!, metadata: JSON.stringify({ contentUpdatedAt: today }) },
       { id: 'dated-plain', createdAt: middle! },
       { id: 'dated-from-backup', createdAt: today!, eventAt: old! },
+      { id: 'dated-from-backup-later', createdAt: today!.replace('10:00:00', '10:00:01'), eventAt: old! },
     ];
     try {
       for (const row of rows) {
@@ -427,7 +428,8 @@ describe('indexed repository', () => {
       }
       const { memories } = await codeMap({ op: 'where', query: 'helper', memory_limit: 10 });
       expect(memories!.filter((m) => m.id.startsWith('dated-')).map(({ id, createdAt, contentUpdatedAt }) => [id, createdAt, contentUpdatedAt])).toEqual([
-        ['dated-corrected', old, today], ['dated-plain', middle, undefined], ['dated-from-backup', today, old],
+        ['dated-corrected', old, today], ['dated-plain', middle, undefined],
+        ['dated-from-backup-later', today!.replace('10:00:00', '10:00:01'), old], ['dated-from-backup', today, old],
       ]);
     } finally {
       for (const { id } of rows) map.removeMemoryRefs(id);

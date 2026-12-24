@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { getDb, schema } from '../../../../packages/core/src/db/index.ts';
 import { tiersFor } from '../security/rateLimit.js';
+import { compareTexts } from '../../../web/src/lib/dates.ts';
 
 vi.mock('@engram-ai-memory/core', () => import('../../../../packages/core/src/index.ts'));
 vi.mock('../../../../packages/core/src/embedding/Embedder.ts', async (importOriginal) => ({
@@ -228,6 +229,24 @@ describe('Review API', () => {
     expect(edited.json()).toMatchObject({ createdAt: '2026-02-10T10:00:00.000Z', contentUpdatedAt: expect.stringContaining(new Date().toISOString().slice(0, 10)) });
     const { results } = (await app.inject({ method: 'POST', url: '/api/search', headers, payload: { query: 'shared', threshold: 0 } })).json();
     expect(results).toMatchObject([{ id: 'plain', contentUpdatedAt: edited.json().contentUpdatedAt }]);
+  });
+
+  it.each<[string, Partial<typeof schema.memories.$inferInsert>, Partial<typeof schema.memories.$inferInsert>]>([
+    ['the date of the text', { createdAt: '2026-03-01T10:00:00.000Z', eventAt: '2026-01-01T10:00:00.000Z' }, { createdAt: '2026-02-01T10:00:00.000Z' }],
+    ['the order of storing, for two facts of one session', { createdAt: '2026-03-01T10:00:00.000Z', eventAt: now.replace('2026', '2025') }, { createdAt: '2026-03-01T10:00:00.900Z', eventAt: now.replace('2026', '2025') }],
+    ['the id, when nothing else differs', { id: 'a' }, { id: 'z' }],
+  ])('page and server archive the same one of two memories, by %s', async (_rule, older, newer) => {
+    for (const swapped of [false, true]) {
+      getDb().delete(schema.memoryConnections).run(); getDb().delete(schema.memories).run();
+      const ids = [older.id ?? 'x-older', newer.id ?? 'b-newer'];
+      memory(ids[0]!, { type: 'semantic', ...older }); memory(ids[1]!, { type: 'semantic', ...newer });
+      const [source, target] = swapped ? [ids[1]!, ids[0]!] : [ids[0]!, ids[1]!];
+      edge('c', source, target, { relationship: 'contradicts' });
+      const [{ a, b }] = (await get('/api/review/contradictions')).json().items;
+      expect(compareTexts(a, b) < 0 ? a.id : b.id).toBe(ids[0]);
+      expect((await post('/api/contradictions/resolve', { sourceId: source, targetId: target, strategy: 'keep_newest' })).json())
+        .toMatchObject({ archivedId: ids[0], keptId: ids[1] });
+    }
   });
 
   it('does not return a secret on update errors or modify memory after a failed update', async () => {

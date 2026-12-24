@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
-import { CodeMap, codeMapLanguages, contentDates, defaultCodeMapPath, getDb, resolveDbPath } from '@engram-ai-memory/core';
+import { CodeMap, codeMapLanguages, compareStatements, contentDates, defaultCodeMapPath, getDb, resolveDbPath } from '@engram-ai-memory/core';
 import type { CodeNodeRef } from '@engram-ai-memory/core';
 import type { ToolContext } from './tools.ts';
 
@@ -246,16 +246,10 @@ export async function linkedMemories(
     columns: { id: true, content: true, type: true, createdAt: true, eventAt: true, metadata: true, namespace: true },
     where: (m, { and, inArray, isNull }) => and(inArray(m.id, ids), isNull(m.archivedAt)),
   });
-  const byId = new Map(rows.filter((m) => brain.canAccessNamespace(m.namespace))
-    .map((m) => [m.id, { id: m.id, content: m.content, type: m.type, ...contentDates(m) }]));
-  // Walk ids, not rows, so equal timestamps keep the ref order.
-  const live = ids
-    .flatMap((id) => {
-      const m = byId.get(id);
-      return m ? [{ ...m, ...matches.get(id)! }] : [];
-    })
-    .sort((a, b) => Number(a.file) - Number(b.file) || Number(a.inferred) - Number(b.inferred)
-      || (b.contentUpdatedAt ?? b.createdAt).localeCompare(a.contentUpdatedAt ?? a.createdAt));
+  const live = rows.filter((m) => brain.canAccessNamespace(m.namespace))
+    .sort((a, b) => compareStatements(b, a))
+    .map((m) => ({ id: m.id, content: m.content, type: m.type, ...contentDates(m), ...matches.get(m.id)! }))
+    .sort((a, b) => Number(a.file) - Number(b.file) || Number(a.inferred) - Number(b.inferred));
   const memories = live.slice(0, limit).map((m) => ({
     ...m, content: preview(m.content), file: m.file || undefined,
   }));

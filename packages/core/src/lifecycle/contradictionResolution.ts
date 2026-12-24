@@ -72,6 +72,17 @@ export function statementDate(memory: DatedMemory): string {
     ?? (eventAt !== null && Date.parse(eventAt) < Date.parse(createdAt) ? eventAt : createdAt);
 }
 
+/**
+ * Orders two memories by that date, the older one first. The facts of one session share its date, so
+ * equal dates go by the order they were stored in and then by id: the answer never depends on which
+ * memory is named first. The page has the same rule, `compareTexts` in apps/web/src/lib/dates.ts.
+ */
+export function compareStatements(a: DatedMemory & Pick<Memory, 'id'>, b: DatedMemory & Pick<Memory, 'id'>): number {
+  return Date.parse(statementDate(a)) - Date.parse(statementDate(b))
+    || Date.parse(a.createdAt) - Date.parse(b.createdAt)
+    || (a.id < b.id ? -1 : 1);
+}
+
 /** The same rule for an ORDER BY. */
 export function statementDateSql(): SQL {
   const { createdAt, eventAt, metadata } = schema.memories;
@@ -107,8 +118,7 @@ export function decideResolution(
   switch (strategy) {
     case 'keep_newest':
     case 'keep_oldest': {
-      const [newer, older] = Date.parse(statementDate(source)) >= Date.parse(statementDate(target))
-        ? [source, target] : [target, source];
+      const [newer, older] = compareStatements(source, target) > 0 ? [source, target] : [target, source];
       return strategy === 'keep_newest'
         ? { archivedId: older.id, keptId: newer.id }
         : { archivedId: newer.id, keptId: older.id };

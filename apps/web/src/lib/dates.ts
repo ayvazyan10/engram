@@ -20,6 +20,19 @@ export function textDate(memory: { createdAt: string; contentUpdatedAt?: string 
   return memory.contentUpdatedAt ?? memory.createdAt;
 }
 
+type DatedText = { id: string; createdAt: string; contentUpdatedAt?: string };
+
+/**
+ * Orders two memories by that date, the older text first. The facts of one session
+ * share its date, so equal dates go by the order they were stored in and then by id.
+ * Core archives by the same rule: `compareStatements` in lifecycle/contradictionResolution.ts.
+ */
+export function compareTexts(a: DatedText, b: DatedText): number {
+  return Date.parse(textDate(a)) - Date.parse(textDate(b))
+    || Date.parse(a.createdAt) - Date.parse(b.createdAt)
+    || (a.id < b.id ? -1 : 1);
+}
+
 /** Shared label for an invalid date, including the timeline's grouping bucket. */
 export const UNKNOWN_DATE_LABEL = 'Unknown date';
 

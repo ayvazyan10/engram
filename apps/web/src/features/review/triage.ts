@@ -1,5 +1,5 @@
 import { api, type ReviewItem, type ReviewPair, type ReviewQueue } from '../../lib/api.js';
-import { textDate } from '../../lib/dates.js';
+import { compareTexts } from '../../lib/dates.js';
 import { asMemoryRecord } from '../../hooks/useWebSocket.js';
 import { useMemoryStore } from '../../store/memoryStore.js';
 import type { Action } from './parts.js';
@@ -92,12 +92,10 @@ export async function settle(queue: ReviewQueue, item: ReviewItem, action: Actio
 
 export type BulkAction = 'dismiss' | 'pin' | 'archive' | 'tag';
 
-/** Of each pair, the one with the older and the one with the newer text. Equal
- *  times go by id, so every chain of pairs has one newest memory. */
+/** Of each pair, the one with the older and the one with the newer text. No two
+ *  are equal, so every chain of pairs has one newest memory. */
 function byAge({ a, b }: ReviewPair): { older: string; newer: string } {
-  const [at, bt] = [Date.parse(textDate(a)), Date.parse(textDate(b))];
-  const aFirst = at === bt ? a.id < b.id : at < bt;
-  return aFirst ? { older: a.id, newer: b.id } : { older: b.id, newer: a.id };
+  return compareTexts(a, b) < 0 ? { older: a.id, newer: b.id } : { older: b.id, newer: a.id };
 }
 
 function memoryIds(items: ReviewItem[]): string[] {

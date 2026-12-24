@@ -61,7 +61,7 @@ export function sessionLines(hits: SessionMemory[], source: string, now = Date.n
     const recent = created >= now - WEEK_MS && created <= now;
     if (!text || !(pinned || (recent && (handover || hit.importance >= 0.8)))) return [];
     return [{ hit, text, pinned, handover, mirror, recent, created }];
-  }).sort((a, b) => b.created - a.created || a.hit.id.localeCompare(b.hit.id));
+  }).sort((a, b) => b.created - a.created);
 
   const lines: string[] = [];
   const ids = new Set<string>();
@@ -97,7 +97,7 @@ async function recallContext(cwd: string | undefined, env: NamespaceEnv): Promis
   const { resolveNamespaceSettings }: typeof NamespaceModule = await import(namespaceModulePath);
   const { namespaceMode, namespace } = resolveNamespaceSettings(env, cwd);
   if (!namespace || namespaceMode === 'none') return '';
-  const { getDb, closeDb, resolveDbPath, statementDate } = await import('@engram-ai-memory/core');
+  const { compareStatements, getDb, closeDb, resolveDbPath, statementDate } = await import('@engram-ai-memory/core');
   const dbPath = resolveDbPath(env['ENGRAM_DB_PATH']);
   mkdirSync(path.dirname(dbPath), { recursive: true, mode: dbPath === resolveDbPath(undefined) ? 0o700 : undefined });
   const source = env['ENGRAM_SOURCE'] || 'mcp-client';
@@ -111,6 +111,7 @@ async function recallContext(cwd: string | undefined, env: NamespaceEnv): Promis
     });
     // The digest goes by the date from which a text holds: a handover kept up to date stays the latest.
     return sessionLines(memories.map((m) => ({ ...m, createdAt: statementDate(m) })), source);
+    memories.sort((a, b) => compareStatements(b, a));
   } finally {
     closeDb();
   }

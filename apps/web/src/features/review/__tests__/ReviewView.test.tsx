@@ -495,6 +495,16 @@ describe('Review: bulk', () => {
     expect(within(screen.getByRole('region', { name: 'Second memory' })).getByText(/^Oct 5, 2026/)).toBeInTheDocument();
   });
 
+  it('archives the text stored first when both are from the same session', async () => {
+    const said = { contentUpdatedAt: '2026-10-01T10:00:00.000Z' };
+    const first = memory('z1', 'The release is cut on Monday', { createdAt: '2026-10-05T10:00:00.000Z', ...said });
+    const last = memory('a1', 'The release is cut on Thursday', { createdAt: '2026-10-05T10:00:01.000Z', ...said });
+    for (const [a, b] of [[first, last], [last, first]] as const) {
+      const item = { ...pair(1), a, b, edgeId: a.id + b.id } as ReviewItem;
+      expect((await settleMany('contradictions', [item], 'archive', itemKey)).archiveIds).toEqual(['z1']);
+    }
+  });
+
   it('marks many as not contradictions in one batch, and reports any that failed', async () => {
     vi.mocked(api.bulkResolveContradictions).mockResolvedValueOnce({
       results: [{ ok: true }, { ok: false, error: 'busy' }], summary: { total: 2, resolved: 1, failed: 1 },
