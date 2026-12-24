@@ -50,7 +50,7 @@ engram import --dry-run < ~/.engram/engram-export.json
 engram import < ~/.engram/engram-export.json
 ```
 
-`-f ndjson` is also available. `engram import` reads JSON/NDJSON backups from stdin. It ignores original IDs and timestamps and reports new and merged records separately. For file imports use `engram import --from <format> <path>` with `markdown`, `chatgpt` or `claude`. `--dry-run` previews without writing.
+`-f ndjson` is also available. `engram import` reads JSON/NDJSON backups from stdin. It ignores original IDs and timestamps, stores the oldest memory first so the order survives, and reports new and merged records separately. A large import waits when the server's rate limit is reached, so it can take minutes. For file imports use `engram import --from <format> <path>` with `markdown`, `chatgpt` or `claude`. `--dry-run` previews without writing.
 
 Isolated mode also stores its vector cache in a namespace-specific file by appending a short namespace hash to `ENGRAM_INDEX_PATH`. This prevents one isolated process from loading another namespace's cached vectors.
 

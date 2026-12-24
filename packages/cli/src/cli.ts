@@ -153,7 +153,12 @@ async function api<T>(method: string, path: string, body?: unknown): Promise<T> 
     },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(`API ${res.status}: ${path}`);
+  if (!res.ok) {
+    throw Object.assign(new Error(`API ${res.status}: ${path}`), {
+      // Seconds until the rate limit resets. The import waits for it.
+      retryAfter: res.status === 429 ? Number(res.headers.get('retry-after')) || 60 : undefined,
+    });
+  }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
@@ -1414,6 +1419,9 @@ function parseStdinImport(input: string): ImportData {
       }
     }
   }
+  // An export lists the newest first. Store the oldest first: the server gives
+  // each record a new timestamp, and "latest" and keep_newest rely on their order.
+  memories.sort((a, b) => String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? '')));
   return { memories, parseFailures };
 }
 
@@ -1504,6 +1512,20 @@ async function readImport(format: string | undefined, file: string | undefined):
   return parseStdinImport(input);
 }
 
+/** Repeat a request the server's rate limit refused. Nothing was stored then. */
+async function waitOutRateLimit<T>(request: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await request();
+    } catch (err) {
+      const { retryAfter } = err as { retryAfter?: number };
+      if (!retryAfter || attempt === 5) throw err;
+      console.log(`  Rate limit reached. Continuing in ${retryAfter}s...`);
+      await new Promise((resolve) => setTimeout(resolve, retryAfter * 1000));
+    }
+  }
+}
+
 async function postImport(memories: ImportMemory[], batch: boolean) {
   let processed = 0;
   let merged = 0;
@@ -1523,10 +1545,10 @@ async function postImport(memories: ImportMemory[], batch: boolean) {
       }));
       // Stdin exports retain the single-record route: batch drops metadata/sessionId.
       if (batch) {
-        const { count } = await api<{ count: number }>('POST', '/api/memory/batch', { memories: records });
+        const { count } = await waitOutRateLimit(() => api<{ count: number }>('POST', '/api/memory/batch', { memories: records }));
         processed += count;
       } else {
-        const { deduplicated } = await api<{ deduplicated?: boolean }>('POST', '/api/memory', records[0]);
+        const { deduplicated } = await waitOutRateLimit(() => api<{ deduplicated?: boolean }>('POST', '/api/memory', records[0]));
         processed++;
         if (deduplicated) merged++;
       }

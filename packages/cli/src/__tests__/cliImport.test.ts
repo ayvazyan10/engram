@@ -23,6 +23,7 @@ let server: http.Server;
 let received: Array<Record<string, unknown>>;
 let requests: Array<{ method: string | undefined; url: string | undefined; size: number }>;
 let responseStatus: number;
+let refuseNext: number;
 
 const runImport = (input: string, args: string[] = []): Promise<{ status: number | null; stdout: string; stderr: string }> =>
   new Promise((resolve, reject) => {
@@ -45,11 +46,18 @@ beforeEach(async () => {
   received = [];
   requests = [];
   responseStatus = 201;
+  refuseNext = 0;
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'engram-import-'));
   server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (chunk: Buffer) => chunks.push(chunk));
     req.on('end', () => {
+      if (refuseNext > 0 && received.length === 1) {
+        refuseNext--;
+        res.writeHead(429, { 'Retry-After': '1' });
+        res.end('{}');
+        return;
+      }
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
       const records = req.url === '/api/memory/batch' ? body.memories as Array<Record<string, unknown>> : [body];
       received.push(...records);
@@ -94,6 +102,23 @@ describe('import', () => {
       { method: 'POST', url: '/api/memory', size: 1 },
       { method: 'POST', url: '/api/memory', size: 1 },
     ]);
+  });
+
+  it('waits out the rate limit instead of skipping the rest', async () => {
+    refuseNext = 2;
+    const result = await runImport(JSON.stringify({ memories: [{ content: 'a' }, { content: 'b' }, { content: 'c' }] }));
+
+    expect(result.status).toBe(0);
+    expect(received.map((record) => record.content)).toEqual(['a', 'b', 'c']);
+    expect(result.stdout.match(/Rate limit reached\. Continuing in 1s/g)).toHaveLength(2);
+    expect(result.stdout).toContain('Imported: 3  Skipped: 0');
+  });
+
+  it.each(['JSON', 'NDJSON'])('stores a newest-first %s export oldest first', async (format) => {
+    const memories = ['2026-03-01', '2026-02-01', '2026-01-01'].map((day) => ({ content: day, createdAt: `${day}T10:00:00.000Z` }));
+    await runImport(format === 'JSON' ? JSON.stringify({ memories }) : memories.map(memory).join('\n'));
+
+    expect(received.map((record) => record.content)).toEqual(['2026-01-01', '2026-02-01', '2026-03-01']);
   });
 
   it.each([
