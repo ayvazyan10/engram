@@ -1,4 +1,6 @@
-FROM node:22-alpine AS builder
+# Debian, not Alpine: the embedding runtime (onnxruntime-node) ships glibc
+# binaries only, and on Alpine every store, search and recall failed.
+FROM node:22-slim AS builder
 
 WORKDIR /app
 
@@ -19,7 +21,7 @@ RUN pnpm install --frozen-lockfile
 RUN pnpm turbo run build --filter=@engram-ai-memory/server...
 
 # ── Runtime stage ──────────────────────────────────────────────────────────────
-FROM node:22-alpine AS runtime
+FROM node:22-slim AS runtime
 
 WORKDIR /app
 
@@ -42,7 +44,10 @@ COPY --from=builder /app/packages/core/src/db/migrations/ ./packages/core/src/db
 COPY --from=builder /app/packages/core/drizzle.config.ts ./packages/core/
 
 # Run as an unprivileged user; /data holds the SQLite volume so it must be owned by it.
-RUN addgroup -S engram && adduser -S engram -G engram \
+# The ids are the ones the earlier Alpine image used, so an existing volume stays writable.
+# /data is also the home folder: the embedding model is cached in ~/.engram/models and
+# must survive a recreated container.
+RUN groupadd -r -g 101 engram && useradd -r -M -u 100 -g engram -d /data engram \
     && mkdir -p /data \
     && chown -R engram:engram /app /data
 USER engram

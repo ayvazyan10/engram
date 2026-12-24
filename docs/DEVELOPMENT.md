@@ -321,6 +321,8 @@ docker-compose logs -f api
 
 **All three publish on `127.0.0.1` only.** Binding them to every interface published an unauthenticated API — and a database whose password is in the compose file — on whatever network the host happens to be on. Exposing the API deliberately means setting `ENGRAM_API_KEY`, adding the public hostname to `ENGRAM_ALLOWED_HOSTS`, and only then changing the published address.
 
+The `api_data` volume holds the database and the embedding model, so the model is downloaded once, on the first store or search, and not again when the container is recreated.
+
 The Postgres password comes from the environment: `POSTGRES_PASSWORD` in your shell or a `.env` file, defaulting to `dev_password`. Set a real one before moving that port off loopback.
 
 `ENGRAM_API_KEY` is deliberately **not** templated as `${ENGRAM_API_KEY}` in the compose file — an unset variable would expand to an empty string, which the server now refuses to start with. Uncomment the line and set a real value instead.
