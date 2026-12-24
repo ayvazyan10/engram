@@ -413,7 +413,7 @@ Add to `~/.claude/settings.json`:
 }
 ```
 
-This standalone hook uses `jq` and `engram-store-session` directly. It reads `dbPath`, `namespace` and `namespaceMode` from the CLI config unless overridden by `ENGRAM_DB_PATH`, `ENGRAM_NAMESPACE` or `ENGRAM_NAMESPACE_MODE`; `ENGRAM_SOURCE` defaults to `mcp-client`. It takes the last 6000 characters of assistant text, skips summaries shorter than 20 characters and does not check the end reason. The bin stores an episodic memory at importance 0.6 tagged `session-summary`, `auto-stored` and `pending-distill`. The plugin’s SessionEnd uses the same bin and tags.
+This standalone hook uses `jq` and `engram-store-session` directly. It names the project like the MCP server does, then runs the package from your home folder, so a copy inside the project is never used. It reads `dbPath`, `namespace` and `namespaceMode` from the CLI config unless overridden by `ENGRAM_DB_PATH`, `ENGRAM_NAMESPACE` or `ENGRAM_NAMESPACE_MODE`; `ENGRAM_SOURCE` defaults to `mcp-client`. It takes the last 6000 characters of assistant text, skips summaries shorter than 20 characters and does not check the end reason. The bin stores an episodic memory at importance 0.6 tagged `session-summary`, `auto-stored` and `pending-distill`. The plugin’s SessionEnd uses the same bin and tags.
 
 ### Available MCP tools
 
@@ -869,7 +869,7 @@ base_url = "http://localhost:11435/v1"
 | `ENGRAM_API` | `http://localhost:4901` | Engram REST API URL |
 | `ENGRAM_API_KEY` | *(none)* | Sent as `X-API-Key` to the Engram REST API when set |
 | `ENGRAM_MAX_TOKENS` | `1500` | Max context tokens to inject (1–32000) |
-| `ENGRAM_MAX_BODY_BYTES` | `10485760` (10 MiB) | Ceiling on a buffered request body. Over it, the proxy answers `413 Payload Too Large` and destroys the socket rather than draining a body it has already refused. Raise it for large multimodal requests |
+| `ENGRAM_MAX_BODY_BYTES` | `10485760` (10 MiB) | Ceiling on a buffered chat or generate request body. Other paths, such as model uploads, are passed through at any size. Over it, the proxy answers `413 Payload Too Large` and destroys the socket rather than draining a body it has already refused. Raise it for large multimodal requests |
 | `ENGRAM_TOOL_RETRY` | `true` | Retry once when model misses a tool call (`false` to disable) |
 | `ENGRAM_UPSTREAM_TIMEOUT_MS` | `300000` | Per-request deadline in milliseconds (1–2147483647) against the upstream server |
 

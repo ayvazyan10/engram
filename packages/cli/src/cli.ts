@@ -1003,7 +1003,9 @@ program
     for (const client of clients) {
       const filename = AI_CLIENT_FILES[client];
       if (!filename) { warn(`Unknown client: ${client}. Valid: ${Object.keys(AI_CLIENT_FILES).join(', ')}, all`); continue; }
-      const filepath = path.join(cwd, filename);
+      // Cline also reads a folder of rule files under the same name.
+      const isFolder = fs.statSync(path.join(cwd, filename), { throwIfNoEntry: false })?.isDirectory();
+      const filepath = isFolder ? path.join(cwd, filename, 'engram.md') : path.join(cwd, filename);
 
       if (fs.existsSync(filepath)) {
         const existing = fs.readFileSync(filepath, 'utf8');
@@ -1262,11 +1264,20 @@ program
 
 // ─── store ───────────────────────────────────────────────────────────────────
 
+/** parseFloat reads "high" as NaN and "0,8" as 0. Both ended up stored as 0. */
+function zeroToOne(value: string): number {
+  const parsed = Number(value);
+  if (!value.trim() || !(parsed >= 0 && parsed <= 1)) {
+    throw new InvalidArgumentError('Expected a number between 0 and 1, for example 0.8.');
+  }
+  return parsed;
+}
+
 program
   .command('store <content>')
   .description('Store a new memory')
   .option('-t, --type <type>', 'Memory type: episodic, semantic, procedural', 'episodic')
-  .option('-i, --importance <n>', 'Importance score 0.0–1.0', parseFloat)
+  .option('-i, --importance <n>', 'Importance score 0.0–1.0', zeroToOne)
   .option('-s, --source <source>', 'Source identifier', 'cli')
   .option('-c, --concept <concept>', 'Concept label')
   .option('--tags <tags>', 'Comma-separated tags')
@@ -1300,7 +1311,7 @@ program
   .command('search <query>')
   .description('Semantic vector search')
   .option('-k, --top <n>', 'Number of results', (value) => positiveInteger(value, 50), 10)
-  .option('--threshold <n>', 'Minimum similarity', parseFloat, 0.45)
+  .option('--threshold <n>', 'Minimum similarity', zeroToOne, 0.45)
   .option('-t, --type <type>', 'Filter by type')
   .option('--json', 'Output as JSON')
   .action(async (query: string, opts) => {
@@ -1347,6 +1358,7 @@ interface BrainStats {
   graphNodes: number;
   graphEdges: number;
   namespace: string | null;
+  namespaceMode?: string;
   mixedEmbeddingModels?: {
     counts: { model: string | null; count: number }[];
     remediation: string;
@@ -1410,14 +1422,33 @@ program
     // The list route caps `limit` at 200 (ajv rejects anything larger with a
     // 400), so page through the whole store instead of asking for it in one go.
     const PAGE_SIZE = 200;
-    const memories: unknown[] = [];
-    for (let offset = 0; ; offset += PAGE_SIZE) {
-      const page = await api<{ count: number; memories: unknown[] }>(
-        'GET',
-        `/api/memory?limit=${PAGE_SIZE}&offset=${offset}`,
-      );
-      memories.push(...page.memories);
-      if (page.memories.length < PAGE_SIZE) break;
+    let memories: unknown[] = [];
+    for (let attempt = 1; ; attempt++) {
+      const found = new Map<string, unknown>();
+      const before = await api<BrainStats>('GET', '/api/stats');
+      // A server in filter mode reads its project and the global memories, but
+      // lists the global ones only on request.
+      const scopes = before.namespaceMode === 'filter' && before.namespace ? ['', '&global=true'] : [''];
+      for (const scope of scopes) {
+        for (let offset = 0; ; offset += PAGE_SIZE) {
+          const page = await api<{ memories: Array<{ id: string }> }>(
+            'GET',
+            `/api/memory?limit=${PAGE_SIZE}&offset=${offset}${scope}`,
+          );
+          for (const memory of page.memories) found.set(memory.id, memory);
+          if (page.memories.length < PAGE_SIZE) break;
+        }
+      }
+      memories = [...found.values()];
+      // A memory archived between two pages moves the rest up, and one of them
+      // slips past the page boundary. The counts before and after show it.
+      const { total } = await api<BrainStats>('GET', '/api/stats');
+      if (before.total === total && memories.length >= total) break;
+      if (attempt === 5) {
+        console.error(`  ! The store kept changing: exported ${memories.length} of ${total} memories. Run the export again when it is quiet.`);
+        process.exitCode = 1;
+        break;
+      }
     }
 
     if (opts.format === 'ndjson') {
@@ -1499,14 +1530,35 @@ function markdownBullets(input: string): string[] {
     .filter(Boolean);
 }
 
+function unquoteYaml(value: string): string {
+  try { return String(JSON.parse(value)); } catch { return value.replace(/^"(.*)"$/, '$1'); } // "C:\work"
+}
+
+/** Marks a line inside a code block: a private-use character no note contains. */
+const IN_CODE = '\uE000';
+
+/** So a shell comment in a code block is not read as a heading, nor a dash as a bullet. */
+function markCodeLines(input: string): string {
+  let fence = '';
+  return input.split('\n').map((line) => {
+    const marker = /^\s*(`{3,}(?!.*`)|~{3,})/.exec(line)?.[1] ?? '';
+    if (!fence) {
+      fence = marker;
+      return line;
+    }
+    if (marker.startsWith(fence) && line.trim() === marker) fence = '';
+    return IN_CODE + line;
+  }).join('\n');
+}
+
 function parseMarkdown(input: string, basename: string): ImportMemory[] {
   const record = (content: string, concept?: string): ImportMemory => ({
-    content, type: 'semantic', tags: ['import:markdown', basename], ...(concept ? { concept } : {}),
+    content: content.replaceAll(IN_CODE, ''), type: 'semantic', tags: ['import:markdown', basename], ...(concept ? { concept } : {}),
   });
   const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/.exec(input);
   if (frontmatter) {
     const rawName = /^name:[ \t]*(.+)$/m.exec(frontmatter[1] ?? '')?.[1]?.trim();
-    const name = rawName?.startsWith('"') ? String(JSON.parse(rawName))
+    const name = rawName?.startsWith('"') ? unquoteYaml(rawName)
       : rawName?.replace(/^'(.*)'$/, '$1').replace(/''/g, "'");
     const body = (frontmatter[2] ?? '').trim();
     return body ? [record(body, name)] : [];
@@ -1516,12 +1568,16 @@ function parseMarkdown(input: string, basename: string): ImportMemory[] {
   if (basename.toUpperCase() === 'MEMORY.MD' && indexLines.length > 0
     && indexLines.every((line) => /^- \[[^\]]+\]\([^)]*\.md\)(?:\s+[—–-].*)?$/.test(line))) return [];
   // Capturing the heading leaves alternating heading/body entries after the preamble.
-  const sections = input.split(/^#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*\r?$/m);
+  const sections = markCodeLines(input).split(/^(#{1,6}[ \t]+.+?)(?:[ \t]+#+)?[ \t]*\r?$/m);
   const preamble = markdownBullets(sections[0] ?? '').map((content) => record(content));
+  const level = (heading = ''): number => /^#*/.exec(heading)![0].length;
   return [...preamble, ...sections.flatMap((section, index) => {
     if (index === 0 || index % 2 === 0) return [];
+    const heading = section.slice(level(section)).trim();
     const content = sections[index + 1]?.trim();
-    return content ? [record(content, section.trim())] : [];
+    if (content) return [record(content, heading)];
+    // Without a body it is a rule of its own, or the title of the deeper headings below it.
+    return level(sections[index + 2]) > level(section) ? [] : [record(heading)];
   })];
 }
 
@@ -1574,9 +1630,14 @@ async function postImport(memories: ImportMemory[], batch: boolean) {
   let merged = 0;
   let skipped = 0;
   let firstError: string | undefined;
-  const size = batch ? 1000 : 1; // The batch route accepts at most 1000 records.
-  for (let offset = 0; offset < memories.length; offset += size) {
-    const group = memories.slice(offset, offset + size);
+  // The batch route accepts at most 1000 records, and the server at most 1 MiB per request.
+  const size = batch ? 1000 : 1;
+  for (let offset = 0, end = 0; offset < memories.length; offset = end) {
+    for (let bytes = 0; end < memories.length && end - offset < size; end++) {
+      bytes += Buffer.byteLength(JSON.stringify(memories[end]));
+      if (bytes > 900_000 && end > offset) break;
+    }
+    const group = memories.slice(offset, end);
     try {
       const records = group.map((m) => ({
         content: m.content, type: m.type ?? 'episodic', source: m.source ?? 'import',
