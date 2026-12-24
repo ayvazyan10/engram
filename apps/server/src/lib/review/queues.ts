@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { contentDates, DecayEngine, getDb, schema } from '@engram-ai-memory/core';
+import { contentDates, cosineSimilarity, DecayEngine, getDb, schema, unpackFP16 } from '@engram-ai-memory/core';
 import { and, eq, getTableColumns, gte, inArray, isNull } from 'drizzle-orm';
 import { brain } from '../../index.js';
 import { configuredScope } from '../scope.js';
@@ -8,6 +8,8 @@ import { redactField, scanSecrets, type Finding } from './secrets.js';
 type Memory = typeof schema.memories.$inferSelect;
 export type Scope = { namespace?: string; global?: 'true'; includeGlobal?: 'true' };
 export type DismissQueue = 'duplicates' | 'fading' | 'secrets';
+/** Two memories this alike are offered as near-duplicates. */
+const DUPLICATE = 0.95;
 export const dismissalKey = 'review.dismissed.v1';
 export function itemKey(queue: DismissQueue, ids: string[]): string {
   return JSON.stringify([queue, ...[...ids].sort()]);
@@ -35,6 +37,16 @@ export interface SingleItem {
 export interface ReviewSnapshot {
   fingerprint: string;
   contradictions: PairItem[]; duplicates: PairItem[]; fading: SingleItem[]; secrets: SingleItem[];
+}
+
+/** A link lasts and a text does not: how alike two memories are now, if their vectors can tell. */
+function currentSimilarity(a: string, b: string): number | undefined {
+  const [x, y] = [a, b].map((id) => getDb().select({ embedding: schema.memories.embedding, model: schema.memories.embeddingModel })
+    .from(schema.memories).where(eq(schema.memories.id, id)).get());
+  if (!x?.embedding || !y?.embedding || x.model !== y.model) return undefined;
+  const [v, w] = [x.embedding, y.embedding].map((stored) => unpackFP16(Buffer.from(stored as ArrayBuffer))) as [Float32Array, Float32Array];
+  // Rounded like the strength of the link.
+  return v.length === w.length ? Math.round(cosineSimilarity(v, w, v.length) * 100) / 100 : undefined;
 }
 
 function pair(a: MemoryLite, b: MemoryLite, edge: { id: string; strength: number }): PairItem {
@@ -65,7 +77,7 @@ export function reviewReader() {
     const visible = db.select({ id: schema.memories.id }).from(schema.memories).where(and(...conditions));
     const byId = new Map(rows.map((row) => [row.id, row]));
     const edges = db.select().from(schema.memoryConnections).where(and(
-      eq(schema.memoryConnections.relationship, 'relates_to'), gte(schema.memoryConnections.strength, 0.95),
+      eq(schema.memoryConnections.relationship, 'relates_to'), gte(schema.memoryConnections.strength, DUPLICATE),
       isNull(schema.memoryConnections.deletedAt), inArray(schema.memoryConnections.sourceId, visible),
       inArray(schema.memoryConnections.targetId, visible),
     )).orderBy(schema.memoryConnections.id).all().filter((e) => e.sourceId !== e.targetId && byId.has(e.sourceId) && byId.has(e.targetId));
@@ -105,9 +117,10 @@ export function reviewReader() {
     }
     result.fading.sort((a, b) => b.memory.importance - a.memory.importance || a.memory.id.localeCompare(b.memory.id));
     for (const edge of edges) {
-      if (!dismissed.has(itemKey('duplicates', [edge.sourceId, edge.targetId]))) {
-        result.duplicates.push(pair(lite.get(edge.sourceId)!, lite.get(edge.targetId)!, edge));
-      }
+      if (dismissed.has(itemKey('duplicates', [edge.sourceId, edge.targetId]))) continue;
+      const strength = currentSimilarity(edge.sourceId, edge.targetId) ?? edge.strength;
+      if (strength < DUPLICATE) continue;
+      result.duplicates.push(pair(lite.get(edge.sourceId)!, lite.get(edge.targetId)!, { id: edge.id, strength }));
     }
     for (const { edge, source, target } of contradictions) {
       if (lite.has(source.id) && lite.has(target.id)) result.contradictions.push(pair(lite.get(source.id)!, lite.get(target.id)!, edge));

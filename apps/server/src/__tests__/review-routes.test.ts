@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { eq, isNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { getDb, schema } from '../../../../packages/core/src/db/index.ts';
+import { packFP16 } from '../../../../packages/core/src/embedding/Embedder.ts';
 import { tiersFor } from '../security/rateLimit.js';
 import { compareTexts } from '../../../web/src/lib/dates.ts';
 
@@ -79,6 +80,21 @@ describe('Review API', () => {
     const secrets = (await get('/api/review/secrets')).json();
     expect(secrets.items[0]).toMatchObject({ kind: 'single', reason: 'possible-secret', retention: expect.any(Number), findings: expect.arrayContaining([expect.objectContaining({ rule: 'github-token', field: 'content', start: 7, end: 7 + secret.length, length: secret.length, preview: expect.stringContaining('****') })]) });
     expect((await get('/api/review/duplicates?limit=1&offset=1')).json().items[0].edgeId).toBe('dup2');
+  });
+
+  it('lists as duplicates what is alike now, not what was when it was stored (A2-10)', async () => {
+    const vector = (angle: number) => ({ embedding: packFP16(Float32Array.from({ length: 384 }, (_, i) => i === 0 ? Math.cos(angle) : i === 1 ? Math.sin(angle) : 0)),
+      embeddingDim: 384, embeddingModel: 'one' });
+    memory('port', vector(0)); memory('coffee', vector(1.3)); memory('port-too', vector(0.2)); memory('older-model', { ...vector(1.3), embeddingModel: 'two' });
+    edge('edited', 'port', 'coffee', { strength: 0.96 }); edge('still', 'port', 'port-too', { strength: 0.96 });
+    edge('unknown', 'port', 'older-model', { strength: 0.96 });
+    const { items, total } = (await get('/api/review/duplicates')).json();
+    expect(items.map((item: { edgeId: string; strength: number }) => [item.edgeId, item.strength])).toEqual([['still', 0.98], ['unknown', 0.96]]);
+    expect(total).toBe(2);
+    expect((await get('/api/review/summary')).json().duplicates).toBe(2);
+    // Edited back, it is a duplicate again.
+    getDb().update(schema.memories).set({ ...vector(0.1), content: 'edited back' }).where(eq(schema.memories.id, 'coffee')).run();
+    expect((await get('/api/review/duplicates')).json().total).toBe(3);
   });
 
   it('archives in favour of a memory only while that one is there (D2-03)', async () => {
