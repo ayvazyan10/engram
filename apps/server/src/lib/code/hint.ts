@@ -182,7 +182,7 @@ export async function codeHint(map: CodeMap, body: Hint, shown: Set<string>) {
       })();
       if (!match) continue;
       const { memories: [memory] } = await linkedMemories(map, brain, ns, match.targets, 1, false);
-      if (memory && !memory.file) match.line += `\n  memory ${memory.id.slice(0, 8)}: ${memory.content}`;
+      if (memory && !memory.file) match.line += `\n  memory ${memory.id.slice(0, 8)}: ${memory.concept ? `${memory.concept}: ` : ''}${memory.content}`;
       if (!firstInSession(key)) continue;
       names.add(name);
       lines.push(match.line);
