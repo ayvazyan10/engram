@@ -1529,11 +1529,21 @@ export class NeuralBrain {
     }
   }
 
-  async forget(id: string): Promise<void> {
+  /**
+   * Archive a memory. With `inFavourOf`, the memory kept instead of it, only
+   * while that one is there: another AI may have archived it meanwhile, and
+   * then neither would be left.
+   */
+  async forget(id: string, inFavourOf?: string): Promise<void> {
     this.assertInitialized();
     const resolvedId = this.resolveMemoryId(id);
     if (!resolvedId) throw new Error(`Memory not found: ${id}`);
-    await this.forgetResolved(resolvedId);
+    if (inFavourOf === undefined) await this.forgetResolved(resolvedId);
+    // Checked by the statement that archives, so no other process can come in between.
+    else if (inFavourOf === resolvedId || !await this.forgetResolved(resolvedId,
+      sql`EXISTS (SELECT 1 FROM memories AS kept WHERE kept.id = ${inFavourOf} AND kept.archived_at IS NULL)`)) {
+      throw new Error(`Memory not found: ${inFavourOf}`);
+    }
   }
 
   private async forgetResolved(id: string, condition?: SQL): Promise<boolean> {

@@ -43,6 +43,8 @@ interface Settlement {
   message: string;
   /** Sent after removal, with the same Undo window as the memory sheet. */
   archiveIds?: string[];
+  /** For each of them, the memory kept instead. */
+  keepIds?: string[];
 }
 
 /** Does one action on one item and says what happened, for the toast. */
@@ -51,6 +53,7 @@ export async function settle(queue: ReviewQueue, item: ReviewItem, action: Actio
     if (action === 'keepA' || action === 'keepB') {
       return {
         archiveIds: [action === 'keepA' ? item.b.id : item.a.id],
+        keepIds: [action === 'keepA' ? item.a.id : item.b.id],
         message: `Kept the ${action === 'keepA' ? 'first' : 'second'} memory. The other is archived.`,
       };
     }
@@ -150,6 +153,7 @@ export async function settleMany(
     return {
       removed: (all.length ? pairs : items).map(keyOf),
       archiveIds: all.length ? pairs.map((pair) => byAge(pair).older) : memoryIds(items),
+      ...(all.length ? { keepIds: pairs.map((pair) => byAge(pair).newer) } : {}),
       message: pairs.length
         ? `Kept the newer of ${plural(pairs.length, 'pair', 'pairs')}; the older ones are archived.`
         : `Archived ${plural(items.length, 'memory', 'memories')}.`,

@@ -363,7 +363,7 @@ export const analyticsRoutes: FastifyPluginAsync = async (app) => {
     },
   });
 
-  app.post<{ Body: { ids: string[] } }>('/memory/bulk/archive', {
+  app.post<{ Body: { ids: string[]; keep?: string[] } }>('/memory/bulk/archive', {
     schema: {
       tags: ['memory'],
       summary: 'Archive multiple memories at once',
@@ -385,16 +385,26 @@ export const analyticsRoutes: FastifyPluginAsync = async (app) => {
             maxItems: 1000,
             items: { type: 'string', minLength: 1 },
           },
+          // One for each id: the memory kept instead of it.
+          keep: {
+            type: 'array',
+            maxItems: 1000,
+            items: { type: 'string', minLength: 1 },
+          },
         },
       },
     },
     // Runs before the schema: Fastify's ajv coerces a scalar into a
     // single-element array and strips unknown keys, so neither {"ids":"abc"}
     // nor a stray extra key would be reported without this.
-    preValidation: strictObjectBody(['ids'], ['ids']),
-    handler: async (req) => {
+    preValidation: strictObjectBody(['ids', 'keep'], ['ids', 'keep']),
+    handler: async (req, reply) => {
       const db = getDb();
-      const { ids } = req.body;
+      const { ids, keep } = req.body;
+      if (keep && keep.length !== ids.length) {
+        return reply.code(400).send({ error: 'Bad Request', message: "'keep' must name one memory for each of 'ids'." });
+      }
+      const keptFor = new Map(keep?.map((id, i) => [ids[i]!, id]));
 
       // Resolve what is actually archivable first, in one query.
       // Exact ids only (brain.forget() would also accept prefixes). Unknown
@@ -407,17 +417,21 @@ export const analyticsRoutes: FastifyPluginAsync = async (app) => {
         .where(and(inArray(schema.memories.id, unique), isNull(schema.memories.archivedAt)));
 
       let archived = 0;
+      // Left alone, because the memory to keep instead is gone.
+      const refused: string[] = [];
       try {
         for (const row of rows) {
           if (!brain.canAccessNamespace(row.namespace)) continue;
+          const kept = keptFor.get(row.id);
           try {
-            await brain.forget(row.id);
+            await brain.forget(row.id, kept);
             archived++;
           } catch (err: unknown) {
             // A row can be archived by another caller between the lookup and
             // this call; the rest of the batch must still go through. Any other
             // failure (a busy database) must not read as "archived".
             if (!isMemoryNotFound(err)) throw err;
+            if (kept && (err as Error).message.endsWith(kept)) refused.push(row.id);
             req.log.warn({ err, id: row.id }, 'bulk archive skipped a memory');
           }
         }
@@ -425,7 +439,7 @@ export const analyticsRoutes: FastifyPluginAsync = async (app) => {
         if (archived > 0) notifySyncWrite();
       }
 
-      return { archived, total: ids.length };
+      return { archived, total: ids.length, ...(keep ? { refused } : {}) };
     },
   });
 };

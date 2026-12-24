@@ -645,6 +645,16 @@ it('names the project of a memory where several projects are read (A2-11)', asyn
   expect(await heads()).toEqual(['', ' · /code/blog', ' · /code/shop']);
 });
 
+it('archives a memory in favour of another one only while that one is there (D2-03)', async () => {
+  const [a, b] = [await brain.store({ content: 'One' }), await brain.store({ content: 'Two' })].map((r) => r.memory.id) as [string, string];
+  await brain.forget(a);
+  await expect(brain.forget(b, a)).rejects.toThrow(`Memory not found: ${a}`);
+  expect(brain.resolveMemoryId(b)).toBe(b);
+  const { memory: c } = await brain.store({ content: 'Three' });
+  await brain.forget(b, c.id);
+  expect(brain.resolveMemoryId(b)).toBeUndefined();
+});
+
 it('leaves pinned, protected and waiting memories out of a manual consolidation', async () => {
   for (const tag of ['pinned', 'protected', 'pending-distill', 'other', 'another']) {
     await brain.store({ content: `Note about ${tag}`, tags: [tag] });

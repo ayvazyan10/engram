@@ -7,7 +7,7 @@ import Toasts, { useToasts } from '../../../shell/Toasts.js';
 import ReviewView from '../ReviewView.js';
 import { flushDeferred, UNDO_MS } from '../../memory/deferredAction.js';
 import { settleMany } from '../triage.js';
-import { PAGE_SIZE, itemKey, useReviewStore } from '../queues.js';
+import { PAGE_SIZE, holdsAny, itemKey, useReviewStore } from '../queues.js';
 
 vi.mock('../../../lib/api.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../lib/api.js')>();
@@ -272,7 +272,8 @@ describe('Review: keyboard triage', () => {
     await waitFor(() => expect(toast()).toBe('Kept the second memory. The other is archived.'));
     expect(api.bulkArchive).not.toHaveBeenCalled();
     await act(async () => window.dispatchEvent(new Event('pagehide')));
-    expect(api.bulkArchive).toHaveBeenCalledWith(['a1'], true);
+    // The server archives it only while the kept one is still there.
+    expect(api.bulkArchive).toHaveBeenCalledWith(['a1'], true, ['b1']);
   });
 
   it('resolves "not a contradiction" with d as keep-both', async () => {
@@ -434,7 +435,7 @@ describe('Review: redact', () => {
     await screen.findByRole('button', { name: 'Undo' });
     expect(api.bulkArchive).not.toHaveBeenCalled();
     await act(async () => flushDeferred());
-    expect(api.bulkArchive).toHaveBeenCalledWith(['s2'], true);
+    expect(api.bulkArchive).toHaveBeenCalledWith(['s2'], true, undefined);
     await waitFor(() => expect(toast()).toBe('Archived.'));
   });
 });
@@ -578,6 +579,34 @@ describe('Review: deferred archive', () => {
     expect(api.bulkArchive).not.toHaveBeenCalled();
   });
 
+  it.each(['card', 'bulk'])('keeps the last living copy when the kept one was archived elsewhere, from a %s (D2-03)', async (how) => {
+    // An AI archived b1 while the queue was open.
+    vi.mocked(api.bulkArchive).mockImplementation(async (ids, _keepalive, keep) => ({
+      archived: 0, total: ids.length, refused: ids.filter((_, i) => keep?.[i] === (how === 'card' ? 'b1' : 'a1')),
+    }));
+    const twin = { ...pair(9), a: memory('a1', 'The app uses Postgres 1'), edgeId: 'e9' } as ReviewItem;
+    const other = { ...pair(8), a: memory('b1', 'The app uses MongoDB 1'), edgeId: 'e8' } as ReviewItem;
+    serve({ contradictions: how === 'card' ? [pair(1), twin, other] : [pair(1), pair(2)] });
+    view();
+    if (how === 'card') {
+      await screen.findByText('1 of 3');
+      press('2');
+    } else {
+      await screen.findByText('1 of 2');
+      press('x');
+      fireEvent.click(screen.getByRole('button', { name: 'Archive older' }));
+    }
+    await screen.findByRole('button', { name: 'Undo' });
+    act(() => useToasts.getState().dismiss());
+    await act(async () => flushDeferred());
+    expect(api.bulkArchive).toHaveBeenCalledWith(how === 'card' ? ['a1'] : ['b1'], true, how === 'card' ? ['b1'] : ['a1']);
+    expect(toast()).toBe('Not archived: the memory to keep is no longer there, so this one stays.');
+    // What is left can be decided; no card offers the archived one.
+    const { hiddenIds } = useMemoryStore.getState();
+    expect(useReviewStore.getState().queues.contradictions!.items.filter((item) => !holdsAny(item, hiddenIds)).map(itemKey)).toEqual(how === 'card' ? ['e9'] : ['e2']);
+    expect([...hiddenIds]).toEqual([how === 'card' ? 'b1' : 'a1']);
+  });
+
   it('waits six seconds to archive a secret, then sends once', async () => {
     go('/review/secrets');
     view();
@@ -589,7 +618,7 @@ describe('Review: deferred archive', () => {
     await act(async () => vi.advanceTimersByTimeAsync(UNDO_MS - 2));
     expect(api.bulkArchive).not.toHaveBeenCalled();
     await act(async () => vi.advanceTimersByTimeAsync(1));
-    expect(api.bulkArchive).toHaveBeenCalledExactlyOnceWith(['s1'], false);
+    expect(api.bulkArchive).toHaveBeenCalledExactlyOnceWith(['s1'], false, undefined);
     // Archived, it stays hidden, so no list that keeps its own rows shows it again.
     await act(async () => vi.advanceTimersByTimeAsync(1));
     expect(useMemoryStore.getState().hiddenIds.has('s1')).toBe(true);

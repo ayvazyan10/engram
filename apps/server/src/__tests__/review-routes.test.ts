@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { eq, isNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { getDb, schema } from '../../../../packages/core/src/db/index.ts';
 import { tiersFor } from '../security/rateLimit.js';
@@ -79,6 +79,18 @@ describe('Review API', () => {
     const secrets = (await get('/api/review/secrets')).json();
     expect(secrets.items[0]).toMatchObject({ kind: 'single', reason: 'possible-secret', retention: expect.any(Number), findings: expect.arrayContaining([expect.objectContaining({ rule: 'github-token', field: 'content', start: 7, end: 7 + secret.length, length: secret.length, preview: expect.stringContaining('****') })]) });
     expect((await get('/api/review/duplicates?limit=1&offset=1')).json().items[0].edgeId).toBe('dup2');
+  });
+
+  it('archives in favour of a memory only while that one is there (D2-03)', async () => {
+    for (const id of ['a', 'b', 'c', 'd', 'e']) memory(id);
+    await brain.forget('a');
+    const response = await post('/api/memory/bulk/archive', { ids: ['b', 'c', 'e'], keep: ['a', 'd', 'e'] });
+    expect(response.json()).toEqual({ archived: 1, total: 3, refused: ['b', 'e'] });
+    const live = getDb().select({ id: schema.memories.id }).from(schema.memories).where(isNull(schema.memories.archivedAt)).all().map((m) => m.id);
+    expect(live.sort()).toEqual(['b', 'd', 'e']);
+    expect((await post('/api/memory/bulk/archive', { ids: ['b', 'd'], keep: ['d'] })).statusCode).toBe(400);
+    expect((await post('/api/memory/bulk/archive', { ids: ['b'], keep: 'd' })).statusCode).toBe(400);
+    expect((await post('/api/memory/bulk/archive', { ids: ['b'] })).json()).toEqual({ archived: 1, total: 1 });
   });
 
   it('excludes archived ends, deleted edges, protected and unimportant memories', async () => {
