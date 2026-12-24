@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { z } from 'zod';
-import { contentDates, getDb } from '@engram-ai-memory/core';
+import { contentDates, getDb, memoryName } from '@engram-ai-memory/core';
+import type { Memory } from '@engram-ai-memory/core';
 import type { ToolContext } from './tools.ts';
 import { codeMapEnabled, getCodeMap, repoPath } from './codemap-tool.js';
 
@@ -11,6 +12,20 @@ export function registerMemoryTools(context: ToolContext): void {
   registerSearchMemory(context);
   registerRecallContext(context);
   registerAddKnowledge(context);
+}
+
+/**
+ * What a result says besides the text: the name it was stored under, unless the
+ * text begins with it, and its project where memories of several are returned.
+ */
+export function nameFields(
+  brain: ToolContext['brain'], memory: Pick<Memory, 'content' | 'concept' | 'triggerPattern' | 'actionPattern' | 'namespace'>,
+  crossNamespace?: boolean,
+): { concept?: string | undefined; namespace?: string | null } {
+  return {
+    concept: memoryName(memory),
+    ...(brain.readsAcrossProjects(crossNamespace) ? { namespace: memory.namespace } : {}),
+  };
 }
 
 function registerStoreMemory({ server, brain, ensureInitialized, syncEngine, clientSource }: ToolContext): void {
@@ -46,10 +61,10 @@ function registerStoreMemory({ server, brain, ensureInitialized, syncEngine, cli
       if (!codeRefs?.length) inferCodeRefs(result.memory, brain.getNamespace());
       const candidates = result.contradictions.contradictions;
       const existing = candidates.length ? await getDb().query.memories.findMany({
-        columns: { id: true, content: true, createdAt: true, eventAt: true, metadata: true },
+        columns: { embedding: false },
         where: (memories, { inArray }) => inArray(memories.id, candidates.map((c) => c.existingMemoryId)),
       }) : [];
-      const byId = new Map(existing.map((memory) => [memory.id, { content: memory.content, dates: contentDates(memory) }]));
+      const byId = new Map(existing.map((memory) => [memory.id, { content: memory.content, concept: memoryName(memory), dates: contentDates(memory) }]));
       const response = {
         id: result.memory.id, type: result.memory.type,
         importance: result.memory.importance, deduplicated: result.deduplicated ?? false,
@@ -62,6 +77,7 @@ function registerStoreMemory({ server, brain, ensureInitialized, syncEngine, cli
           contradictionCandidates: {
             count: candidates.length, items: candidates.map((c) => ({
               existingMemoryId: c.existingMemoryId,
+              concept: byId.get(c.existingMemoryId)?.concept,
               content: byId.get(c.existingMemoryId)?.content.slice(0, 500) ?? '',
               createdAt: null, ...byId.get(c.existingMemoryId)?.dates, confidence: c.confidence,
               signals: c.signals.map((s) => s.type), suggestedStrategy: c.suggestedStrategy,
@@ -132,7 +148,7 @@ function registerUpdateMemory({ server, brain, ensureInitialized, syncEngine }: 
 function registerSearchMemory({ server, brain, ensureInitialized }: ToolContext): void {
   server.registerTool(
     'search_memory', {
-      description: 'Search memories by semantic similarity for a specific fact, prior decision, or project detail. Results show the first 500 characters. contentUpdatedAt, when present, is the date the text is from and counts instead of createdAt. Pass a memory ID as the query to read the full text.',
+      description: 'Search memories by semantic similarity for a specific fact, prior decision, or project detail. Results show the first 500 characters. concept is the name a text was stored under, given when the text does not begin with it; namespace is its project, given when several projects are searched (null: global). contentUpdatedAt, when present, is the date the text is from and counts instead of createdAt. Pass a memory ID as the query to read the full text.',
       inputSchema: z.strictObject({
         query: z.string().describe('The search query, or a memory ID (or its first 8 characters) to read that memory in full'),
         topK: z.number().int().min(1).max(50).optional().describe('Number of results (default 10)'),
@@ -161,10 +177,13 @@ function registerSearchMemory({ server, brain, ensureInitialized }: ToolContext)
       const known = id && brain.resolveMemoryId(id.toLowerCase());
       if (known) {
         const rows = await getDb().query.memories.findMany({
-          columns: { id: true, type: true, content: true, summary: true, importance: true, source: true, createdAt: true, eventAt: true, metadata: true },
+          columns: { embedding: false },
           where: (m, { inArray }) => inArray(m.id, [known]),
         });
-        const results = rows.map(({ createdAt, eventAt, metadata, ...m }) => ({ ...m, ...contentDates({ createdAt, eventAt, metadata }) }));
+        const results = rows.map((m) => ({
+          id: m.id, type: m.type, ...nameFields(brain, m, crossNamespace), content: m.content, summary: m.summary,
+          importance: m.importance, source: m.source, ...contentDates(m),
+        }));
         return { content: [{ type: 'text', text: JSON.stringify({ count: results.length, results }) }] };
       }
       const memories = await brain.search(query, { topK: topK ?? limit ?? 10, threshold, types, since, until, tags, crossNamespace });
@@ -175,6 +194,7 @@ function registerSearchMemory({ server, brain, ensureInitialized }: ToolContext)
             results: memories.map((m) => ({
               id: m.id,
               type: m.type,
+              ...nameFields(brain, m, crossNamespace),
               content: m.content.slice(0, 500),
               summary: m.summary,
               importance: m.importance,

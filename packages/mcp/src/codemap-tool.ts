@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
-import { CodeMap, codeMapLanguages, compareStatements, contentDates, defaultCodeMapPath, getDb, resolveDbPath } from '@engram-ai-memory/core';
+import { CodeMap, codeMapLanguages, compareStatements, contentDates, defaultCodeMapPath, getDb, memoryName, resolveDbPath } from '@engram-ai-memory/core';
 import type { CodeNodeRef } from '@engram-ai-memory/core';
 import type { ToolContext } from './tools.ts';
 
@@ -243,12 +243,12 @@ export async function linkedMemories(
   if (!matches.size) return { memories: [], more: 0 };
   const ids = [...matches.keys()];
   const rows = await getDb().query.memories.findMany({
-    columns: { id: true, content: true, type: true, createdAt: true, eventAt: true, metadata: true, namespace: true },
+    columns: { embedding: false },
     where: (m, { and, inArray, isNull }) => and(inArray(m.id, ids), isNull(m.archivedAt)),
   });
   const live = rows.filter((m) => brain.canAccessNamespace(m.namespace))
     .sort((a, b) => compareStatements(b, a))
-    .map((m) => ({ id: m.id, content: m.content, type: m.type, ...contentDates(m), ...matches.get(m.id)! }))
+    .map((m) => ({ id: m.id, concept: memoryName(m), content: m.content, type: m.type, ...contentDates(m), ...matches.get(m.id)! }))
     .sort((a, b) => Number(a.file) - Number(b.file) || Number(a.inferred) - Number(b.inferred));
   const memories = live.slice(0, limit).map((m) => ({
     ...m, content: preview(m.content), file: m.file || undefined,

@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { contentDates, getDb, schema } from '@engram-ai-memory/core';
+import { contentDates, getDb, memoryName, schema } from '@engram-ai-memory/core';
 import { and, eq, isNull, or } from 'drizzle-orm';
 import { brain, realtime, notifySyncWrite } from '../index.js';
 import { isMemoryNotFound } from '../lib/notFound.js';
@@ -59,6 +59,7 @@ export const contradictionRoutes: FastifyPluginAsync = async (app) => {
           metadata: JSON.parse(c.edge.metadata || '{}'),
           source: {
             id: c.source.id,
+            concept: memoryName(c.source),
             content: c.source.content,
             type: c.source.type,
             importance: c.source.importance,
@@ -66,6 +67,7 @@ export const contradictionRoutes: FastifyPluginAsync = async (app) => {
           },
           target: {
             id: c.target.id,
+            concept: memoryName(c.target),
             content: c.target.content,
             type: c.target.type,
             importance: c.target.importance,

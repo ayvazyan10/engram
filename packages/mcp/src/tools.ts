@@ -3,7 +3,7 @@ import { statementDate } from '@engram-ai-memory/core';
 import type { NeuralBrain, SyncEngine, DecayPolicyConfig } from '@engram-ai-memory/core';
 import { z } from 'zod';
 import { partitionByExistence, forgetReport, hasMissingIds } from './forget.js';
-import { registerMemoryTools } from './memory-tools.js';
+import { nameFields, registerMemoryTools } from './memory-tools.js';
 import { codeMapEnabled, getCodeMap, registerCodeMap } from './codemap-tool.js';
 import type * as StoreModule from './store-session.ts';
 
@@ -246,8 +246,8 @@ function registerCheckContradictions({ server, brain, ensureInitialized }: ToolC
             contradictions: contradictions.map((c) => ({
               confidence: c.edge.strength,
               metadata: JSON.parse(c.edge.metadata || '{}'),
-              source: { id: c.source.id, content: c.source.content.slice(0, 200), type: c.source.type },
-              target: { id: c.target.id, content: c.target.content.slice(0, 200), type: c.target.type },
+              source: { id: c.source.id, ...nameFields(brain, c.source), content: c.source.content.slice(0, 200), type: c.source.type },
+              target: { id: c.target.id, ...nameFields(brain, c.target), content: c.target.content.slice(0, 200), type: c.target.type },
             })),
             message: contradictions.length > 0
               ? `${contradictions.length} unresolved contradiction(s)`
@@ -331,7 +331,7 @@ function registerListTags({ server, brain, ensureInitialized }: ToolContext): vo
               tag,
               count: memories.length,
               memories: memories.map((m) => ({
-                id: m.id, type: m.type, content: m.content.slice(0, 200),
+                id: m.id, type: m.type, ...nameFields(brain, m), content: m.content.slice(0, 200),
                 importance: m.importance, source: m.source,
               })),
             }),
@@ -509,7 +509,7 @@ const TASK_CONTENT_LIMIT = 6000;
 function registerGetContradictionTasks({ server, brain, ensureInitialized }: ToolContext): void {
   server.registerTool(
     'get_contradiction_tasks', {
-      description: 'Get unverified possible contradictions with up to 6000 characters per memory. Fetch a few pairs at a time (default 5). Similarity and heuristic signals are not proof of a conflict. contentUpdatedAt, when present, is the date the text is from (its last correction, or the session or event it was taken from) and counts instead of createdAt.',
+      description: 'Get unverified possible contradictions with up to 6000 characters per memory. Fetch a few pairs at a time (default 5). Similarity and heuristic signals are not proof of a conflict: facts with a different concept (the name they were stored under) can both be true. contentUpdatedAt, when present, is the date the text is from (its last correction, or the session or event it was taken from) and counts instead of createdAt.',
       inputSchema: z.strictObject({ limit: z.number().int().min(1).max(100).optional().default(5) }),
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     }, async ({ limit }) => {

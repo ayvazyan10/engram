@@ -18,6 +18,7 @@ import type { Memory, MemoryType } from '../db/schema.js';
 import { embed, getEmbeddingModelId, packFP16, unpackFP16 } from '../embedding/Embedder.js';
 import { KnowledgeGraph } from '../graph/KnowledgeGraph.js';
 import { contentDates, contentUpdatedAt, statementDate } from '../lifecycle/contradictionResolution.js';
+import { memoryName, memoryStatement } from '../memory/statement.js';
 import { scoreMemory } from './ImportanceScorer.js';
 import { cosineSimilarity, VectorSearch, type SearchResult } from './VectorSearch.js';
 import { hybridSearch } from './HybridSearch.js';
@@ -86,8 +87,12 @@ export interface RecallOptions {
 export interface RecalledMemory {
   id: string;
   type: MemoryType;
+  /** The name it was stored under, unless the content begins with it (see `memoryName`). */
+  concept?: string;
   content: string;
   summary: string | null;
+  /** Its project, when the recall covers several. A global memory has none. */
+  namespace?: string;
   score: number;
   similarity: number;
   source: string | null;
@@ -116,7 +121,7 @@ export interface RouteItem {
   via: 'vector' | 'graph';
   similarity: number;
   score: number;
-  /** Summary/content length used by recall's budget, excluding formatting. */
+  /** Length of the name with the summary or content, as used by recall's budget, excluding formatting. */
   chars: number;
   tokens: number;
   included: boolean;
@@ -203,6 +208,12 @@ export class ContextAssembler {
     if (options.types && !options.types.includes(record.type)) return false;
     return options.crossNamespace === true || (this.namespace === undefined && !this.includeGlobal)
       || record.namespace === this.namespace || (this.includeGlobal && record.namespace === null);
+  }
+
+  /** Whether the answer can hold memories of several projects. */
+  private acrossProjects(options: RecallOptions): boolean {
+    return options.namespace === undefined && options.global !== true
+      && (options.crossNamespace === true || (this.namespace === undefined && !this.includeGlobal));
   }
 
   /** Select, rank, budget and format using reads and embedding only. */
@@ -296,18 +307,21 @@ export class ContextAssembler {
     const maxChars = maxTokens * 4;
     let totalChars = 0;
     const selected: typeof scored = [];
+    const acrossProjects = this.acrossProjects(options);
     const selectedTexts = new Set<string>();
     const overBudget = new Set<string>();
 
     for (const item of scored) {
       if (filtered && selected.length >= topK) break;
-      const text = (item.record.summary ?? item.record.content).trim();
+      const said = statement(item.record).trim();
+      // The same words in another project are another fact.
+      const text = acrossProjects ? JSON.stringify([item.record.namespace, said]) : said;
       if (selectedTexts.has(text)) continue;
-      // formatContext emits `summary ?? content`, so budget against what is
+      // formatContext emits the same statement, so budget against what is
       // actually rendered. Skip (not break) oversized entries so smaller,
       // lower-ranked memories can still fill the budget, and always admit the
       // top-scored memory so recall never returns an empty context.
-      const charLen = (item.record.summary ?? item.record.content).length;
+      const charLen = statement(item.record).length;
       if (selected.length > 0 && totalChars + charLen > maxChars) {
         overBudget.add(item.record.id);
         continue;
@@ -320,7 +334,7 @@ export class ContextAssembler {
     const selectedIds = new Set(selected.map(({ record }) => record.id));
     const vectorIds = new Set(vectorResults.map(({ id }) => id));
     const items: RouteItem[] = scored.map(({ record, score, similarity }, index) => {
-      const chars = (record.summary ?? record.content).length;
+      const chars = statement(record).length;
       return {
         id: record.id,
         rank: index + 1,
@@ -338,7 +352,7 @@ export class ContextAssembler {
         ...(overBudget.has(record.id) ? { reason: 'over_budget' as const } : {}),
       };
     });
-    const context = formatContext(selected.map((s) => s.record), new Map(items.map((item) => [item.id, item])));
+    const context = formatContext(selected.map((s) => s.record), acrossProjects, new Map(items.map((item) => [item.id, item])));
 
     return {
       context,
@@ -346,11 +360,13 @@ export class ContextAssembler {
         id: s.record.id,
         ...contentDates(s.record),
         type: s.record.type as MemoryType,
+        concept: memoryName(s.record),
         content: s.record.content,
         summary: s.record.summary,
         score: s.score,
         similarity: s.similarity,
         source: s.record.source,
+        ...(acrossProjects && s.record.namespace ? { namespace: s.record.namespace } : {}),
       })),
       latencyMs: Date.now() - startTime,
       budget: { maxTokens, usedTokens: Math.ceil(totalChars / 4) },
@@ -380,7 +396,7 @@ export class ContextAssembler {
       const liveIds = new Set(rows.map((row) => row.id));
       const memories = plan.memories.filter((m) => liveIds.has(m.id));
       const context = memories.length === selected.length ? plan.context
-        : formatContext(selected.filter(({ record }) => liveIds.has(record.id)).map(({ record }) => record));
+        : formatContext(selected.filter(({ record }) => liveIds.has(record.id)).map(({ record }) => record), this.acrossProjects(options));
       if (options.touch === false) return { context, memories, latencyMs: plan.latencyMs };
 
       const now = new Date().toISOString();
@@ -436,7 +452,7 @@ export class ContextAssembler {
           phase,
           memory: plan.memories[index]!,
           rank: yielded.length,
-          contextSoFar: formatContext(yielded),
+          contextSoFar: formatContext(yielded, this.acrossProjects(plan.options)),
         };
       }
     }
@@ -445,7 +461,12 @@ export class ContextAssembler {
   }
 }
 
-function formatContext(memories: Memory[], items?: Map<string, RouteItem>): string {
+/** What recall says of a memory. */
+function statement(memory: Memory): string {
+  return memoryStatement(memory, memory.summary ?? memory.content);
+}
+
+function formatContext(memories: Memory[], acrossProjects: boolean, items?: Map<string, RouteItem>): string {
   if (memories.length === 0) return '';
 
   const sections: string[] = ['[NEURAL MEMORY CONTEXT]'];
@@ -459,7 +480,8 @@ function formatContext(memories: Memory[], items?: Map<string, RouteItem>): stri
     const date = shownDate(memory).slice(0, 10);
     // Of a coming event the date of the text is the day it was last told, not a correction of what happened.
     const corrected = contentUpdatedAt(memory)?.slice(0, 10) ?? date;
-    sections.push(`• [${memory.id.slice(0, 8)} · ${date}${corrected > date ? `, corrected ${corrected}` : ''}] ${source}${memory.summary ?? memory.content}`);
+    const project = acrossProjects && memory.namespace ? ` · ${memory.namespace}` : '';
+    sections.push(`• [${memory.id.slice(0, 8)} · ${date}${corrected > date ? `, corrected ${corrected}` : ''}${project}] ${source}${statement(memory)}`);
   };
 
   const episodic = memories.filter((m) => m.type === 'episodic');

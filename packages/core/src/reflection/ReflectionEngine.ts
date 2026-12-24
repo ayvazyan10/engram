@@ -9,6 +9,7 @@ import {
 } from '../lifecycle/configValidation.js';
 import type { NumericRange } from '../lifecycle/configValidation.js';
 import { statementDate } from '../lifecycle/contradictionResolution.js';
+import { memoryStatement } from '../memory/statement.js';
 import { getReflectionPrompt } from './prompts.js';
 
 export type ReflectionType = 'pattern' | 'knowledge_gap' | 'trend' | 'contradiction_summary';
@@ -224,7 +225,7 @@ export class ReflectionEngine {
       .map((m) => {
         const date = m.createdAt ? ` [${statementDate(m).slice(0, 10)}]` : '';
         const source = m.source ? ` (${m.source})` : '';
-        return `• [${m.type}]${date}${source}: ${m.content.slice(0, 200)}`;
+        return `• [${m.type}]${date}${source}: ${memoryStatement(m).slice(0, 200)}`;
       })
       .join('\n');
 

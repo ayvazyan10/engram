@@ -6,7 +6,7 @@ import { eq } from 'drizzle-orm';
 import { NeuralBrain, type StoreInput } from './NeuralBrain.ts';
 import { getDb, schema } from './db/index.ts';
 import { decideResolution, statementDate } from './lifecycle/contradictionResolution.ts';
-import { embed, unpackFP16 } from './embedding/Embedder.ts';
+import { embed, getEmbeddingModelId, packFP16, unpackFP16 } from './embedding/Embedder.ts';
 import { getDeviceId } from './sync/deviceId.ts';
 
 vi.mock('./embedding/Embedder.ts', async (importOriginal) => ({
@@ -537,13 +537,89 @@ it('consolidates every line with the date and tags of the sources, and leaves lo
     await brain.store({ content: part.join('\n'), tags: ['call', `call-${i}`, 'auto-stored'], eventAt: new Date(`2026-06-0${i + 1}T10:00:00Z`) });
   }
   const [summary] = await brain.consolidate();
-  expect(summary!.content.split('\n').sort()).toEqual([...lines].sort());
+  // An empty line shows where an event of several lines ends.
+  expect(summary!.content.split('\n').filter(Boolean).sort()).toEqual([...lines].sort());
   expect(summary!.eventAt).toBe('2026-06-03T10:00:00.000Z');
   expect((JSON.parse(summary!.tags) as string[]).sort()).toEqual(['call', 'call-0', 'call-1', 'call-2', 'consolidated']);
 
   for (const name of ['Anna', 'Boris', 'Clara']) await brain.store({ content: `${name}: ${'details '.repeat(25)}` });
   expect(await brain.consolidate()).toEqual([]);
   expect(getDb().select().from(schema.memories).all().filter((m) => m.type === 'episodic' && !m.archivedAt)).toHaveLength(3);
+});
+
+it.each<[string, Partial<StoreInput>, Partial<StoreInput>]>([
+  ['fact with another name', { type: 'semantic', concept: 'web-1' }, { type: 'semantic', concept: 'web-2' }],
+  ['event with another name', { type: 'episodic', concept: 'web-1' }, { type: 'episodic', concept: 'web-2' }],
+  ['rule with another trigger', { type: 'procedural', triggerPattern: 'the disk of web-1 is full', actionPattern: 'Clean it' }, { type: 'procedural', triggerPattern: 'the disk of web-2 is full', actionPattern: 'Clean it' }],
+  ['rule with another action', { type: 'procedural', triggerPattern: 'the disk is full', actionPattern: 'Clean it' }, { type: 'procedural', triggerPattern: 'the disk is full', actionPattern: 'Replace it' }],
+  ['fact that got a name', { type: 'semantic' }, { type: 'semantic', concept: 'web-2' }],
+])('stores the same text again for a %s, and only that (A2-08, B2-11)', async (_, first, second) => {
+  const content = 'Runs Debian 12 with nginx in front of two Node processes';
+  const one = await brain.store({ content, ...first });
+  const two = await brain.store({ content, ...second });
+  expect(two.deduplicated).toBeUndefined();
+  expect(await brain.store({ content, ...first })).toMatchObject({ deduplicated: true, memory: { id: one.memory.id } });
+  expect(await brain.store({ content: `${content}.`, ...second })).toMatchObject({ deduplicated: true, memory: { id: two.memory.id } });
+  // Both are told, each with what tells them apart.
+  expect(new Set((await bullets('Debian')).map((line) => line.split('] ').at(-1))).size).toBe(2);
+});
+
+it('takes a name the text begins with for the same statement as the text alone', async () => {
+  const { memory } = await brain.store({ content: 'web-1 runs Debian 12', type: 'semantic' });
+  expect(await brain.store({ content: 'web-1 runs Debian 12', type: 'semantic', concept: 'web-1' })).toMatchObject({ deduplicated: true, memory: { id: memory.id } });
+  await brain.updateMemory(memory.id, { concept: '' });
+  expect(await brain.store({ content: 'web-1 runs Debian 12', type: 'semantic' })).toMatchObject({ deduplicated: true, memory: { id: memory.id } });
+});
+
+it('recalls a named memory with its name, once (A2-02, B2-10)', async () => {
+  const texts = async () => (await bullets('servers')).map((line) => line.replace(/^• \[[^\]]*\] /, '')).sort();
+  await brain.store({ type: 'semantic', concept: 'web-1', content: 'May be restarted at any time' });
+  await brain.store({ type: 'semantic', concept: 'web-2', content: 'web-20 is its spare' });
+  await brain.store({ type: 'semantic', concept: 'web-3', content: '**Web-3** never restarts' });
+  await brain.store({ type: 'semantic', content: 'User: a text that got its label from Engram' });
+  await brain.store({ type: 'procedural', triggerPattern: 'the disk is full', actionPattern: 'Clean /var/log', content: 'Clean /var/log and tell Anna' });
+  await brain.store({ type: 'procedural', triggerPattern: 'a deploy fails', actionPattern: 'roll back', content: 'When a deploy fails, roll back.' });
+  expect(await texts()).toEqual([
+    '**Web-3** never restarts', 'User: a text that got its label from Engram', 'When a deploy fails, roll back.',
+    'the disk is full → Clean /var/log: Clean /var/log and tell Anna', 'web-1: May be restarted at any time', 'web-2: web-20 is its spare',
+  ]);
+  const { context, items, memories } = await brain.recall('servers', { touch: false }).then(async (r) => ({ ...r, ...await brain.explainRecall('servers') }));
+  // The dashboard finds a passage by its offset and length.
+  for (const item of items) expect(context[item.offset! + context.slice(item.offset!).indexOf('] ') + 2 + item.chars]).toBe('\n');
+  expect(memories.find((m) => m.content.startsWith('May be'))).toMatchObject({ concept: 'web-1' });
+});
+
+it('hands a possible conflict out with the names of both sides (A2-02)', async () => {
+  brain.updateContradictionConfig({ enabled: true });
+  await brain.store({ type: 'semantic', concept: 'web-1', content: 'The API listens on port 4901.' });
+  await brain.store({ type: 'semantic', concept: 'web-2', content: 'The API listens on port 4902.' });
+  const [task] = await brain.getContradictionTasks();
+  expect(task).toMatchObject({ source: { concept: 'web-2' }, target: { concept: 'web-1' } });
+  brain.getReflectionEngine().updateConfig({ minImportance: 0 });
+  await brain.store({ type: 'semantic', content: 'A third one' });
+  const prompt = (await brain.getReflectionTasks())[0]!.prompt;
+  expect(prompt).toContain(': web-1: The API listens on port 4901.');
+  expect(prompt).toContain(': A third one');
+});
+
+it('names the project of a memory where several projects are read (A2-11)', async () => {
+  const content = 'The API listens on port 4901.';
+  for (const namespace of ['/code/shop', '/code/blog', null]) await brain.store({ content, type: 'semantic', namespace });
+  const heads = async (options?: Parameters<NeuralBrain['recall']>[1]) => (await brain.recall('port', { touch: false, ...options })).context
+    .split('\n').filter((line) => line.startsWith('•')).map((line) => /^• \[\w{8} · [\d-]{10}(.*?)\] The API/.exec(line)![1]).sort();
+  // The same words in two projects are two statements.
+  expect(await heads({ crossNamespace: true })).toEqual(['', ' · /code/blog', ' · /code/shop']);
+  expect((await brain.recall('port', { touch: false, crossNamespace: true })).memories.map((m) => m.namespace).sort()).toEqual(['/code/blog', '/code/shop', undefined]);
+  expect(await heads()).toEqual(['']);
+  expect(await heads({ crossNamespace: true, namespace: '/code/shop' })).toEqual(['']);
+  expect((await brain.explainRecall('port', { crossNamespace: true })).context).toContain('· /code/shop] The API');
+  const chunks = [];
+  for await (const chunk of brain.recallStream('port', { crossNamespace: true })) chunks.push('contextSoFar' in chunk ? chunk.contextSoFar : chunk.context);
+  for (const text of chunks.slice(-2)) expect(text).toContain('· /code/shop] The API');
+  brain.shutdown();
+  brain = new NeuralBrain({ dbPath: join(directory, 'test.db'), contradictionConfig: { enabled: false } });
+  await brain.initialize();
+  expect(await heads()).toEqual(['', ' · /code/blog', ' · /code/shop']);
 });
 
 it('leaves pinned, protected and waiting memories out of a manual consolidation', async () => {

@@ -1324,15 +1324,17 @@ program
   .option('-t, --type <type>', 'Filter by type')
   .option('--json', 'Output as JSON')
   .action(async (query: string, opts) => {
-    const result = await api<{ count: number; results: Array<{ id: string; type: string; content: string; importance: number; source: string | null }> }>('POST', '/api/search', {
+    const result = await api<{ count: number; results: Array<{ id: string; type: string; content: string; concept: string | null; namespace: string | null; importance: number; source: string | null }> }>('POST', '/api/search', {
       query, topK: opts.top, threshold: opts.threshold, types: opts.type ? [opts.type] : undefined,
     });
     if (opts.json) { console.log(JSON.stringify(result.results, null, 2)); return; }
     if (result.count === 0) { console.log('No results.'); return; }
     console.log(`Found ${result.count} result(s):\n`);
+    const { memoryStatement } = await import('@engram-ai-memory/core');
     for (const m of result.results) {
-      console.log(`  ${m.id.slice(0, 8)}  [${m.type}]  imp=${m.importance?.toFixed?.(2) ?? '?'}  ${m.source ?? ''}`);
-      console.log(`    ${m.content.slice(0, 120).replace(/\n/g, ' ')}${m.content.length > 120 ? '...' : ''}\n`);
+      const text = memoryStatement(m);
+      console.log(`  ${m.id.slice(0, 8)}  [${m.type}]  imp=${m.importance?.toFixed?.(2) ?? '?'}  ${[m.source, m.namespace].filter(Boolean).join('  ')}`);
+      console.log(`    ${text.slice(0, 120).replace(/\n/g, ' ')}${text.length > 120 ? '...' : ''}\n`);
     }
   });
 

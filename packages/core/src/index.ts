@@ -12,11 +12,12 @@ export type { BrainConfig, NamespaceMode, StoreInput, StoreResult, SearchOptions
 export { EpisodicMemory } from './memory/EpisodicMemory.js';
 export { SemanticMemory } from './memory/SemanticMemory.js';
 export { ProceduralMemory } from './memory/ProceduralMemory.js';
+export { memoryName, memoryStatement, sameStatement } from './memory/statement.js';
 
 // Retrieval
 export { ContextAssembler } from './retrieval/ContextAssembler.js';
 export type { RecallOptions, RecallResult, RecallExplanation, RecallPlan, RouteItem, RecalledMemory, RecallChunk, RecallStreamComplete, RecallPhase } from './retrieval/ContextAssembler.js';
-export { VectorSearch } from './retrieval/VectorSearch.js';
+export { cosineSimilarity, VectorSearch } from './retrieval/VectorSearch.js';
 export {
   scoreMemory,
   computeImportanceAfterAccess,

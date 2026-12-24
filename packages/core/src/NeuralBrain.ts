@@ -31,6 +31,7 @@ import { deviceIdForWrite, getDeviceId } from './sync/deviceId.js';
 import { EpisodicMemory } from './memory/EpisodicMemory.js';
 import { ProceduralMemory } from './memory/ProceduralMemory.js';
 import { SemanticMemory } from './memory/SemanticMemory.js';
+import { memoryName, memoryStatement, sameStatement } from './memory/statement.js';
 import type { MemoryIndexSink, MemoryIndexWrite } from './memory/MemoryIndexSink.js';
 import { namespaceScope } from './memory/namespaceScope.js';
 import { DecayEngine } from './lifecycle/DecayEngine.js';
@@ -82,12 +83,6 @@ function extractConcept(content: string): string | null {
 
 /** The only model of the versions that did not record one. */
 const LEGACY_MODEL_ID = 'Xenova/all-MiniLM-L6-v2';
-
-/** Equal apart from white space and a final full stop. */
-function sameText(a: string, b: string): boolean {
-  const plain = (text: string) => text.replace(/\s+/g, ' ').trim().replace(/ ?\.$/, '');
-  return plain(a) === plain(b);
-}
 
 /** A vector may be written only while its embedding inputs still match. */
 function unchangedEmbeddingInputs(memory: Memory): SQL {
@@ -431,6 +426,11 @@ export class NeuralBrain {
       throw new Error('cross-namespace access is not allowed in isolated mode');
     }
     return this.namespaceMode === 'filter' && requested === true;
+  }
+
+  /** Whether a read covers several projects, so that every memory has to name its own. */
+  readsAcrossProjects(crossNamespace?: boolean): boolean {
+    return this.namespaceMode === 'none' || this.resolveCrossNamespace(crossNamespace);
   }
 
   /** Whether a database row is visible to this brain instance. */
@@ -1255,10 +1255,10 @@ export class NeuralBrain {
     // one vector, so every memory tied for closest counts.
     const existing = neighbours.filter((n) => n.similarity > neighbours[0]!.similarity - 1e-4)
       .map((n) => db.select().from(schema.memories).where(liveRow(n.id)).get())
-      // Similar is not the same: a changed name or weekday also scores above the
-      // threshold, and merging would drop the new text.
+      // Similar is not the same: another name or weekday also scores above the
+      // threshold, and merging would drop the new memory.
       .find((m) => m && this.canAccessNamespace(m.namespace) && m.type === record.type
-        && m.namespace === (record.namespace ?? null) && sameText(m.content, record.content));
+        && m.namespace === (record.namespace ?? null) && sameStatement(m, record));
     if (!existing) return undefined;
     const live = liveRow(existing.id);
     const oldTags: string[] = JSON.parse(existing.tags);
@@ -2512,9 +2512,12 @@ export class NeuralBrain {
     const pairs = await this.getContradictionPairs(undefined, limit, 0, undefined, 'candidate');
     return pairs.map(({ edge, source, target }) => {
       const metadata = JSON.parse(edge.metadata) as { signals?: string[]; suggestedStrategy?: ResolutionStrategy };
+      const side = (m: Memory) => ({
+        id: m.id, concept: memoryName(m), content: m.content, ...contentDates(m), source: m.source,
+        ...(this.readsAcrossProjects() ? { namespace: m.namespace } : {}),
+      });
       return {
-        source: { id: source.id, content: source.content, ...contentDates(source), source: source.source },
-        target: { id: target.id, content: target.content, ...contentDates(target), source: target.source },
+        source: side(source), target: side(target),
         confidence: edge.strength, signals: metadata.signals ?? [], suggestedStrategy: metadata.suggestedStrategy,
       };
     });
