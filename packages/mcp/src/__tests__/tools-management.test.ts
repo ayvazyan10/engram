@@ -57,6 +57,48 @@ describe('add_knowledge', () => {
     });
     expect(res).toMatch(/HNSW|stored|id/i);
   });
+
+  it('gives a fact back with its name, wherever an AI reads it (A2-02, B2-10, B2-11)', async () => {
+    const add = async (concept: string, content: string) => JSON.parse(await call('add_knowledge', { concept, content, tags: ['named'] })) as { id: string; message: string };
+    const debian = 'Runs Debian 12 with nginx in front of two Node processes, certificates renew by cron on Mondays.';
+    const [web1, web2] = [await add('web-1', debian), await add('web-2', debian)];
+    expect(web2.message).toBe('Knowledge stored');
+    expect(web2.id).not.toBe(web1.id);
+    await add('web-3', 'web-3 is switched off.');
+    const found = JSON.parse(await call('search_memory', { query: 'what runs on web-2?', tags: ['named'], threshold: 0 })) as { results: { id: string; concept?: string }[] };
+    const names = Object.fromEntries(found.results.map((m) => [m.id, m.concept]));
+    expect(names).toMatchObject({ [web1.id]: 'web-1', [web2.id]: 'web-2' });
+    expect(Object.values(names)).not.toContain('web-3');
+    expect(JSON.parse(await call('search_memory', { query: web2.id })).results).toEqual([expect.objectContaining({ id: web2.id, concept: 'web-2', content: debian })]);
+    expect(JSON.parse(await call('list_tags', { tag: 'named' })).memories).toContainEqual(expect.objectContaining({ id: web1.id, concept: 'web-1' }));
+    expect(await call('recall_context', { query: 'what runs on web-2?' })).toContain(`] web-2: ${debian}`);
+
+    await add('eu-west', 'The database listens on port 4901.');
+    const second = await add('us-east', 'The database listens on port 4902.');
+    const { tasks } = JSON.parse(await call('get_contradiction_tasks', { limit: 100 })) as { tasks: { source: { id: string }; target: { id: string } }[] };
+    const task = tasks.find((t) => t.source.id === second.id)!;
+    expect(task).toMatchObject({ source: { concept: 'us-east' }, target: { concept: 'eu-west' } });
+    await call('complete_contradiction_check', { sourceId: task.source.id, targetId: task.target.id, verdict: 'contradiction' });
+    expect(JSON.parse(await call('check_contradictions')).contradictions).toContainEqual(expect.objectContaining({
+      source: expect.objectContaining({ concept: 'us-east' }), target: expect.objectContaining({ concept: 'eu-west' }),
+    }));
+    const stored = JSON.parse(await call('store_memory', { content: 'The database listens on port 4903.' }));
+    expect(stored.contradictionCandidates.items).toContainEqual(expect.objectContaining({ existingMemoryId: second.id, concept: 'us-east' }));
+  });
+
+  it('says which project a result belongs to when several are searched (A2-11)', async () => {
+    const content = 'The ticket shop listens on port 4905.';
+    for (const namespace of ['/code/shop', '/code/blog']) await call('store_memory', { content, namespace });
+    await call('store_memory', { content, global: true });
+    const query = 'which port does the ticket shop listen on?';
+    const search = async (args: Record<string, unknown>) => (JSON.parse(await call('search_memory', { query, ...args })) as { results: { id: string; content: string; namespace?: string | null }[] })
+      .results.filter((m) => m.content === content);
+    const inAll = await search({ crossNamespace: true });
+    expect(inAll.map((m) => m.namespace).sort()).toEqual(['/code/blog', '/code/shop', null]);
+    expect(await call('recall_context', { query, crossNamespace: true })).toContain(` · /code/shop] ${content}`);
+    expect(await call('recall_context', { query, crossNamespace: true, progressive: true })).toContain(` · /code/blog] ${content}`);
+    if (brain.getNamespaceMode() === 'filter') for (const m of await search({})) expect(m).not.toHaveProperty('namespace');
+  });
 });
 
 describe('lifecycle tools', () => {

@@ -31,6 +31,7 @@ import { deviceIdForWrite, getDeviceId } from './sync/deviceId.js';
 import { EpisodicMemory } from './memory/EpisodicMemory.js';
 import { ProceduralMemory } from './memory/ProceduralMemory.js';
 import { SemanticMemory } from './memory/SemanticMemory.js';
+import { memoryName, memoryStatement, sameStatement } from './memory/statement.js';
 import type { MemoryIndexSink, MemoryIndexWrite } from './memory/MemoryIndexSink.js';
 import { namespaceScope } from './memory/namespaceScope.js';
 import { DecayEngine } from './lifecycle/DecayEngine.js';
@@ -40,7 +41,7 @@ import { DEFAULT_DECAY_CONFLICT_WINDOW_MS, mergePolicy } from './lifecycle/Decay
 import { readDedupThreshold, readEnvString } from './lifecycle/envConfig.js';
 import { ContradictionDetector } from './lifecycle/ContradictionDetector.js';
 import {
-  contentDates, decideResolution, statementDate, statementDateSql, withContentUpdatedAt, writeResolution,
+  compareStatements, contentDates, decideResolution, statementDate, statementDateSql, withContentUpdatedAt, writeResolution,
 } from './lifecycle/contradictionResolution.js';
 import type {
   Contradiction,
@@ -82,12 +83,6 @@ function extractConcept(content: string): string | null {
 
 /** The only model of the versions that did not record one. */
 const LEGACY_MODEL_ID = 'Xenova/all-MiniLM-L6-v2';
-
-/** Equal apart from white space and a final full stop. */
-function sameText(a: string, b: string): boolean {
-  const plain = (text: string) => text.replace(/\s+/g, ' ').trim().replace(/ ?\.$/, '');
-  return plain(a) === plain(b);
-}
 
 /**
  * A vector may be written only while its embedding inputs still match. Compared
@@ -433,6 +428,11 @@ export class NeuralBrain {
       throw new Error('cross-namespace access is not allowed in isolated mode');
     }
     return this.namespaceMode === 'filter' && requested === true;
+  }
+
+  /** Whether a read covers several projects, so that every memory has to name its own. */
+  readsAcrossProjects(crossNamespace?: boolean): boolean {
+    return this.namespaceMode === 'none' || this.resolveCrossNamespace(crossNamespace);
   }
 
   /** Whether a database row is visible to this brain instance. */
@@ -1265,10 +1265,10 @@ export class NeuralBrain {
     // one vector, so every memory tied for closest counts.
     const existing = neighbours.filter((n) => n.similarity > neighbours[0]!.similarity - 1e-4)
       .map((n) => db.select().from(schema.memories).where(liveRow(n.id)).get())
-      // Similar is not the same: a changed name or weekday also scores above the
-      // threshold, and merging would drop the new text.
+      // Similar is not the same: another name or weekday also scores above the
+      // threshold, and merging would drop the new memory.
       .find((m) => m && this.canAccessNamespace(m.namespace) && m.type === record.type
-        && m.namespace === (record.namespace ?? null) && sameText(m.content, record.content));
+        && m.namespace === (record.namespace ?? null) && sameStatement(m, record));
     if (!existing) return undefined;
     const live = liveRow(existing.id);
     const oldTags: string[] = JSON.parse(existing.tags);
@@ -1547,11 +1547,21 @@ export class NeuralBrain {
     }
   }
 
-  async forget(id: string): Promise<void> {
+  /**
+   * Archive a memory. With `inFavourOf`, the memory kept instead of it, only
+   * while that one is there: another AI may have archived it meanwhile, and
+   * then neither would be left.
+   */
+  async forget(id: string, inFavourOf?: string): Promise<void> {
     this.assertInitialized();
     const resolvedId = this.resolveMemoryId(id);
     if (!resolvedId) throw new Error(`Memory not found: ${id}`);
-    await this.forgetResolved(resolvedId);
+    if (inFavourOf === undefined) await this.forgetResolved(resolvedId);
+    // Checked by the statement that archives, so no other process can come in between.
+    else if (inFavourOf === resolvedId || !await this.forgetResolved(resolvedId,
+      sql`EXISTS (SELECT 1 FROM memories AS kept WHERE kept.id = ${inFavourOf} AND kept.archived_at IS NULL)`)) {
+      throw new Error(`Memory not found: ${inFavourOf}`);
+    }
   }
 
   private async forgetResolved(id: string, condition?: SQL): Promise<boolean> {
@@ -1713,22 +1723,22 @@ export class NeuralBrain {
     const results: Memory[] = [];
     let archivedAny = false;
 
-    for (const cluster of clusters) {
+    for (const members of clusters) {
       await nextTurn();
-      const contents = cluster.map((m) => m.content);
-      const concepts = cluster.map((m) => m.concept).filter(Boolean);
-      const concept = concepts[0] ?? extractConcept(contents.join('\n')) ?? 'Consolidated memory';
-
+      // As they happened: of two states of one thing, the summary tells the last one last.
+      const cluster = members.sort((a, b) => Date.parse(a.eventAt ?? a.createdAt) - Date.parse(b.eventAt ?? b.createdAt) || compareStatements(a, b));
       // Clamped, not asserted: this is derived from stored rows, and a database
       // written before importance was validated can hold values outside [0, 1].
       // A derivation must not be the thing that makes consolidation throw.
       const avgImportance = cluster.reduce((s, m) => s + (m.importance ?? 0.5), 0) / cluster.length;
       const importance = clampImportance(avgImportance + 0.1);
 
-      const summary = this.summarizeCluster(contents);
+      const summary = this.summarizeCluster(cluster);
       // The summary replaces its sources, and search_memory shows the first 500
       // characters of a hit. What does not fit stays as separate memories.
       if (!summary || summary.length > 500) continue;
+      // A label of one event would name the others as well, unless the text shows whose it is.
+      const concept = cluster.find((m) => m.concept && !memoryName({ content: summary, concept: m.concept }))?.concept ?? undefined;
       const sources = new Map(cluster.map((m) => [m.id, m]));
       const episodeIds = [...sources.keys()];
       const newest = (date: (m: Memory) => string) => new Date(Math.max(...cluster.map((m) => Date.parse(date(m)) || 0)));
@@ -1764,7 +1774,7 @@ export class NeuralBrain {
           const ids: unknown = metadata?.episodeIds;
           if (!Array.isArray(ids) || ids.length !== sources.size || new Set(ids).size !== sources.size
             || !ids.every((id) => sources.has(id))
-            || current.content !== this.summarizeCluster(ids.map((id) => sources.get(id)!.content))) return [];
+            || current.content !== this.summarizeCluster(ids.map((id) => sources.get(id)!))) return [];
         } else if (metadata?.episodesArchived === true) {
           // A retry completed our archive while store() was still returning.
           results.push(current);
@@ -1812,12 +1822,14 @@ export class NeuralBrain {
   }
 
   /**
-   * Summarize a cluster of memory contents via deterministic text dedup.
+   * One event after the other, each whole: a line without the lines around it
+   * says something else. Of equal events the last one stays, as it holds longest.
    * Engram runs no LLM; richer summarization is left to the AI connected to it.
    */
-  private summarizeCluster(contents: string[]): string {
-    const lines = contents.join('\n').split('\n').filter((l) => l.trim());
-    return [...new Set(lines)].join('\n');
+  private summarizeCluster(events: Memory[]): string {
+    const texts = events.map((m) => memoryStatement(m).trim()).filter(Boolean);
+    return texts.filter((text, i) => texts.lastIndexOf(text) === i)
+      .join(texts.some((text) => text.includes('\n')) ? '\n\n' : '\n');
   }
 
   /** Get the reflection engine instance */
@@ -2531,9 +2543,12 @@ export class NeuralBrain {
     const pairs = await this.getContradictionPairs(undefined, limit, 0, undefined, 'candidate');
     return pairs.map(({ edge, source, target }) => {
       const metadata = JSON.parse(edge.metadata) as { signals?: string[]; suggestedStrategy?: ResolutionStrategy };
+      const side = (m: Memory) => ({
+        id: m.id, concept: memoryName(m), content: m.content, ...contentDates(m), source: m.source,
+        ...(this.readsAcrossProjects() ? { namespace: m.namespace } : {}),
+      });
       return {
-        source: { id: source.id, content: source.content, ...contentDates(source), source: source.source },
-        target: { id: target.id, content: target.content, ...contentDates(target), source: target.source },
+        source: side(source), target: side(target),
         confidence: edge.strength, signals: metadata.signals ?? [], suggestedStrategy: metadata.suggestedStrategy,
       };
     });

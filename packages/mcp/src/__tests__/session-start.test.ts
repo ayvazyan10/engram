@@ -63,6 +63,23 @@ describe('buildRecallQuery', () => {
 
 describe('sessionLines', () => {
   const now = Date.parse(hit.createdAt);
+
+  it('shows a memory with the name it was stored under', async () => {
+    mocks.findMany.mockResolvedValue([
+      { ...hit, id: 'aaaaaaaa', concept: 'web-1', content: 'Port 4901. Behind the proxy.' }, { ...hit, id: 'bbbbbbbb', concept: 'web-2', content: 'Port 4901. Behind the proxy.' },
+      { ...hit, id: 'cccccccc', concept: 'web-3 is off', content: 'web-3 is off.' },
+      { ...hit, id: 'dddddddd', concept: 'Shop', content: 'Prices are next.', summary: 'Handover: prices.' },
+    ]);
+    const write = vi.fn();
+    await runSessionStart('{"cwd":"/work/shop"}', { ENGRAM_NAMESPACE_MODE: 'filter', ENGRAM_NAMESPACE: 'shop' }, write);
+    const { additionalContext } = JSON.parse(write.mock.calls[0]![0]).hookSpecificOutput;
+    expect(additionalContext.split('\n').sort()).toEqual([
+      'Latest handover:', 'Recent decisions (7 days):',
+      '[aaaaaaaa · 2026-11-21 · mcp-client] web-1: Port 4901.', '[bbbbbbbb · 2026-11-21 · mcp-client] web-2: Port 4901.',
+      '[cccccccc · 2026-11-21 · mcp-client] web-3 is off.', '[dddddddd · 2026-11-21 · mcp-client] Shop: Handover: prices.',
+    ].sort());
+  });
+
   const mirror = { ...hit, tags: '["memory-file:handover-project.md"]',
     content: '---\ntitle: Internal title\n---\nMirror body.', summary: 'Mirror summary.' };
 

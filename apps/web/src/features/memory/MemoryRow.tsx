@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { MemoryRecord } from '../../store/memoryStore.js';
-import { toPlainText } from '../../lib/plainText.js';
+import { namedText } from '../../lib/plainText.js';
 import { formatDateTime, formatRelative, textDate } from '../../lib/dates.js';
 import './memory.css';
 
@@ -70,7 +70,7 @@ export function MemoryRow({
   current?: boolean;
   onOpen: (id: string) => void;
 }) {
-  const text = toPlainText(record.content).slice(0, ROW_TEXT_MAX);
+  const text = namedText(record).slice(0, ROW_TEXT_MAX);
   return (
     <button type="button" className="mm-row" data-id={record.id} aria-current={current || undefined} onClick={() => onOpen(record.id)}>
       <TypeMark type={record.type} hollow={isReflection(record)} />

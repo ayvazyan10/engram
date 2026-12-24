@@ -49,6 +49,21 @@ export function toPlainText(value: string): string {
 }
 
 /**
+ * A memory's text with the name it was stored under, unless the text begins
+ * with it: "Port 4901" alone does not say of which server. An AI is told the
+ * same way, by `memoryStatement` in core.
+ */
+export function namedText({ concept, content }: { concept: string | null; content: string }, strip = toPlainText): string {
+  const text = strip(content);
+  const start = (value: string) => value.replace(/^\s*(?:User|Assistant):/i, '').replace(WHITESPACE, ' ').trim().replace(/^[^\p{L}\p{N}]+/u, '').toLowerCase();
+  const name = start((concept ?? '').replace(/\uFFFD+$/, ''));
+  const rest = start(content);
+  // "web-1" is not the name in "web-10 is gone". Engram's own labels are cut at 60 characters, even inside a word.
+  const told = rest.startsWith(name) && (name.length >= 59 || !/^[-_/]?[\p{L}\p{N}]/u.test(rest.slice(name.length)));
+  return !concept?.trim() || told ? text : `${strip(concept).trim()}: ${text}`;
+}
+
+/**
  * Markdown source → readable text that keeps its paragraphs and lists: the
  * same syntax stripped as `toPlainText`, but line breaks stay (runs of blank
  * lines become one) for a reader that shows the whole memory.

@@ -196,6 +196,8 @@ export interface ReviewPair {
   edgeId: string;
   strength: number;
   sharedWordRatio: number;
+  /** Name and full text are the same. The server compares them: the texts above are masked. */
+  identical: boolean;
 }
 
 export interface SecretFinding {
@@ -565,10 +567,11 @@ export const api = {
       body: JSON.stringify({ ids, tag }),
     }),
 
-  bulkArchive: (ids: string[], keepalive = false) =>
-    request<{ archived: number; total: number }>('/memory/bulk/archive', {
+  /** `keep` names for each id the memory kept instead. When that one is gone, the id comes back in `refused`. */
+  bulkArchive: (ids: string[], keepalive = false, keep?: string[]) =>
+    request<{ archived: number; total: number; refused?: string[] }>('/memory/bulk/archive', {
       method: 'POST',
-      body: JSON.stringify({ ids }),
+      body: JSON.stringify({ ids, keep }),
       keepalive,
     }),
 

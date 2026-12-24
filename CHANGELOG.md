@@ -51,9 +51,21 @@ Versioning: [Semantic Versioning](https://semver.org/)
 - Code map: an AI that works in a linked worktree and passes absolute paths gets answers for them, and its `code_refs` appear at the function they name.
 - Code map: `impact` finds what imports a Python file whose package lies under `src/`, `backend/` or another folder. It said that nothing depends on it. The map rebuilds itself at the next start or commit.
 - Code map: `who_calls`, `impact` and the Code page say how many callers they had to leave out because more than three definitions share the name (`unassigned`). They used to answer that nobody calls it.
+- One rule now says what a memory states: its name and its text. See [what a memory says](docs/ARCHITECTURE.md#what-a-memory-says).
+  - An AI is told the name of a fact it recalls. "May be restarted at any time" came back without "web-1", and two true facts about two servers looked like a conflict in which one had to go. Recall, search, conflict tasks, the session digest, reflection prompts, tag lists and the code map all give it now, as do `engram search` and the memory lists of the dashboard.
+  - The same text under another name, trigger or action is stored as its own memory. It was dropped, and the AI was told that the text already exists.
+  - Results from several projects say which project each one belongs to, and recall no longer leaves out a project because another one has the same text.
+  - A summary of old events tells whole events in the order they happened. It dropped every line that had occurred before, so three evening checks became one text with "ok" and "down" for both servers, and the last check was gone.
+- Review calls two memories identical only if they are. It said so about long notes that differ after 600 words, about texts that differ only in Markdown marks and about an old and a new password. The highlighter now finds a difference anywhere in a long note.
+- Review and "Archive older" archive a memory only while the one you keep is still there. If an AI or another device archived it meanwhile, yours stays and Review says so.
+- Near-duplicates are compared as they are now. A memory you rewrote no longer stays a duplicate of what it once resembled.
 
 ### Changed
 
+- MCP: `search_memory`, `list_tags`, `check_contradictions`, `get_contradiction_tasks`, the conflicts named by `store_memory` and code map answers carry `concept` when the text does not begin with it, and `namespace` when several projects are read. Recall shows `name: text`, and the project after the date.
+- API: `GET /api/contradictions` and the memories of a recall carry `concept` in the same way. Review pairs carry `identical`, and `strength` of a near-duplicate is its current similarity. `POST /api/memory/bulk/archive` takes `keep` and answers with `refused`.
+- The same text stored once with a name and once without gives two memories.
+- npm library: `memoryName()`, `memoryStatement()`, `sameStatement()` and `cosineSimilarity()` are exported. `forget(id, keptId)` archives only while the memory kept instead is there.
 - API and MCP: `contentUpdatedAt` comes with every dated memory whose text is not from the day it was stored: in search, recall, contradictions, Review, graph and code map answers. It counts instead of `createdAt`.
 - API and MCP: `since` and `until` find a corrected fact by the date of its correction. For events they still go by the day of the event.
 - API: `POST /api/memory` and `POST /api/memory/batch` accept `eventAt`. `engram import` sends it.

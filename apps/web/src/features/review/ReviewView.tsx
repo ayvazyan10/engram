@@ -34,7 +34,7 @@ function Num({ n }: { n: number }) {
 }
 
 function rowMeta(item: ReviewItem): string {
-  if (item.kind === 'pair') return item.sharedWordRatio >= 0.999 ? 'Identical words' : `${percent(item.sharedWordRatio)} shared words`;
+  if (item.kind === 'pair') return item.identical ? 'Identical words' : `${percent(item.sharedWordRatio)} shared words`;
   if (item.reason === 'possible-secret') {
     const n = item.findings?.length ?? 0;
     return `${n} ${n === 1 ? 'value' : 'values'} found`;
@@ -147,7 +147,7 @@ export default function ReviewView() {
       const hadFocus = cardRef.current?.contains(document.activeElement) ?? false;
       setBusy(true);
       try {
-        const { message, archiveIds } = await settle(queue, current, action);
+        const { message, archiveIds, keepIds } = await settle(queue, current, action);
         setLeaving(action);
         await new Promise((resolve) => setTimeout(resolve, exitDelay()));
         // Every other pair with the archived memory goes too, or a later card
@@ -156,7 +156,7 @@ export default function ReviewView() {
         const keys = [key, ...items.filter((item) => holdsAny(item, gone)).map(itemKey)];
         const undo = remove(queue, keys);
         setSelected((prev) => (keys.some((k) => prev.has(k)) ? new Set([...prev].filter((k) => !keys.includes(k))) : prev));
-        if (archiveIds) archiveMemories(archiveIds, message, undo);
+        if (archiveIds) archiveMemories(archiveIds, message, undo, keepIds);
         else showToast(message);
       } catch (err) {
         const status = err instanceof ApiError ? err.status : 0;
@@ -183,11 +183,11 @@ export default function ReviewView() {
       if (chosen.length === 0) return;
       setBusy(true);
       try {
-        const { removed, message, archiveIds } = await settleMany(queue, chosen, action, itemKey, tag);
+        const { removed, message, archiveIds, keepIds } = await settleMany(queue, chosen, action, itemKey, tag);
         const gone = new Set(archiveIds);
         const undo = remove(queue, [...removed, ...items.filter((item) => holdsAny(item, gone)).map(itemKey)]);
         setSelected(new Set());
-        if (archiveIds) archiveMemories(archiveIds, message, undo);
+        if (archiveIds) archiveMemories(archiveIds, message, undo, keepIds);
         else showToast(message);
       } catch (err) {
         showToast(`Could not do that: ${err instanceof Error ? err.message : 'Engram did not answer'}`);

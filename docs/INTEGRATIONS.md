@@ -451,7 +451,7 @@ Output:
 
 Check `codeRefsError` before retrying. A memory can be saved even when linking fails. Without explicit references Engram can infer links from the memory text.
 
-Use `global: true` for a memory that should be visible from every project; it takes precedence over `namespace`. Without either selector, the active namespace is used (global if unset). Candidate items carry `existingMemoryId`, a 500-character content excerpt, `createdAt`, `contentUpdatedAt` when the text is from another date, `confidence`, signal names and `suggestedStrategy`.
+Use `global: true` for a memory that should be visible from every project; it takes precedence over `namespace`. Without either selector, the active namespace is used (global if unset). Candidate items carry `existingMemoryId`, `concept` for a named memory, a 500-character content excerpt, `createdAt`, `contentUpdatedAt` when the text is from another date, `confidence`, signal names and `suggestedStrategy`.
 
 **Example usage in Claude Code:**
 > "Remember that the user's name is Alex and they prefer concise answers."
@@ -609,7 +609,7 @@ Output:
 
 #### `get_contradiction_tasks`
 
-Returns pending unverified pairs visible to the connected namespace. Optional `limit` is an integer from 1–100 (default 5). Fetch a few pairs at a time. Each task includes `source` and `target` with `id`, `content`, `truncated`, `createdAt`, `contentUpdatedAt` ([the date the text is from](ARCHITECTURE.md#the-date-a-text-is-from), only when it is not `createdAt`, and then the date that counts), and `source`, plus `confidence`, `signals`, and optional `suggestedStrategy` in a `{ tasks: [...] }` response. Each side contains up to the first 6000 UTF-16 code units of its memory in `content`. Its `truncated` flag is true when more text follows. Legacy detector edges are pending candidates too.
+Returns pending unverified pairs visible to the connected namespace. Optional `limit` is an integer from 1–100 (default 5). Fetch a few pairs at a time. Each task includes `source` and `target` with `id`, `concept` ([the name](ARCHITECTURE.md#what-a-memory-says), when the text does not begin with it), `content`, `truncated`, `createdAt`, `contentUpdatedAt` ([the date the text is from](ARCHITECTURE.md#the-date-a-text-is-from), only when it is not `createdAt`, and then the date that counts), and `source`, plus `confidence`, `signals`, and optional `suggestedStrategy` in a `{ tasks: [...] }` response. Each side contains up to the first 6000 UTF-16 code units of its memory in `content`. Its `truncated` flag is true when more text follows. Legacy detector edges are pending candidates too.
 
 #### `complete_contradiction_check`
 

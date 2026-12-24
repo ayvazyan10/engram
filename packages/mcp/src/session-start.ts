@@ -19,7 +19,8 @@ export function buildRecallQuery(cwd: string, branch = ''): string {
   return [path.basename(path.resolve(cwd)), branch.trim()].filter(Boolean).join(' ');
 }
 
-type SessionMemory = Pick<Memory, 'id' | 'content' | 'summary' | 'type' | 'tags' | 'source' | 'importance' | 'createdAt'>;
+type SessionMemory = Pick<Memory, 'id' | 'content' | 'summary' | 'type' | 'tags' | 'source' | 'importance' | 'createdAt'>
+  & { /** What the text alone would not say, see memoryName in core. */ name?: string | undefined };
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -53,10 +54,10 @@ export function sessionLines(hits: SessionMemory[], source: string, now = Date.n
       ? /^description:[ \t]*(.+)$/m.exec(hit.content)?.[1]?.trim().replace(/^(["'])(.*)\1$/, '$2') ?? '' : '';
     const body = mirror ? hit.content.replace(/^---\r?\n[\s\S]*?^---[ \t]*(?:\r?\n|$)/m, '')
       : fileMirror ? description : hit.summary ?? hit.content;
-    const text = body.trim().replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n');
+    const text = (hit.name && body.trim() ? `${hit.name}: ${body}` : body).trim().replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n');
     const pinned = tags.includes('pinned');
     const handover = mirror || tags.includes('handover') || tags.includes('handoff')
-      || /^hand(?:over|off)\b/i.test(text) || /^hand(?:over|off)\b/i.test(hit.content.trimStart());
+      || [text, body.trimStart(), hit.content.trimStart()].some((start) => /^hand(?:over|off)\b/i.test(start));
     const created = Date.parse(hit.createdAt.replace(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)$/, '$1T$2Z'));
     // Written on a computer whose clock is ahead, it can be from later than now.
     const recent = Math.abs(now - created) <= WEEK_MS;
@@ -98,7 +99,7 @@ async function recallContext(cwd: string | undefined, env: NamespaceEnv): Promis
   const { resolveNamespaceSettings }: typeof NamespaceModule = await import(namespaceModulePath);
   const { namespaceMode, namespace } = resolveNamespaceSettings(env, cwd);
   if (!namespace || namespaceMode === 'none') return '';
-  const { compareStatements, getDb, closeDb, resolveDbPath, statementDate } = await import('@engram-ai-memory/core');
+  const { compareStatements, getDb, closeDb, memoryName, resolveDbPath, statementDate } = await import('@engram-ai-memory/core');
   const dbPath = resolveDbPath(env['ENGRAM_DB_PATH']);
   mkdirSync(path.dirname(dbPath), { recursive: true, mode: dbPath === resolveDbPath(undefined) ? 0o700 : undefined });
   const source = env['ENGRAM_SOURCE'] || 'mcp-client';
@@ -106,13 +107,13 @@ async function recallContext(cwd: string | undefined, env: NamespaceEnv): Promis
     const memories = await getDb(dbPath).query.memories.findMany({
       columns: {
         id: true, content: true, summary: true, type: true, tags: true, source: true, importance: true,
-        createdAt: true, eventAt: true, metadata: true,
+        createdAt: true, eventAt: true, metadata: true, concept: true, triggerPattern: true, actionPattern: true,
       },
       where: (m, { sql }) => sql`${m.namespace} = ${namespace} AND ${m.archivedAt} IS NULL`,
     });
     // The digest goes by the date from which a text holds: a handover kept up to date stays the latest.
     memories.sort((a, b) => compareStatements(b, a));
-    return sessionLines(memories.map((m) => ({ ...m, createdAt: statementDate(m) })), source);
+    return sessionLines(memories.map((m) => ({ ...m, createdAt: statementDate(m), name: memoryName(m) })), source);
   } finally {
     closeDb();
   }

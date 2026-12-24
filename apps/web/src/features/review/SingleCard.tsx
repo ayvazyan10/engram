@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, type ReviewSingle, type SecretFinding } from '../../lib/api.js';
-import { toPlainText } from '../../lib/plainText.js';
+import { namedText, toPlainText } from '../../lib/plainText.js';
 import { ActButton, Keys, MemoryMeta, percent, type Action } from './parts.js';
 
 /** What each scanner rule found, in words. Unknown rules show their name. */
@@ -94,7 +94,7 @@ function FadingCard({ item, position, busy, onAct }: CardProps) {
       </p>
       <section className="rv-col rv-single" aria-label="Memory">
         <MemoryMeta memory={memory} />
-        <p className="rv-body">{toPlainText(memory.content)}</p>
+        <p className="rv-body">{namedText(memory)}</p>
         <div className="rv-meters">
           <Meter label="Importance" value={memory.importance} />
           <Meter label="Retention" value={retention} mark={threshold} />

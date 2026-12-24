@@ -51,7 +51,7 @@ brain.shutdown();
 - **Contradiction Detection** — Heuristics nominate possible conflicts for verification before resolution
 - **Embedding Upgradability** — Swap models, re-embed pipeline, model tracking
 - **Streaming Recall** — Progressive context assembly via async generator
-- **Batch Storage & Deduplication** — `storeBatch` embeds a batch together. Repeated same-type memories with the same text merge in the same namespace
+- **Batch Storage & Deduplication** — `storeBatch` embeds a batch together. Repeated same-type memories with the same name and text merge in the same namespace
 - **Index Persistence** — Reuse compatible cached vectors at startup. The [historical ~27× comparison](https://github.com/ayvazyan10/engram/blob/master/README.md#performance) used 1,000 memories and was not reproduced on 0.18.1
 - **Webhooks** — Subscribe to memory events (stored, forgotten, decayed, consolidated, contradiction, reflected)
 - **Tags & Collections** — Tag cloud, filter by tag, prefix-based collections
@@ -75,7 +75,7 @@ A citation such as `src/auth.ts:42` can link a memory to its enclosing symbol. I
 | `ENGRAM_INDEX_PATH` | `{dbPath}.index` with an explicit `dbPath` | Index persistence is off if neither path is configured. Isolated mode appends a namespace hash |
 | `ENGRAM_EMBEDDING_MODEL` | automatic | Existing databases prefer the most common model label among live vectors, falling back to `Xenova/all-MiniLM-L6-v2` if all are unlabelled. An explicit model takes effect at startup. Re-embed to convert old vectors. |
 | `ENGRAM_HYBRID_SEARCH` | off | `1` or `true` enables hybrid retrieval unless `hybridSearch` is set in `BrainConfig` |
-| `ENGRAM_DEDUP_THRESHOLD` | `0.97` | Minimum cosine similarity for a store-time merge of the same text (greater than 0, up to 1) |
+| `ENGRAM_DEDUP_THRESHOLD` | `0.97` | Minimum cosine similarity for a store-time merge of the same name and text (greater than 0, up to 1) |
 
 ## Embedding
 

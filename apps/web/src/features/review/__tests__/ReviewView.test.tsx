@@ -7,7 +7,7 @@ import Toasts, { useToasts } from '../../../shell/Toasts.js';
 import ReviewView from '../ReviewView.js';
 import { flushDeferred, UNDO_MS } from '../../memory/deferredAction.js';
 import { settleMany } from '../triage.js';
-import { PAGE_SIZE, itemKey, useReviewStore } from '../queues.js';
+import { PAGE_SIZE, holdsAny, itemKey, useReviewStore } from '../queues.js';
 
 vi.mock('../../../lib/api.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../lib/api.js')>();
@@ -44,6 +44,7 @@ function pair(n: number, a = `The app uses Postgres ${n}`, b = `The app uses Mon
     edgeId: `e${n}`,
     strength: 0.82,
     sharedWordRatio: 0.4,
+    identical: a === b,
   };
 }
 
@@ -135,6 +136,31 @@ describe('Review: queues and counts', () => {
     expect(within(first).getByText('Postgres').tagName).toBe('MARK');
     expect(within(screen.getByRole('region', { name: 'Second memory' })).getByText('MongoDB').tagName).toBe('MARK');
     expect(within(first).getByRole('link', { name: 'Open the first memory' })).toHaveAttribute('href', '#/review/contradictions?m=a1');
+  });
+
+  it.each<[string, Partial<ReviewMemory>, Partial<ReviewMemory>, string[]]>([
+    ['their names', { content: 'Port 4901', concept: 'web-1' }, { content: 'Port 4901', concept: 'web-2' }, ['web-1:', 'web-2:']],
+    ['Markdown marks', { content: 'Ignore **/dist** here' }, { content: 'Ignore /dist here' }, ['**/dist**', '/dist']],
+    ['the end of a long note', { content: 'word '.repeat(700) + 'done' }, { content: 'word '.repeat(700) + 'done and archived' }, ['and archived']],
+  ])('shows two notes that differ only in %s as different (D2-02)', async (_, a, b, marks) => {
+    serve({ duplicates: [{ ...pair(4), a: memory('a4', '', a), b: memory('b4', '', b), identical: false } as ReviewItem] });
+    go('/review/duplicates');
+    view();
+    expect(await screen.findByRole('heading', { name: 'Nearly the same note' })).toBeInTheDocument();
+    expect(Array.from(document.querySelectorAll('mark'), (mark) => mark.textContent)).toEqual(marks);
+    expect(screen.queryByText(/identical/i)).not.toBeInTheDocument();
+  });
+
+  it('does not call two notes identical whose only difference is hidden (D2-02)', async () => {
+    const hidden = { ...pair(4, 'Password: [REDACTED]', 'Password: [REDACTED]'), sharedWordRatio: 1, identical: false } as ReviewItem;
+    serve({ contradictions: [hidden], duplicates: [hidden] });
+    view();
+    expect(await screen.findByRole('heading', { name: 'These look like the same note' })).toBeInTheDocument();
+    expect(screen.getByText(/differ in something this card does not show/)).toBeInTheDocument();
+    go('/review/duplicates');
+    expect(await screen.findByRole('heading', { name: 'Nearly the same note' })).toBeInTheDocument();
+    expect(screen.getByText(/differ in something this card does not show/)).toBeInTheDocument();
+    expect(screen.queryByText(/identical/i)).not.toBeInTheDocument();
   });
 
   it('says when the two texts are identical, with nothing to highlight', async () => {
@@ -272,7 +298,8 @@ describe('Review: keyboard triage', () => {
     await waitFor(() => expect(toast()).toBe('Kept the second memory. The other is archived.'));
     expect(api.bulkArchive).not.toHaveBeenCalled();
     await act(async () => window.dispatchEvent(new Event('pagehide')));
-    expect(api.bulkArchive).toHaveBeenCalledWith(['a1'], true);
+    // The server archives it only while the kept one is still there.
+    expect(api.bulkArchive).toHaveBeenCalledWith(['a1'], true, ['b1']);
   });
 
   it('resolves "not a contradiction" with d as keep-both', async () => {
@@ -434,7 +461,7 @@ describe('Review: redact', () => {
     await screen.findByRole('button', { name: 'Undo' });
     expect(api.bulkArchive).not.toHaveBeenCalled();
     await act(async () => flushDeferred());
-    expect(api.bulkArchive).toHaveBeenCalledWith(['s2'], true);
+    expect(api.bulkArchive).toHaveBeenCalledWith(['s2'], true, undefined);
     await waitFor(() => expect(toast()).toBe('Archived.'));
   });
 });
@@ -578,6 +605,34 @@ describe('Review: deferred archive', () => {
     expect(api.bulkArchive).not.toHaveBeenCalled();
   });
 
+  it.each(['card', 'bulk'])('keeps the last living copy when the kept one was archived elsewhere, from a %s (D2-03)', async (how) => {
+    // An AI archived b1 while the queue was open.
+    vi.mocked(api.bulkArchive).mockImplementation(async (ids, _keepalive, keep) => ({
+      archived: 0, total: ids.length, refused: ids.filter((_, i) => keep?.[i] === (how === 'card' ? 'b1' : 'a1')),
+    }));
+    const twin = { ...pair(9), a: memory('a1', 'The app uses Postgres 1'), edgeId: 'e9' } as ReviewItem;
+    const other = { ...pair(8), a: memory('b1', 'The app uses MongoDB 1'), edgeId: 'e8' } as ReviewItem;
+    serve({ contradictions: how === 'card' ? [pair(1), twin, other] : [pair(1), pair(2)] });
+    view();
+    if (how === 'card') {
+      await screen.findByText('1 of 3');
+      press('2');
+    } else {
+      await screen.findByText('1 of 2');
+      press('x');
+      fireEvent.click(screen.getByRole('button', { name: 'Archive older' }));
+    }
+    await screen.findByRole('button', { name: 'Undo' });
+    act(() => useToasts.getState().dismiss());
+    await act(async () => flushDeferred());
+    expect(api.bulkArchive).toHaveBeenCalledWith(how === 'card' ? ['a1'] : ['b1'], true, how === 'card' ? ['b1'] : ['a1']);
+    expect(toast()).toBe('Not archived: the memory to keep is no longer there, so this one stays.');
+    // What is left can be decided; no card offers the archived one.
+    const { hiddenIds } = useMemoryStore.getState();
+    expect(useReviewStore.getState().queues.contradictions!.items.filter((item) => !holdsAny(item, hiddenIds)).map(itemKey)).toEqual(how === 'card' ? ['e9'] : ['e2']);
+    expect([...hiddenIds]).toEqual([how === 'card' ? 'b1' : 'a1']);
+  });
+
   it('waits six seconds to archive a secret, then sends once', async () => {
     go('/review/secrets');
     view();
@@ -589,7 +644,7 @@ describe('Review: deferred archive', () => {
     await act(async () => vi.advanceTimersByTimeAsync(UNDO_MS - 2));
     expect(api.bulkArchive).not.toHaveBeenCalled();
     await act(async () => vi.advanceTimersByTimeAsync(1));
-    expect(api.bulkArchive).toHaveBeenCalledExactlyOnceWith(['s1'], false);
+    expect(api.bulkArchive).toHaveBeenCalledExactlyOnceWith(['s1'], false, undefined);
     // Archived, it stays hidden, so no list that keeps its own rows shows it again.
     await act(async () => vi.advanceTimersByTimeAsync(1));
     expect(useMemoryStore.getState().hiddenIds.has('s1')).toBe(true);
