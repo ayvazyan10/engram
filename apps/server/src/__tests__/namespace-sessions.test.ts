@@ -79,3 +79,32 @@ describe('GET /api/sessions in filter mode', () => {
     expect(ids).not.toContain('foreign-session');
   });
 });
+
+describe('the dashboard\'s lists in filter mode (D-20)', () => {
+  it('leave global memories out by default and add them with includeGlobal', async () => {
+    const now = new Date().toISOString();
+    const base = { type: 'semantic' as const, importance: 0.8, createdAt: now, updatedAt: now };
+    getDb().insert(schema.memories).values([
+      { ...base, id: 'own', content: 'This app deploys on Friday', namespace: 'project-a' },
+      { ...base, id: 'shared', content: 'password: Hunter2-Blue-Sky', namespace: null },
+      { ...base, id: 'foreign', content: 'password: Hunter3-Blue-Sky', namespace: 'project-b' },
+    ]).run();
+    const read = async (path: string) => {
+      for (;;) {
+        const res = await app.inject({ method: 'GET', url: `/api/${path}` });
+        if (res.statusCode !== 503) { expect(res.statusCode, res.body).toBe(200); return res.json(); }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    };
+    const ids = (rows: { id: string }[]) => rows.map((row) => row.id).sort();
+    expect(ids((await read('memory')).memories)).toEqual(['own']);
+    expect(ids((await read('memory?includeGlobal=true')).memories)).toEqual(['own', 'shared']);
+    expect(ids((await read('map')).nodes)).toEqual(['own']);
+    expect(ids((await read('map?includeGlobal=true')).nodes)).toEqual(['own', 'shared']);
+    expect((await read('review/summary')).secrets).toBe(0);
+    expect((await read('review/summary?includeGlobal=true')).secrets).toBe(1);
+    expect((await read('analytics')).allTime.total).toBe(1);
+    expect((await read('analytics?includeGlobal=true')).allTime.total).toBe(2);
+    expect((await read('graph/edges?includeGlobal=true')).total).toBe(0);
+  });
+});

@@ -8,11 +8,12 @@ import { strictObjectBody, strictQueryString } from '../lib/strictBody.js';
 import { insertPoints, project, type Projection } from '../lib/map/project.js';
 import { regionGroups } from '../lib/map/regions.js';
 import { regionNames } from '../lib/map/names.js';
+import { configuredScope } from '../lib/scope.js';
 import { memoryFingerprint } from './scene.js';
 
 type Memory = typeof schema.memories.$inferSelect;
 type Edge = typeof schema.memoryConnections.$inferSelect;
-type Scope = { namespace?: string; global?: 'true' };
+type Scope = { namespace?: string; global?: 'true'; includeGlobal?: 'true' };
 export interface MapNode {
   id: string; x: number; y: number; type: Memory['type']; importance: number;
   retention: number; protected: boolean; createdAt: string; lastAccessedAt: string | null;
@@ -41,8 +42,8 @@ async function snapshot(scope: Scope): Promise<Snapshot> {
   const conditions = [isNull(schema.memories.archivedAt)];
   if (scope.namespace !== undefined) conditions.push(eq(schema.memories.namespace, scope.namespace));
   if (scope.global === 'true') conditions.push(isNull(schema.memories.namespace));
-  const namespace = brain.getNamespace();
-  if (namespace && scope.global !== 'true') conditions.push(eq(schema.memories.namespace, namespace));
+  const configured = scope.global === 'true' ? undefined : configuredScope(scope.includeGlobal === 'true');
+  if (configured) conditions.push(configured);
   const rows = db.select().from(schema.memories).where(and(...conditions)).orderBy(asc(schema.memories.id))
     .all().filter((row) => brain.canAccessNamespace(row.namespace));
   const visible = new Set(rows.map((row) => row.id));
@@ -101,11 +102,12 @@ function payload(cache: CachedMap): MapPayload {
   const names = regionNames(rows.map((r, i) => ({ tags: tags[i]!, concept: r.concept, content: r.content })), groups.map((g) => g.members));
   const nodes: MapNode[] = rows.map((row, i) => ({
     ...projection.points[i]!, type: row.type, importance: row.importance,
-    retention: decay.computeRetention(row, now), protected: decay.isProtected(row),
+    retention: decay.computeRetention(row, now), // Without the 24 hours after a recall: the map states lasting protection.
+    protected: decay.isProtected({ ...row, lastAccessedAt: null }),
     createdAt: row.createdAt, lastAccessedAt: row.lastAccessedAt, namespace: row.namespace, source: row.source,
     isReflection: row.source === 'reflection' || tags[i]!.some((tag) => tag.startsWith('reflection')),
     regionId: '', degree: 0, contradictCount: 0,
-    label: (row.concept ?? row.content).replace(/\s+/g, ' ').trim().slice(0, 80),
+    label: (row.concept || row.content).replace(/\s+/g, ' ').trim().slice(0, 80),
   }));
   const byId = new Map(nodes.map((n) => [n.id, n]));
   for (const edge of edges) {
@@ -146,7 +148,9 @@ function payload(cache: CachedMap): MapPayload {
 
 const querystring = {
   type: 'object', additionalProperties: false,
-  properties: { namespace: { type: 'string' }, global: { type: 'string', enum: ['true'] } },
+  properties: {
+    namespace: { type: 'string' }, global: { type: 'string', enum: ['true'] }, includeGlobal: { type: 'string', enum: ['true'] },
+  },
 };
 const MAX_CACHED_SCOPES = 8;
 
@@ -160,7 +164,7 @@ export const mapRoutes: FastifyPluginAsync = async (app) => {
     caches.set(key, cache);
     if (caches.size > MAX_CACHED_SCOPES) caches.delete(caches.keys().next().value!);
   };
-  const keyFor = (scope: Scope) => JSON.stringify([brain.getNamespaceMode(), brain.getNamespace(), scope.namespace, scope.global]);
+  const keyFor = (scope: Scope) => JSON.stringify([brain.getNamespaceMode(), brain.getNamespace(), scope.namespace, scope.global, scope.includeGlobal]);
   const start = (key: string, input: Snapshot, force = false) => {
     failures.delete(key);
     const work = runExclusive('map', async () => {
@@ -178,7 +182,7 @@ export const mapRoutes: FastifyPluginAsync = async (app) => {
 
   app.get<{ Querystring: Scope }>('/map', {
     schema: { tags: ['map'], summary: 'Get the Atlas memory map', querystring },
-    preValidation: strictQueryString(['namespace', 'global']),
+    preValidation: strictQueryString(['namespace', 'global', 'includeGlobal']),
     handler: async (req, reply) => {
       if (req.query.global === 'true' && brain.getNamespaceMode() === 'isolated') {
         return reply.code(400).send({ error: 'global access is not allowed in isolated mode' });
@@ -210,7 +214,7 @@ export const mapRoutes: FastifyPluginAsync = async (app) => {
       tags: ['map'], summary: 'Rebuild the Atlas map for this project scope', querystring,
       body: { type: 'object', additionalProperties: false, properties: {} },
     },
-    preValidation: [strictQueryString(['namespace', 'global']), async (req) => {
+    preValidation: [strictQueryString(['namespace', 'global', 'includeGlobal']), async (req) => {
       if (req.body === undefined) req.body = {};
     }, strictObjectBody([])],
     handler: async (req, reply) => {

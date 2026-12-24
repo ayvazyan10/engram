@@ -2,10 +2,11 @@ import { createHash } from 'node:crypto';
 import { DecayEngine, getDb, schema } from '@engram-ai-memory/core';
 import { and, eq, getTableColumns, gte, inArray, isNull } from 'drizzle-orm';
 import { brain } from '../../index.js';
+import { configuredScope } from '../scope.js';
 import { redactField, scanSecrets, type Finding } from './secrets.js';
 
 type Memory = typeof schema.memories.$inferSelect;
-export type Scope = { namespace?: string; global?: 'true' };
+export type Scope = { namespace?: string; global?: 'true'; includeGlobal?: 'true' };
 export type DismissQueue = 'duplicates' | 'fading' | 'secrets';
 export const dismissalKey = 'review.dismissed.v1';
 export function itemKey(queue: DismissQueue, ids: string[]): string {
@@ -55,8 +56,9 @@ export function reviewReader() {
     const conditions = [isNull(schema.memories.archivedAt)];
     if (scope.namespace !== undefined) conditions.push(eq(schema.memories.namespace, scope.namespace));
     if (scope.global === 'true') conditions.push(isNull(schema.memories.namespace));
-    const namespace = brain.getNamespace();
-    if (namespace && scope.global !== 'true') conditions.push(eq(schema.memories.namespace, namespace));
+    const includeGlobal = scope.includeGlobal === 'true';
+    const configured = scope.global === 'true' ? undefined : configuredScope(includeGlobal);
+    if (configured) conditions.push(configured);
     const { embedding: _embedding, ...columns } = getTableColumns(schema.memories);
     const rows = db.select(columns).from(schema.memories).where(and(...conditions)).orderBy(schema.memories.id).all()
       .filter((row) => brain.canAccessNamespace(row.namespace)).map((row) => ({ ...row, embedding: null }));
@@ -67,7 +69,9 @@ export function reviewReader() {
       isNull(schema.memoryConnections.deletedAt), inArray(schema.memoryConnections.sourceId, visible),
       inArray(schema.memoryConnections.targetId, visible),
     )).orderBy(schema.memoryConnections.id).all().filter((e) => e.sourceId !== e.targetId && byId.has(e.sourceId) && byId.has(e.targetId));
-    const contradictions = await brain.getContradictions(scope.namespace, undefined, 0, scope.global === 'true');
+    const contradictions = await brain.getContradictions(scope.namespace, undefined, 0,
+      // Undefined is core's own view: the configured project and the global memories.
+      includeGlobal && scope.global !== 'true' && scope.namespace === undefined ? undefined : scope.global === 'true');
     const dismissed = new Set(readDismissals());
     const policy = brain.getDecayPolicy();
     const decay = new DecayEngine(policy);

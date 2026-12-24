@@ -48,7 +48,7 @@ The Host check covers `/api/*`, `/mcp` and Socket.io handshakes. The dashboard s
 
 ### CORS and WebSocket origins
 
-Browser origins are allowlisted, not reflected. Defaults cover `http://localhost:{PORT}`, `http://127.0.0.1:{PORT}`, `:4902` and the Vite dev server on `:5173`; override with `ENGRAM_ALLOWED_ORIGINS`. Requests with **no** `Origin` (CLI, MCP, curl) are allowed. A disallowed origin is refused at the Socket.io handshake with a 403 before any transport exists. `/mcp` and non-GET `/api/*` requests with a disallowed Origin return `403` with `{ "error": "Forbidden origin" }`.
+Browser origins are allowlisted, not reflected. Defaults cover `http://localhost:{PORT}`, `http://127.0.0.1:{PORT}`, `:4902` and the Vite dev server on `:5173`; override with `ENGRAM_ALLOWED_ORIGINS`. The dashboard's own address is always allowed: an Origin whose host and port equal the checked `Host` header passes. Requests with **no** `Origin` (CLI, MCP, curl) are allowed. A disallowed origin is refused at the Socket.io handshake with a 403 before any transport exists. `/mcp` and non-GET `/api/*` requests with a disallowed Origin return `403` with `{ "error": "Forbidden origin" }`.
 
 ### Rate limits
 
@@ -191,6 +191,7 @@ Every number under `windowed` is computed over `window` — the last `days` UTC 
 |---|---|---|
 | `days` | integer 1–365 | Length of the window in UTC calendar days, default 30 |
 | `global` | `true` | Only null-namespace memories; rejected in isolated mode |
+| `includeGlobal` | `true` | On a server with a fixed `ENGRAM_NAMESPACE` in filter mode, also the global memories its AIs receive; no effect in the other modes |
 
 Any other key is a `400` rather than being ignored — `?day=90`, one letter short, used to return `200` with a 30-day window the caller read as 90.
 
@@ -341,6 +342,8 @@ The Claude Code PostToolUse hook posts semantic memories with source `claude-cod
 | `triggerPattern`, `actionPattern` | string | — | Procedural trigger and action |
 | `namespace` | string or null | — | Override the write namespace (`null` for global). Isolated mode returns `400` for a conflicting override |
 
+`null` in any other optional field means "not set": the default applies.
+
 **Request**
 ```json
 {
@@ -412,7 +415,7 @@ Bulk store memories in order. Each store commits separately.
 
 The legacy `contradictions` field reports how many stored memories nominated candidates across the batch. MCP `get_contradiction_tasks` returns pending pairs; `GET /api/contradictions` returns only confirmed pairs.
 
-Each item requires nonempty `content`. Optional fields are `type` (default `episodic`), `source`, `importance` (0–1), `tags` (string array), `concept`, and `namespace` (string). Isolated mode checks the entire batch for a conflicting namespace before writing and returns `400` on a mismatch.
+Each item requires nonempty `content`. Optional fields are `type` (default `episodic`), `source`, `importance` (0–1), `tags` (string array), `concept`, and `namespace` (string or null, `null` for global). As on `POST /api/memory`, `null` in any other optional field means "not set". Isolated mode checks the entire batch for a conflicting namespace before writing and returns `400` on a mismatch.
 
 The batch is embedded together and stored in order; `memories` accepts at most **1000** items and `ids` come back in submission order.
 
@@ -430,6 +433,7 @@ List live memories newest first. `count` is the page length. Unknown query keys 
 | `source` | string | Filter by source |
 | `namespace` | string | Exact namespace; intersects the brain's configured scope |
 | `global` | `true` | Only memories with a null namespace; bypasses the active filter namespace, intersects the explicit `namespace`, and returns `400` in isolated mode |
+| `includeGlobal` | `true` | On a server with a fixed `ENGRAM_NAMESPACE` in filter mode, also the global memories its AIs receive; no effect in the other modes |
 | `before` | ISO date-time | Exclusive `createdAt < before`; timezone offsets normalize to UTC |
 | `tag` | string | Exact tag membership (case-sensitive) |
 | `limit` | integer 1–200 | Default: 50 |
@@ -557,7 +561,7 @@ Archive many memories at once.
 
 `ids` must be an array of non-empty strings, and no other key is accepted — both are enforced before schema coercion, so `{"ids":"abc"}` is a `400` rather than three phantom archives.
 
-Unknown or already-archived ids are counted as not archived and fire no webhook.
+Unknown or already-archived ids are counted as not archived and fire no webhook. Any other failure, such as a database another process keeps locked, answers `500`; memories archived before it stay archived.
 
 **Response `200`**
 ```json
@@ -701,6 +705,7 @@ Preview the context assembled before `onRecall` plugins can modify it, with rank
 | `tags` | string[] | — | Require every exact tag |
 | `namespace` | string | — | Narrow to this exact project within the configured access scope |
 | `global` | boolean | — | Must be `true`; narrow to NULL namespaces; mutually exclusive with `namespace` |
+| `includeGlobal` | boolean | — | With `namespace`: also the global memories, as a client working in that project receives them. Never widens isolated mode |
 | `crossNamespace` | boolean | — | Default false; allow cross-project retrieval in filter mode; forbidden in isolated mode |
 
 **Request**
@@ -1447,7 +1452,7 @@ Unregister a plugin. An unknown ID returns `404` with `{ "error": "Plugin not fo
 
 ## Atlas Review
 
-Review reads accept `namespace` and `global=true`. The global selector bypasses the active filter namespace and returns `400` in isolated mode. Pair queues require **both** ends in scope. Archived memories and tombstoned edges are excluded. These endpoints use the existing authentication; all Review GET/HEAD requests consume the `whole-store` and `global` rate tiers because reads share a whole-store scan. Dismiss uses `global`; redact uses `heavy` and `global`. Normal 401/429 responses apply.
+Review reads accept `namespace`, `global=true` and `includeGlobal=true` (as on `GET /api/memory`). The global selector bypasses the active filter namespace and returns `400` in isolated mode. Pair queues require **both** ends in scope. Archived memories and tombstoned edges are excluded. These endpoints use the existing authentication; all Review GET/HEAD requests consume the `whole-store` and `global` rate tiers because reads share a whole-store scan. Dismiss uses `global`; redact uses `heavy` and `global`. Normal 401/429 responses apply.
 
 ### `GET /api/review/summary`
 
@@ -1457,6 +1462,7 @@ Review reads accept `namespace` and `global=true`. The global selector bypasses 
 |---|---|---|
 | `namespace` | string | Exact project namespace |
 | `global` | `true` | Only null-namespace memories |
+| `includeGlobal` | `true` | On a server with a fixed `ENGRAM_NAMESPACE` in filter mode, also the global memories its AIs receive; no effect in the other modes |
 
 **Response `200`**
 ```json
@@ -1475,6 +1481,7 @@ Counts exclude dismissals. `secrets` counts memories, not individual findings. T
 |---|---|---|
 | `namespace` | string | Exact project namespace |
 | `global` | `true` | Only null-namespace memories |
+| `includeGlobal` | `true` | On a server with a fixed `ENGRAM_NAMESPACE` in filter mode, also the global memories its AIs receive; no effect in the other modes |
 | `limit` | integer 1–200 | Default: 50 |
 | `offset` | integer >= 0 | Default: 0 |
 
@@ -1575,6 +1582,7 @@ Returns a cached 2D map of live memories visible to this brain. Coordinates lie 
 |---|---|---|
 | `namespace` | string | Exact project namespace, intersected with the brain's configured scope |
 | `global` | `true` | Select only memories with a null namespace, as on `GET /api/memory` |
+| `includeGlobal` | `true` | On a server with a fixed `ENGRAM_NAMESPACE` in filter mode, also the global memories its AIs receive; no effect in the other modes |
 
 Unknown query parameters and invalid values return `400`. In isolated mode `global=true` returns `400`. Otherwise combining `namespace` and `global=true` intersects both filters and returns an empty map.
 
@@ -1804,6 +1812,7 @@ The response reports its own denominators, so a client can state what it is not 
 |---|---|---|
 | `minStrength` | number 0–1 | Keep only edges at or above this strength. Default `0` |
 | `global` | `true` | Only null-namespace endpoints; rejected in isolated mode |
+| `includeGlobal` | `true` | On a server with a fixed `ENGRAM_NAMESPACE` in filter mode, also the global memories its AIs receive; no effect in the other modes |
 | `limit` | integer 1–20000 | Maximum edges returned. Default `20000` |
 
 An unrecognised query key returns `400`.
@@ -1975,6 +1984,8 @@ List stored insights in scope. Optional query parameters are `limit` (integer 1�
 ### `GET /api/reflection/status`
 
 Get the reflection scheduler state. The connected MCP client generates the insights.
+
+`counter` is the number of live memories stored since the newest reflection, whichever process stored them. `due` is true when it reaches `threshold`, or when it is above zero after a decay sweep on this server with `triggerOnDecay`.
 
 **Response `200`**
 ```json

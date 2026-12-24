@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { pca2 } from '../pca.js';
 import { align, insertPoints, project } from './project.js';
 import { regionGroups } from './regions.js';
@@ -35,6 +35,17 @@ describe('map geometry', () => {
         expect(p.y).toBeCloseTo(previous[i]!.y);
       });
     }
+  });
+
+  it('lays out more memories than fit in one call\'s arguments (D-28)', async () => {
+    // Only the scaling before and after the simulation is under test; the simulation itself takes minutes at this size.
+    const still: unknown = new Proxy(() => still, { get: () => still });
+    vi.doMock('d3-force', () => ({ forceSimulation: still, forceLink: still, forceManyBody: still }));
+    const rows = Array.from({ length: 150_000 }, (_, i) => ({ id: String(i), vector: new Float32Array([Math.sin(i), Math.cos(i * 3)]) }));
+    const { points, method } = await project(rows, []);
+    vi.doUnmock('d3-force');
+    expect(method).toBe('pca2+knn');
+    expect(points).toHaveLength(150_000);
   });
 
   it('runs a deterministic bounded force refinement', async () => {

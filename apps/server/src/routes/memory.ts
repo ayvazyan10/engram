@@ -5,6 +5,18 @@ import { brain, realtime, notifySyncWrite } from '../index.js';
 import { strictObjectBody, strictQueryString } from '../lib/strictBody.js';
 import { redactFieldWithCount, scanSecrets, secretRuleNames } from '../lib/review/secrets.js';
 import { isMemoryNotFound } from '../lib/notFound.js';
+import { configuredScope } from '../lib/scope.js';
+
+/**
+ * Clients that send every field write `null` for "not set", and Fastify's ajv
+ * coerces it into a value: importance 0, tags [""], source "". Dropped before
+ * validation, so the defaults apply. Only `namespace: null` has a meaning.
+ */
+function dropNulls(memory: unknown): void {
+  if (typeof memory !== 'object' || memory === null) return;
+  const fields = memory as Record<string, unknown>;
+  for (const key of Object.keys(fields)) if (fields[key] === null && key !== 'namespace') delete fields[key];
+}
 
 export const memoryRoutes: FastifyPluginAsync = async (app) => {
   // POST /api/memory — store a memory
@@ -23,6 +35,7 @@ export const memoryRoutes: FastifyPluginAsync = async (app) => {
       namespace?: string | null;
     };
   }>('/memory', {
+    preValidation: async (req) => dropNulls(req.body),
     schema: {
       tags: ['memory'],
       summary: 'Store a new memory',
@@ -75,12 +88,16 @@ export const memoryRoutes: FastifyPluginAsync = async (app) => {
         importance?: number;
         tags?: string[];
         concept?: string;
-        namespace?: string;
+        namespace?: string | null;
       }>;
     };
   }>(
     '/memory/batch',
     {
+      preValidation: async (req) => {
+        const memories: unknown = (req.body as { memories?: unknown } | null)?.memories;
+        if (Array.isArray(memories)) memories.forEach(dropNulls);
+      },
       schema: {
         tags: ['memory'],
         summary: 'Bulk store memories (high throughput)',
@@ -103,7 +120,7 @@ export const memoryRoutes: FastifyPluginAsync = async (app) => {
                   importance: { type: 'number', minimum: 0, maximum: 1 },
                   tags: { type: 'array', items: { type: 'string' } },
                   concept: { type: 'string' },
-                  namespace: { type: 'string' },
+                  namespace: { type: 'string', nullable: true },
                 },
               },
             },
@@ -140,7 +157,7 @@ export const memoryRoutes: FastifyPluginAsync = async (app) => {
 
   // GET /api/memory — list memories
   app.get<{
-    Querystring: { type?: string; source?: string; namespace?: string; global?: 'true'; before?: string; tag?: string; limit?: number; offset?: number };
+    Querystring: { type?: string; source?: string; namespace?: string; global?: 'true'; includeGlobal?: 'true'; before?: string; tag?: string; limit?: number; offset?: number };
   }>(
     '/memory',
     {
@@ -155,6 +172,7 @@ export const memoryRoutes: FastifyPluginAsync = async (app) => {
             source: { type: 'string' },
             namespace: { type: 'string' },
             global: { type: 'string', enum: ['true'] },
+            includeGlobal: { type: 'string', enum: ['true'] },
             before: { type: 'string', format: 'date-time' },
             tag: { type: 'string' },
             // A `maximum` alone is only half a bound. SQLite reads LIMIT -1 as
@@ -170,10 +188,10 @@ export const memoryRoutes: FastifyPluginAsync = async (app) => {
       // above documents the contract without enforcing it — an unknown key is
       // stripped in silence and the caller is answered 200 for a request that was
       // plainly a typo. This is what enforces it; see lib/strictBody.ts.
-      preValidation: strictQueryString(['type', 'source', 'namespace', 'global', 'before', 'tag', 'limit', 'offset']),
+      preValidation: strictQueryString(['type', 'source', 'namespace', 'global', 'includeGlobal', 'before', 'tag', 'limit', 'offset']),
       handler: async (req, reply) => {
         const db = getDb();
-        const { type, source, namespace, global, before, tag, limit = 50, offset = 0 } = req.query;
+        const { type, source, namespace, global, includeGlobal, before, tag, limit = 50, offset = 0 } = req.query;
         if (global === 'true' && brain.getNamespaceMode() === 'isolated') {
           return reply.code(400).send({ error: 'global access is not allowed in isolated mode' });
         }
@@ -186,8 +204,8 @@ export const memoryRoutes: FastifyPluginAsync = async (app) => {
         if (namespace !== undefined) conditions.push(eq(schema.memories.namespace, namespace));
         if (global === 'true') conditions.push(isNull(schema.memories.namespace));
         // Global-only reads in filter mode bypass the active namespace.
-        const ns = brain.getNamespace();
-        if (ns && global !== 'true') conditions.push(eq(schema.memories.namespace, ns));
+        const scope = global === 'true' ? undefined : configuredScope(includeGlobal === 'true');
+        if (scope) conditions.push(scope);
 
         const { embedding: _embedding, ...columns } = getTableColumns(schema.memories);
         const memories = await db

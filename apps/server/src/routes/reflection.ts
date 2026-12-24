@@ -1,6 +1,8 @@
 import type { FastifyPluginAsync } from 'fastify';
-import type { ReflectionType } from '@engram-ai-memory/core';
+import { getDb, schema, type ReflectionType } from '@engram-ai-memory/core';
+import { and, count, gt, isNull, ne, or } from 'drizzle-orm';
 import { brain } from '../index.js';
+import { configuredScope } from '../lib/scope.js';
 import { strictObjectBody, strictQueryString } from '../lib/strictBody.js';
 
 /** The reflection types the engine understands. Mirrors core's ReflectionType. */
@@ -58,7 +60,18 @@ export const reflectionRoutes: FastifyPluginAsync = async (app) => {
       summary: 'Get reflection scheduling state (enabled, due, counter, threshold)',
     },
     handler: async () => {
-      return brain.getReflectionEngine().getStatus();
+      // Counted from the store, not from this process's own counter: the AI
+      // usually stores memories and reflections through another process.
+      const [latest] = await brain.getReflections(1);
+      const counter = getDb().select({ total: count() }).from(schema.memories).where(and(
+        isNull(schema.memories.archivedAt),
+        or(isNull(schema.memories.source), ne(schema.memories.source, 'reflection')),
+        latest && gt(schema.memories.createdAt, latest.createdAt), configuredScope(true),
+      )).get()!.total;
+      const { enabled, due, threshold } = brain.getReflectionEngine().getStatus();
+      // `due` alone is a decay sweep's signal; with nothing new since the last
+      // reflection there is nothing to reflect on.
+      return { enabled, due: enabled && counter > 0 && (due || counter >= threshold), counter, threshold };
     },
   });
 

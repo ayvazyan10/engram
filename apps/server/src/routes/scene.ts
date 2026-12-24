@@ -16,9 +16,10 @@
 
 import type { FastifyPluginAsync } from 'fastify';
 import { visibleConnection, getDb, schema, unpackFP16 } from '@engram-ai-memory/core';
-import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, isNull, sql, type SQL } from 'drizzle-orm';
 import { brain } from '../index.js';
 import { fitToBox, pca3, type Vec3 } from '../lib/pca.js';
+import { configuredScope } from '../lib/scope.js';
 import { strictQueryString } from '../lib/strictBody.js';
 
 /**
@@ -115,19 +116,18 @@ function shellPosition(id: string, radius: number): Vec3 {
  * Scope the node set exactly as `GET /api/memory` scopes its list, so the
  * scene and the sidebar can never disagree about which memories exist.
  */
-function memoryScope(globalOnly = false): SQL[] {
+function memoryScope(globalOnly = false, includeGlobal = false): SQL[] {
   if (globalOnly && brain.getNamespaceMode() === 'isolated') {
     throw Object.assign(new Error('global access is not allowed in isolated mode'), { statusCode: 400 });
   }
   const conditions: SQL[] = [isNull(schema.memories.archivedAt)];
-  const namespace = brain.getNamespace();
-  if (globalOnly) conditions.push(isNull(schema.memories.namespace));
-  else if (namespace) conditions.push(eq(schema.memories.namespace, namespace));
+  const scope = globalOnly ? isNull(schema.memories.namespace) : configuredScope(includeGlobal);
+  if (scope) conditions.push(scope);
   return conditions;
 }
 
 function labelFor(concept: string | null, content: string): string {
-  const raw = concept ?? content;
+  const raw = concept || content;
   return raw.replace(/\s+/g, ' ').trim().slice(0, LABEL_MAX);
 }
 
@@ -371,7 +371,7 @@ export const sceneRoutes: FastifyPluginAsync = async (app) => {
   });
 
   // GET /api/graph/edges — every renderable edge, with honest totals.
-  app.get<{ Querystring: { minStrength?: number; limit?: number; global?: 'true' } }>('/graph/edges', {
+  app.get<{ Querystring: { minStrength?: number; limit?: number; global?: 'true'; includeGlobal?: 'true' } }>('/graph/edges', {
     schema: {
       tags: ['graph'],
       summary: 'All connections whose endpoints are both visible memories, strongest first',
@@ -380,6 +380,7 @@ export const sceneRoutes: FastifyPluginAsync = async (app) => {
         additionalProperties: false,
         properties: {
           global: { type: 'string', enum: ['true'] },
+          includeGlobal: { type: 'string', enum: ['true'] },
           minStrength: { type: 'number', minimum: 0, maximum: 1, default: 0 },
           limit: { type: 'integer', minimum: 1, maximum: EDGE_LIMIT_MAX, default: EDGE_LIMIT_MAX },
         },
@@ -390,13 +391,13 @@ export const sceneRoutes: FastifyPluginAsync = async (app) => {
     // removeAdditional and strips an unknown key in silence, so
     // ?minStrenght=0.9 (a typo) was answered 200 with every edge in the store
     // and read as a filtered set. Same guard, same reason, as /api/analytics.
-    preValidation: strictQueryString(['minStrength', 'limit', 'global']),
+    preValidation: strictQueryString(['minStrength', 'limit', 'global', 'includeGlobal']),
     handler: async (req) => {
       const minStrength = req.query.minStrength ?? 0;
       const limit = req.query.limit ?? EDGE_LIMIT_MAX;
 
-      const conditions = memoryScope(req.query.global === 'true');
-      const memory = `${await memoryFingerprint(conditions)}:global=${req.query.global ?? 'false'}`;
+      const conditions = memoryScope(req.query.global === 'true', req.query.includeGlobal === 'true');
+      const memory = `${await memoryFingerprint(conditions)}:global=${req.query.global ?? 'false'}:${req.query.includeGlobal ?? 'false'}`;
       const fingerprint = await edgeFingerprint(memory);
       if (edgeCache?.fingerprint !== fingerprint) {
         const loaded = await loadVisibleEdges(conditions);

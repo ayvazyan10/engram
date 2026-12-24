@@ -198,12 +198,13 @@ export const searchRoutes: FastifyPluginAsync = async (app) => {
           crossNamespace: { type: 'boolean', default: false },
           namespace: { type: 'string' },
           global: { type: 'boolean', const: true },
+          includeGlobal: { type: 'boolean' },
         },
       },
     },
     preValidation: [
       strictObjectBody(
-        ['query', 'maxTokens', 'types', 'sources', 'since', 'until', 'tags', 'crossNamespace', 'namespace', 'global'],
+        ['query', 'maxTokens', 'types', 'sources', 'since', 'until', 'tags', 'crossNamespace', 'namespace', 'global', 'includeGlobal'],
         ['types', 'sources', 'tags'],
       ),
       validateFilterBody,
@@ -212,6 +213,7 @@ export const searchRoutes: FastifyPluginAsync = async (app) => {
         if (typeof body.query !== 'string'
           || (body.maxTokens !== undefined && typeof body.maxTokens !== 'number')
           || (body.crossNamespace !== undefined && typeof body.crossNamespace !== 'boolean')
+          || (body.includeGlobal !== undefined && typeof body.includeGlobal !== 'boolean')
           || (body.namespace !== undefined && typeof body.namespace !== 'string')
           || (body.global !== undefined && body.global !== true)
           || [body.types, body.sources].some((values) => values?.some((value) => typeof value !== 'string'))) {

@@ -156,6 +156,9 @@ describe('POST /api/recall/explain', () => {
     const global = await app.inject({ method: 'POST', url, payload: { query: 'query', global: true } });
     expect(global.statusCode).toBe(200);
     expect(global.json().items.map((item: { id: string }) => item.id).sort()).toEqual([...globalIds].sort());
+    // What an AI working in that project receives: its own and the global memories (D-10).
+    const both = await app.inject({ method: 'POST', url, payload: { query: 'query', namespace: '/code/api', includeGlobal: true } });
+    expect(both.json().items.map((item: { id: string }) => item.id).sort()).toEqual([projectId, ...globalIds].sort());
     const empty = await app.inject({ method: 'POST', url, payload: { query: 'query', types: ['semantic'] } });
     expect(empty.json()).toMatchObject({ context: '', items: [], candidates: 0, budget: { maxTokens: 2000, usedTokens: 0 } });
     // A sources filter excludes records with no source.
@@ -183,7 +186,7 @@ describe('POST /api/recall/explain', () => {
     { unknown: true }, { types: 'semantic' }, { types: ['unknown'] }, { types: [1] },
     { sources: 'source' }, { sources: [1] }, { namespace: null }, { namespace: 1 },
     { global: false }, { global: 'true' }, { namespace: '/code/api', global: true },
-    { namespace: '', global: true }, { crossNamespace: 'true' },
+    { namespace: '', global: true }, { crossNamespace: 'true' }, { includeGlobal: 'true' },
   ])('rejects malformed bodies %j', async (invalid) => {
     const payload = Object.keys(invalid).length === 0 ? {} : { query: 'query', ...invalid };
     const response = await app.inject({ method: 'POST', url, payload });

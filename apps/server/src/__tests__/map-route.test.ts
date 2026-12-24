@@ -72,6 +72,16 @@ function seed(count: number, offset = 0, namespace: string | null = null, dimens
 }
 
 describe('Atlas map routes', () => {
+  it('names a memory whose concept was cleared, and calls only lasting protection protected (D-22, D-11)', async () => {
+    seed(3);
+    const now = new Date().toISOString();
+    getDb().update(schema.memories).set({ concept: '', type: 'episodic', importance: 0.5, tags: '[]', lastAccessedAt: now }).run();
+    const { nodes } = await ready();
+    expect(nodes.map((n) => n.label)).toEqual(['Memory 0', 'Memory 1', 'Memory 2']);
+    // Recalled a moment ago is safe for a day only.
+    expect(nodes.map((n) => n.protected)).toEqual([false, false, false]);
+  });
+
   it('returns 503 during first compute, then the empty fallback shape', async () => {
     const first = await request();
     expect(first.statusCode).toBe(503);

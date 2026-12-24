@@ -7,13 +7,13 @@ import { dismissalKey, itemKey, readDismissals, reviewReader, type DismissQueue,
 
 export const reviewRoutes: FastifyPluginAsync = async (app) => {
   const read = reviewReader();
-  const scopeProperties = { namespace: { type: 'string' }, global: { type: 'string', enum: ['true'] } };
+  const scopeProperties = { namespace: { type: 'string' }, global: { type: 'string', enum: ['true'] }, includeGlobal: { type: 'string', enum: ['true'] } };
   app.get<{ Querystring: Scope }>('/review/summary', {
     schema: {
       tags: ['review'], summary: 'Count the Review queues',
       querystring: { type: 'object', additionalProperties: false, properties: scopeProperties },
     },
-    preValidation: strictQueryString(['namespace', 'global']),
+    preValidation: strictQueryString(['namespace', 'global', 'includeGlobal']),
     handler: async (req) => {
       const queues = await read(req.query);
       return {
@@ -30,7 +30,7 @@ export const reviewRoutes: FastifyPluginAsync = async (app) => {
         properties: { ...scopeProperties, limit: { type: 'integer', minimum: 1, maximum: 200, default: 50 }, offset: { type: 'integer', minimum: 0, default: 0 } },
       },
     },
-    preValidation: strictQueryString(['namespace', 'global', 'limit', 'offset']),
+    preValidation: strictQueryString(['namespace', 'global', 'includeGlobal', 'limit', 'offset']),
     handler: async (req, reply) => {
       const queue = req.params.queue;
       if (queue !== 'contradictions' && queue !== 'duplicates' && queue !== 'fading' && queue !== 'secrets') {
