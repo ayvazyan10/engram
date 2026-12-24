@@ -20,7 +20,7 @@ The CLI keeps `~/.engram/config.json` by default (see [CLI](#cli-packagescli)). 
 | `ENGRAM_INDEX_PATH` | `{dbPath}.index` with an explicit DB path | Vector cache file. A directly launched REST server with both paths unset uses an in-memory index. |
 | `ENGRAM_EMBEDDING_MODEL` | automatic | See [model selection](#embedder) for new and existing databases |
 | `ENGRAM_HYBRID_SEARCH` | `false` | Opt in to vector + FTS5 BM25 retrieval fused by RRF with `1` or `true`; explicit `NeuralBrain` config `hybridSearch` overrides the environment |
-| `ENGRAM_DEDUP_THRESHOLD` | `0.97` | Minimum cosine similarity for merging a compatible memory of the same type and namespace on store. Accepts values greater than 0 and at most 1. |
+| `ENGRAM_DEDUP_THRESHOLD` | `0.97` | Minimum cosine similarity for merging a repeated memory of the same type and namespace on store. Only texts that are equal apart from white space and a final full stop are merged; a corrected or reworded text is stored as its own memory. Accepts values greater than 0 and at most 1. |
 | `ENGRAM_DATABASE` | *(unset)* | Legacy backend selector. Setting it to `postgresql` aborts startup by design — see [Database](#database) |
 
 Security-related variables (`ENGRAM_API_KEY`, host and origin allowlists, rate limits, headers) have their own section: [Security](#security). Cloud-sync variables are in [Cloud Sync](#cloud-sync).

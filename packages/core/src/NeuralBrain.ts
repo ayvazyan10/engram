@@ -74,6 +74,12 @@ function extractConcept(content: string): string | null {
 }
 
 /** A vector may be written only while its embedding inputs still match. */
+/** Equal apart from white space and a final full stop. */
+function sameText(a: string, b: string): boolean {
+  const plain = (text: string) => text.replace(/\s+/g, ' ').trim().replace(/ ?\.$/, '');
+  return plain(a) === plain(b);
+}
+
 function unchangedEmbeddingInputs(memory: Memory): SQL {
   return and(
     eq(schema.memories.type, memory.type),
@@ -1229,20 +1235,22 @@ export class NeuralBrain {
   private deduplicateStore(record: NewMemory, embedding: Float32Array, threshold: number): StoreResult | undefined {
     if (embedding.length !== this.vectorSearch.dimension) return undefined;
     const db = getDb();
-    const [neighbour] = this.vectorSearch.search(embedding, 1, threshold, undefined, record.namespace ?? null);
-    if (!neighbour) return undefined;
-    const live = and(eq(schema.memories.id, neighbour.id), isNull(schema.memories.archivedAt),
+    const neighbours = this.vectorSearch.search(embedding, this.vectorSearch.size, threshold, undefined, record.namespace ?? null);
+    const liveRow = (id: string) => and(eq(schema.memories.id, id), isNull(schema.memories.archivedAt),
       record.source === 'reflection'
         ? and(eq(schema.memories.source, 'reflection'), eq(schema.memories.metadata, record.metadata ?? '{}'))
         : sql`${schema.memories.source} IS NOT 'reflection'`);
-    const existing = db.select().from(schema.memories).where(live).get();
-    // Only the closest live neighbour in this namespace is eligible; never
-    // fall through to a less similar memory with a matching type or content.
-    if (!existing || !this.canAccessNamespace(existing.namespace)
-      || existing.type !== record.type || existing.namespace !== (record.namespace ?? null)
-      || this.contradictionDetector.analyzeContradiction(record.content, existing.content).length > 0) {
-      return undefined;
-    }
+    // Only the closest live neighbour in this namespace is eligible; never fall
+    // through to a less similar memory. Long texts with the same beginning share
+    // one vector, so every memory tied for closest counts.
+    const existing = neighbours.filter((n) => n.similarity > neighbours[0]!.similarity - 1e-4)
+      .map((n) => db.select().from(schema.memories).where(liveRow(n.id)).get())
+      // Similar is not the same: a changed name or weekday also scores above the
+      // threshold, and merging would drop the new text.
+      .find((m) => m && this.canAccessNamespace(m.namespace) && m.type === record.type
+        && m.namespace === (record.namespace ?? null) && sameText(m.content, record.content));
+    if (!existing) return undefined;
+    const live = liveRow(existing.id);
     const oldTags: string[] = JSON.parse(existing.tags);
     const newTags: string[] = JSON.parse(record.tags ?? '[]');
     this.checkIndexClaimBeforeWrite();

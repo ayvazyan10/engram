@@ -61,6 +61,20 @@ it('deduplicates near-identical content, unions tags, and preserves the existing
   expect(third.memory.importance).toBe(0.9);
 });
 
+it.each([
+  ['The weekly planning takes place on Tuesday', 'The weekly planning takes place on Thursday'],
+  ['The user prefers tabs over spaces', 'The user prefers spaces over tabs'],
+  ['Status: the importer works', 'Status: the importer works\nThe exporter drops umlauts'],
+])('stores a corrected or longer text as its own memory: %s', async (before, after) => {
+  await brain.store({ content: before });
+  const second = await brain.store({ content: after });
+  expect(second.deduplicated).not.toBe(true);
+  // Both have the same vector, so the repeat has to find the equal text among them.
+  const repeated = await brain.store({ content: `${after} ` });
+  expect(repeated).toMatchObject({ deduplicated: true, memory: { id: second.memory.id } });
+  expect(getDb().select().from(schema.memories).all().map((m) => m.content)).toEqual([before, after]);
+});
+
 it('does not deduplicate numeric contradictions even when contradiction checking is disabled', async () => {
   const first = await brain.store({ content: 'The service listens on port 4901' });
   const second = await brain.store({ content: 'The service listens on port 4902' });
