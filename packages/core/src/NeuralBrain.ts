@@ -14,7 +14,7 @@
 import fs from 'fs';
 import { createHash } from 'crypto';
 import { setImmediate as nextTurn } from 'timers/promises';
-import { and, desc, eq, gt, gte, inArray, isNull, like, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, isNull, like, lt, ne, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
 import { assertSyncText, closeDb, deleteAssembliesForMemories, getDatabaseConnection, getDb, schema, walCheckpoint } from './db/index.js';
@@ -43,6 +43,7 @@ import {
   contentDates, decideResolution, statementDate, statementDateSql, withContentUpdatedAt, writeResolution,
 } from './lifecycle/contradictionResolution.js';
 import type {
+  Contradiction,
   ContradictionCheckResult,
   ContradictionConfig,
   ResolutionStrategy,
@@ -53,7 +54,7 @@ import type { EngramPlugin, PluginInfo } from './plugins/PluginRegistry.js';
 import { assertValidImportance, clampImportance } from './retrieval/ImportanceScorer.js';
 import { ContextAssembler, matchesMemoryFilters, withoutEmptyFilters } from './retrieval/ContextAssembler.js';
 import type { RecallOptions, RecallResult, RecallExplanation, RecallChunk, RecallStreamComplete } from './retrieval/ContextAssembler.js';
-import { VectorSearch } from './retrieval/VectorSearch.js';
+import { cosineSimilarity, VectorSearch } from './retrieval/VectorSearch.js';
 import { hybridSearch } from './retrieval/HybridSearch.js';
 import type { VectorEntry } from './retrieval/VectorSearch.js';
 import { indexEntryIsCurrent, mixedEmbeddingModels, storedDimension, storedVector, upsertIfCompatible } from './retrieval/indexEntry.js';
@@ -137,6 +138,8 @@ export interface StoreInput {
   importance?: number;
   /** When the event occurred, or the date of the source a fact was taken from */
   eventAt?: Date;
+  /** Found by an AI in an old session, not said now: a fact that is already known does not get newer. */
+  extracted?: boolean;
   /** For semantic: concept label */
   concept?: string;
   /** For procedural: trigger condition */
@@ -1055,7 +1058,7 @@ export class NeuralBrain {
     assertSyncText(record);
     const file = input.metadata?.['claudeMemoryFile'];
     const mirror = source === 'claude-code' && type === 'semantic' && typeof file === 'string' && input.tags?.includes('memory-file');
-    const duplicate = mirror ? undefined : this.deduplicateStore(record, embedding, dedupThreshold);
+    const duplicate = mirror ? undefined : this.deduplicateStore(record, embedding, dedupThreshold, input.extracted);
     if (duplicate) {
       await this.refreshIndexBaseline();
       return duplicate;
@@ -1239,7 +1242,7 @@ export class NeuralBrain {
     return { memory: inserted!, contradictions: contradictionResult };
   }
 
-  private deduplicateStore(record: NewMemory, embedding: Float32Array, threshold: number): StoreResult | undefined {
+  private deduplicateStore(record: NewMemory, embedding: Float32Array, threshold: number, extracted = false): StoreResult | undefined {
     if (embedding.length !== this.vectorSearch.dimension) return undefined;
     const db = getDb();
     const neighbours = this.vectorSearch.search(embedding, this.vectorSearch.size, threshold, undefined, record.namespace ?? null);
@@ -1260,10 +1263,10 @@ export class NeuralBrain {
     const live = liveRow(existing.id);
     const oldTags: string[] = JSON.parse(existing.tags);
     const newTags: string[] = JSON.parse(record.tags ?? '[]');
-    // Said again, it holds anew, and an event happened again. Not when notes or a backup are read in
-    // again, nor within a second (a retry), nor when a reflection repeats an insight from the same memories.
+    // Said again, it holds anew, and an event happened again. Not when notes, a backup or an old session are
+    // read, nor within a second (a retry), nor when a reflection repeats an insight from the same memories.
     const saidAt = statementDate(record as Memory);
-    const saidAgain = !['import', 'reflection'].includes(record.source ?? '')
+    const saidAgain = !extracted && !['import', 'reflection'].includes(record.source ?? '')
       && Date.parse(saidAt) - Date.parse(statementDate(existing)) >= 1000;
     this.checkIndexClaimBeforeWrite();
     const memory = db.update(schema.memories).set({
@@ -1278,13 +1281,30 @@ export class NeuralBrain {
     if (!memory) return undefined;
     return {
       memory,
+    const contradictions = this.openContradictions(memory, embedding);
       deduplicated: true,
-      contradictions: { hasContradictions: false, contradictions: [], candidatesChecked: 1, latencyMs: 0 },
+      contradictions: { hasContradictions: contradictions.length > 0, contradictions, candidatesChecked: 1, latencyMs: 0 },
     };
   }
 
   /**
    * Recall the most relevant context for a query.
+  /** The conflicts of a memory nobody has settled yet. Storing its text again must name them, like those of a new text. */
+  private openContradictions(memory: Memory, embedding: Float32Array): Contradiction[] {
+    const { memories, memoryConnections: edge } = schema;
+    return getDb().select({ other: memories, confidence: edge.strength, metadata: edge.metadata }).from(edge)
+      .innerJoin(memories, and(or(eq(memories.id, edge.sourceId), eq(memories.id, edge.targetId)), ne(memories.id, memory.id)))
+      .where(and(eq(edge.relationship, 'contradicts'), isNull(edge.deletedAt), isNull(memories.archivedAt), this.memoryScope(true),
+        or(eq(edge.sourceId, memory.id), eq(edge.targetId, memory.id))))
+      .orderBy(desc(edge.strength)).all()
+      .map(({ other, confidence, metadata }) => ({
+        newMemoryId: memory.id, existingMemoryId: other.id, confidence,
+        similarity: other.embedding ? Math.round(cosineSimilarity(embedding, storedVector(other.embedding), embedding.length) * 1000) / 1000 : 0,
+        signals: this.contradictionDetector.analyzeContradiction(memory.content, other.content),
+        suggestedStrategy: (JSON.parse(metadata) as { suggestedStrategy?: ResolutionStrategy }).suggestedStrategy ?? 'manual',
+      }));
+  }
+
    * Returns a formatted string ready to inject into an AI prompt.
    */
   async recall(query: string, options?: RecallOptions): Promise<RecallResult> {

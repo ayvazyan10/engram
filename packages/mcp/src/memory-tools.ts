@@ -54,9 +54,10 @@ function registerStoreMemory({ server, brain, ensureInitialized, syncEngine, cli
         id: result.memory.id, type: result.memory.type,
         importance: result.memory.importance, deduplicated: result.deduplicated ?? false,
         ...(codeRefsError ? { codeRefsError } : {}),
-        message: candidates.length ? `Possible conflicts: ${candidates.length} existing memory/memories.`
-          : result.deduplicated ? 'Not stored again: this text already exists. Its tags and importance were merged into the existing memory.'
-            : 'Memory stored successfully',
+        message: [
+          ...(result.deduplicated ? ['Not stored again: this text already exists. Its tags and importance were merged into the existing memory.'] : []),
+          ...(candidates.length ? [`Possible conflicts: ${candidates.length} existing memory/memories.`] : []),
+        ].join(' ') || 'Memory stored successfully',
         ...(candidates.length ? {
           contradictionCandidates: {
             count: candidates.length, items: candidates.map((c) => ({

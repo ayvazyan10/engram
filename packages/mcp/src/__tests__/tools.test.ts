@@ -220,6 +220,40 @@ describe('store_memory & search_memory', () => {
     expect(resolution.keptId).toBe(decision.id);
   });
 
+  it('does not take an old fact that an AI repeated in a session for a new statement', async () => {
+    // Recall showed the AI 4901, it repeated it, and the nightly run finds that sentence in the session.
+    const old = await storeOn('2026-01-10T00:00:00.000Z', { content: 'The invoice API runs on port 4901.' });
+    const decision = await storeOn('2026-02-10T00:00:00.000Z', { content: 'The invoice API runs on port 4902.' });
+    const session = await storeOn('2026-03-10T00:00:00.000Z', {
+      content: 'Assistant: as noted before, the invoice API runs on port 4901.', type: 'episodic', tags: ['pending-distill'],
+    });
+    const { storedIds } = JSON.parse(await call('complete_distill', {
+      id: session.id, facts: [{ content: 'The invoice API runs on port 4901.' }],
+    })) as { storedIds: string[] };
+    expect(storedIds).toEqual([old.id]);
+    const { resolution } = JSON.parse(await call('complete_contradiction_check', {
+      sourceId: decision.id, targetId: old.id, verdict: 'contradiction', strategy: 'keep_newest',
+    })) as { resolution: { keptId: string } };
+    expect(resolution.keptId).toBe(decision.id);
+  });
+
+  it('names the open conflict of a text that is stored again', async () => {
+    const old = await storeOn('2026-01-10T00:00:00.000Z', { content: 'The parcel API runs on port 4901.' });
+    const decision = await storeOn('2026-02-10T00:00:00.000Z', { content: 'The parcel API runs on port 4902.' });
+    const again = JSON.parse(await call('store_memory', { content: 'The parcel API runs on port 4901.' })) as Record<string, unknown>;
+    expect(again).toMatchObject({
+      id: old.id, deduplicated: true, message: expect.stringMatching(/^Not stored again: .*Possible conflicts: 1 existing/),
+      contradictionCandidates: { count: 1, items: [{
+        existingMemoryId: decision.id, content: 'The parcel API runs on port 4902.', createdAt: '2026-02-10T00:00:00.000Z',
+        signals: ['value_change'], suggestedStrategy: expect.any(String),
+      }] },
+    });
+    await call('complete_contradiction_check', { sourceId: decision.id, targetId: old.id, verdict: 'none' });
+    const settled = JSON.parse(await call('store_memory', { content: 'The parcel API runs on port 4901.' })) as Record<string, unknown>;
+    expect(settled).not.toHaveProperty('contradictionCandidates');
+    expect(settled.message).toMatch(/^Not stored again/);
+  });
+
   it('refuses a webhook without events', async () => {
     await expectToolError('webhook_subscribe', { url: 'https://93.184.216.34/hook', events: [] });
   });
