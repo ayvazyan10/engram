@@ -79,8 +79,12 @@ BODY=$(printf '%s' "Claude Code session ${SESSION_ID:-unknown}: ${SUMMARY}" | jq
   {content:., type:"episodic", source:"claude-code", importance:0.3,
    tags:["session","session-summary","auto-stored","pending-distill"]}
   + if $ns == "" then {} else {namespace:$ns} end') || exit 0
-curl -fsS --max-time 5 -X POST "${ENGRAM_API}/api/memory" \
-  -H "Content-Type: application/json" -H @- -d "$BODY" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}" >/dev/null
+# Text and key go through stdin: any local user can read command lines with ps. They go as
+# curl options, because the curl of Git Bash on Windows cannot open /dev/fd/3.
+jq -Rr '"data-binary = \(@json)",
+    (env.ENGRAM_API_KEY // "" | select(. != "") | "header = \("Authorization: Bearer " + . | @json)")' <<<"$BODY" |
+  curl -fsS --max-time 5 -X POST "${ENGRAM_API}/api/memory" \
+    -H "Content-Type: application/json" -K - >/dev/null
 # Only a failed connection guarantees that the API did not already save it.
 [ "$?" = 7 ] && [ "$ENGRAM_API" = "$DEFAULT_API" ] || exit 0
 

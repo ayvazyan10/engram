@@ -92,11 +92,11 @@ log_recall() {
   elif command -v shasum >/dev/null; then
     hash=$(printf '%s' "$PROMPT" | shasum -a 256) || hash=""
   fi
-  line=$(jq -cn --arg project "$PROJECT" --argjson words "$WORDS" --arg hash "${hash:0:12}" \
-    --argjson result "${RESULT:-null}" '
+  # The result holds memory text. On stdin: any local user can read command lines with ps.
+  line=$(jq -c --arg project "$PROJECT" --argjson words "$WORDS" --arg hash "${hash:0:12}" '
     {ts: (now | todateiso8601), $project, $words}
     + (if $hash != "" then {promptSha:$hash} else {} end)
-    + ($result // {candidates:[], injected:[]} | del(.output, .memoryIds))') || return
+    + (. // {candidates:[], injected:[]} | del(.output, .memoryIds))' <<<"${RESULT:-null}") || return
   printf '%s\n' "$line" >> "$file" || return
   if [ "$(wc -c < "$file")" -gt 5242880 ]; then
     tail -n 5000 "$file" > "$file.$$.tmp" && mv "$file.$$.tmp" "$file"
@@ -168,19 +168,20 @@ RESULT=$(printf '%s' "$RES" | jq -c --argjson min "$MIN_SIM" --argjson gap "$GAP
   )}
 ') || exit 0
 
-HINT=""
+HINT='""'
 if [ -n "$PROJECT" ]; then
   if BODY=$(printf '%s\n%s\n' "$INPUT" "$RESULT" | jq -cs --arg ns "$PROJECT" '
       { $ns, source:"prompt", text:.[0].prompt[:20000], memoryIds:.[1].memoryIds }
       + (if (.[0].session_id | type) == "string" then {session:.[0].session_id} else {} end)') &&
       RESPONSE=$(curl -fsS --max-time 1 -X POST "${ENGRAM_API}/api/code/hint" \
         -H "Content-Type: application/json" -H @- -d @/dev/fd/3 3<<<"$BODY" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}"); then
-    HINT=$(jq -ers 'if length == 1 then .[0].text | strings | select(length > 0) else empty end' <<<"$RESPONSE") || HINT=""
+    HINT=$(jq -ecs 'if length == 1 then .[0].text | strings | select(length > 0) else empty end' <<<"$RESPONSE") || HINT='""'
   fi
 fi
-jq -cj --arg hint "$HINT" '
-  if $hint == "" then .output // empty
-  elif .output then .output | .hookSpecificOutput.additionalContext += ("\n\n" + $hint)
-  else {hookSpecificOutput: {hookEventName:"UserPromptSubmit", additionalContext:$hint}} end
-' <<<"$RESULT"
+printf '%s\n%s\n' "$RESULT" "$HINT" | jq -cjs '
+  .[1] as $hint | .[0]
+  | if $hint == "" then .output // empty
+    elif .output then .output | .hookSpecificOutput.additionalContext += ("\n\n" + $hint)
+    else {hookSpecificOutput: {hookEventName:"UserPromptSubmit", additionalContext:$hint}} end
+'
 exit 0

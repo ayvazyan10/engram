@@ -7,7 +7,9 @@ import { createHash } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { spawnSync } from 'child_process';
+import http from 'http';
+import type { AddressInfo } from 'net';
+import { spawn, spawnSync } from 'child_process';
 
 import {
   ConfigParseError,
@@ -351,8 +353,10 @@ printf '%s\\n' "$no_proxy" >> "$CALLS.no_proxy"
 if [[ "$*" == *"-H @- -d @/dev/fd/3"* ]]; then
   cat >> "$CALLS.headers"
   jq -c . /dev/fd/3 >> "$CALLS.bodies" || exit 1
-elif [[ "$*" == *"-H @- -d {"* ]]; then
-  jq -c . <<<"\${!#}" >> "$CALLS.bodies" || exit 1
+elif [[ "$*" == *"-K -"* ]]; then
+  options=$(cat)
+  sed -n 's/^header = //p' <<<"$options" | jq -r . >> "$CALLS.headers"
+  sed -n 's/^data-binary = //p' <<<"$options" | jq -r . | jq -c . >> "$CALLS.bodies" || exit 1
 elif [[ "$*" == *"--data-binary @-"* ]]; then
   jq -c . >> "$CALLS.bodies" || exit 1
 fi
@@ -634,6 +638,50 @@ esac
     expect(fs.readFileSync(calls, 'utf8')).not.toMatch(/private-project|fixture-token/);
     expect(fs.readFileSync(calls + '.headers', 'utf8')).toBe('Authorization: Bearer fixture-token\n'.repeat(3));
     expect(bodies()).toMatchObject([{ query: prompt }, { query: prompt }, { text: prompt.slice(0, 20000) }]);
+  });
+
+  it('sends the session text and the key to the server without showing them on a command line', async () => {
+    const text = 'He said "use C:\\new" and\ttold \u0001 nobody 🎉 \\u0041 # $HOME `id` ' + 'x'.repeat(100);
+    const key = 'top"secret\\key';
+    const transcript = path.join(dir, 'transcript');
+    fs.writeFileSync(transcript, JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: text } }));
+    const received: { body: string; key: string | undefined }[] = [];
+    const server = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', (chunk) => { body += String(chunk); }).on('end', () => {
+        received.push({ body, key: req.headers.authorization });
+        res.writeHead(201).end('{}');
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const real = spawnSync('bash', ['-c', 'command -v curl'], { encoding: 'utf8' }).stdout.trim();
+      fs.writeFileSync(path.join(dir, 'curl'), `#!/bin/bash\nprintf '%s\\n' "$@" >> "$CALLS"\nexec '${real}' "$@"\n`, { mode: 0o755 });
+      const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-session-end.sh',
+        `http://127.0.0.1:${(server.address() as AddressInfo).port}`, dir);
+      const child = spawn('bash', [script], { stdio: ['pipe', 'ignore', 'ignore'],
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, CALLS: calls, ENGRAM_API: '', ENGRAM_API_KEY: key } });
+      child.stdin.end(JSON.stringify({ cwd: dir, session_id: 'test', transcript_path: transcript }));
+      expect(await new Promise((resolve) => child.on('exit', resolve))).toBe(0);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+    expect(received).toHaveLength(1);
+    expect(received[0]!.key).toBe(`Bearer ${key}`);
+    expect(JSON.parse(received[0]!.body).content).toBe(`Claude Code session test: ${text} `);
+    expect(fs.readFileSync(calls, 'utf8')).not.toMatch(/nobody|secret/);
+  });
+
+  it('keeps recalled memories and code hints off command lines', () => {
+    const real = spawnSync('bash', ['-c', 'command -v jq'], { encoding: 'utf8' }).stdout.trim();
+    fs.writeFileSync(path.join(dir, 'jq'), `#!/bin/bash\nprintf '%s\\n' "$*" >> "$CALLS.jq"\nexec '${real}' "$@"\n`, { mode: 0o755 });
+    fs.writeFileSync(calls + '.project', JSON.stringify({ results: [
+      { id: '12345678-full', score: 0.9, type: 'semantic', content: 'The vault code is 4711.', createdAt: '2026-11-21' }] }));
+    fs.writeFileSync(calls + '.shared', '{"results":[]}');
+    fs.writeFileSync(calls + '.hint', JSON.stringify({ text: 'Code map: vault.ts' }));
+    const context = JSON.parse(run('engram-recall.sh', dir).stdout).hookSpecificOutput.additionalContext;
+    expect(context).toMatch(/The vault code is 4711\.\n\nCode map: vault\.ts$/);
+    expect(fs.readFileSync(calls + '.jq', 'utf8')).not.toMatch(/4711|vault\.ts/);
   });
 
   it('logs a short phatic prompt without searching', () => {
