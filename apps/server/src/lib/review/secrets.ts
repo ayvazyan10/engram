@@ -27,17 +27,26 @@ function placeholder(value: string): boolean {
     || /^(?:gh[pousr]_|github_pat_|glpat-|cfat_|sk-(?:ant-)?|[AR]KIA)(?:x{3,}|your[-_].*|example.*)$/i.test(value);
 }
 
+/** Only known public prefixes and a short suffix are exposed, never context. */
+function preview(rule: string, value: string): string {
+  const prefix = value.match(/^(?:gh[pousr]_|github_pat_|glpat-|cfat_|sk-ant-|sk-|AKIA|ASIA|xox[abprs]-|[sr]k_live_)/)?.[0] ?? '';
+  return rule === 'private-key' || value.length < 12 ? '****' : `${prefix}****${value.slice(-4)}`;
+}
+
+/** Distinct found values looked up a second time; bounds the work on a text full of them. */
+const MAX_REPEATED_VALUES = 100;
+
 export function scanSecrets(memory: { content: string; concept?: string | null; summary?: string | null }): Finding[] {
   const findings: Finding[] = [];
+  /** Every value found, with the rule that found it. */
+  const known = new Map<string, string>();
   for (const field of ['content', 'concept', 'summary'] as const) {
     const text = memory[field] ?? '';
     const add = (rule: string, start: number, value: string) => {
       const end = start + value.length;
       if (placeholder(value)) return;
-      // Only known public prefixes and a short suffix are exposed, never context.
-      const prefix = value.match(/^(?:gh[pousr]_|github_pat_|glpat-|cfat_|sk-ant-|sk-|AKIA|ASIA|xox[abprs]-|[sr]k_live_)/)?.[0] ?? '';
-      const preview = rule === 'private-key' || value.length < 12 ? '****' : `${prefix}****${value.slice(-4)}`;
-      findings.push({ rule, field, start, end, length: value.length, preview });
+      if (!known.has(value)) known.set(value, rule);
+      findings.push({ rule, field, start, end, length: value.length, preview: preview(rule, value) });
     };
     for (const [rule, regex] of rules) {
       for (const match of text.matchAll(regex)) add(rule, match.index, match[0]);
@@ -52,15 +61,22 @@ export function scanSecrets(memory: { content: string; concept?: string | null; 
       } catch { /* Other base64 strings are not tunnel credentials. */ }
     }
     if (text.includes('://')) {
-      for (const match of text.matchAll(/\b[a-z][a-z0-9+.-]{0,31}:\/\/([^\s/:@]+):([^\s@]{3,})@/gi)) {
+      for (const match of text.matchAll(/\b[a-z][a-z0-9+.-]{0,31}:\/\/([^\s/:@]*):([^\s@]{3,256})@/gi)) {
         if (match[1] === 'user' && match[2] === 'password') continue;
         const credentials = `${match[1]}:${match[2]}`;
-        if (!placeholder(match[2]!)) add('url-credentials', match.index + match[0].indexOf('://') + 3, credentials);
+        if (placeholder(match[2]!)) continue;
+        add('url-credentials', match.index + match[0].indexOf('://') + 3, credentials);
+        if (match[2]!.length >= 6) known.set(match[2]!, 'url-credentials');
       }
     }
-    for (const match of text.matchAll(/(?<![\p{L}\p{N}])(?:password|passwd|passphrase|pass|secret|api[ _-]?key|token|access[ _-]?key|пароль)(?![\p{L}\p{N}])\s*[:=]\s*(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s,;`]+))/giu)) {
+    // A quoted key ("password": "…", as in JSON) counts only before a quoted value: `"secret": false}` is none.
+    for (const match of text.matchAll(/(?<![\p{L}\p{N}])(?:password|passwd|passphrase|pass|secret|api[ _-]?key|token|access[ _-]?key|пароль)(?![\p{L}\p{N}])(?:["']?\s*[:=]\s*(?:"([^"\r\n]+)"|'([^'\r\n]+)')|\s*[:=]\s*([^\s,;`]+))/giu)) {
       const value = match[1] ?? match[2] ?? match[3]!;
-      if (value.length >= 6) add('keyword-assignment', match.index + match[0].lastIndexOf(value), value);
+      if (value.length < 6) continue;
+      add('keyword-assignment', match.index + match[0].lastIndexOf(value), value);
+      // An unquoted value may end with the sentence's own punctuation.
+      const bare = value.replace(/[.!?:)\]}"']+$/, '');
+      if (bare.length >= 6 && !placeholder(value)) known.set(bare, 'keyword-assignment');
     }
     for (const match of text.matchAll(/[A-Za-z0-9+/_=-]{32,}/g)) {
       const value = match[0];
@@ -71,6 +87,21 @@ export function scanSecrets(memory: { content: string; concept?: string | null; 
       for (const char of value) counts.set(char, (counts.get(char) ?? 0) + 1);
       const entropy = [...counts.values()].reduce((sum, n) => sum - n / value.length * Math.log2(n / value.length), 0);
       if (counts.size >= 10 && entropy >= 3.5) add('keyword-entropy', match.index, value);
+    }
+  }
+  // The same value again, without its keyword or in another field, is the same secret.
+  for (const field of ['content', 'concept', 'summary'] as const) {
+    const text = memory[field] ?? '';
+    const spans = findings.filter((f) => f.field === field).sort((a, b) => a.start - b.start);
+    for (const [value, rule] of [...known].slice(0, MAX_REPEATED_VALUES)) {
+      let i = 0;
+      for (let at = text.indexOf(value); at !== -1; at = text.indexOf(value, at + value.length)) {
+        const end = at + value.length;
+        while (i < spans.length && spans[i]!.end <= at) i++;
+        if (i < spans.length && spans[i]!.start <= at) continue;
+        if (/[\p{L}\p{N}]/u.test(text.charAt(at - 1)) || /[\p{L}\p{N}]/u.test(text.charAt(end))) continue;
+        findings.push({ rule, field, start: at, end, length: value.length, preview: preview(rule, value) });
+      }
     }
   }
   return findings.sort((a, b) => a.field.localeCompare(b.field) || a.start - b.start);
