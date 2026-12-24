@@ -75,7 +75,7 @@ export async function project(
   const pca = pca2(embedded.map((r) => r.vector));
   const seeds = new Map<string, Vec2>();
   if (pca) {
-    const extent = Math.max(1e-9, ...pca.coords.map(([x, y]) => Math.max(Math.abs(x), Math.abs(y))));
+    const extent = pca.coords.reduce((max, [x, y]) => Math.max(max, Math.abs(x), Math.abs(y)), 1e-9);
     embedded.forEach((r, i) => seeds.set(r.id, [pca.coords[i]![0] / extent, pca.coords[i]![1] / extent]));
   }
   const nodes: (Point & SimulationNodeDatum)[] = insertPoints(rows.map((r) => r.id), links, previous);
@@ -99,7 +99,7 @@ export async function project(
   let points = nodes.map(({ id, x, y }) => ({ id, x, y }));
   if (previous.length) points = align(points, previous);
   else {
-    const extent = Math.max(1, ...points.map((p) => Math.max(Math.abs(p.x), Math.abs(p.y))));
+    const extent = points.reduce((max, p) => Math.max(max, Math.abs(p.x), Math.abs(p.y)), 1);
     points = points.map((p) => ({ id: p.id, x: p.x / extent, y: p.y / extent }));
   }
   points = points.map((p) => ({ id: p.id, x: Math.max(-1, Math.min(1, p.x)), y: Math.max(-1, Math.min(1, p.y)) }));

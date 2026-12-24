@@ -11,12 +11,16 @@ export default function RiverView({ payload }: { payload: MapPayload }) {
   const { edges, note } = useFlowEdges(payload);
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
   const full = useMemo(() => historyWindow(payload.nodes), [payload]);
-  const [window, setWindow] = useState<TimeWindow>(full);
-  const [focus, setFocus] = useState<string | null>(null);
+  // Both outlive a refreshed map: a memory an AI stores must not end a zoom or
+  // stop following a region that is still there. Null is the whole history.
+  const [zoom, setWindow] = useState<TimeWindow | null>(null);
+  const window = zoom ?? full;
+  const [followed, setFocus] = useState<string | null>(null);
+  const focus = payload.regions.some((r) => r.id === followed) ? followed : null;
   const [hover, setHover] = useState<{ hit: RiverHit; point: [number, number] } | null>(null);
   const [size, setSize] = useState({ width: 800, height: 460 });
   const stage = useRef<HTMLDivElement>(null);
-  useEffect(() => { setWindow(full); setFocus(null); setHover(null); }, [full]);
+  useEffect(() => { setHover(null); }, [full]);
   useEffect(() => {
     const el = stage.current;
     if (!el) return;
@@ -28,7 +32,7 @@ export default function RiverView({ payload }: { payload: MapPayload }) {
   const overview = useMemo(() => riverLayout(payload, [], full, size.width, 100), [payload, full, size.width]);
   const pick = (hit: RiverHit | null) => {
     if (hit?.kind === 'particle') useNeuralStore.getState().selectNeuron(hit.id);
-    else if (hit?.kind === 'band') setFocus((id) => id === hit.id ? null : hit.id);
+    else if (hit?.kind === 'band') setFocus(focus === hit.id ? null : hit.id);
     else if (!hit) setFocus(null);
   };
   if (!payload.nodes.length) return <p className="flow-empty">No memories to carry along the river yet.</p>;
@@ -56,7 +60,7 @@ export default function RiverView({ payload }: { payload: MapPayload }) {
         onHover={(hit, point) => setHover(hit ? { hit, point } : null)} />
     </div>
     <RiverOverview model={overview} window={window} onWindow={setWindow} />
-    <div className="flow-tools"><button type="button" onClick={() => setWindow(full)}>Show whole history</button>
+    <div className="flow-tools"><button type="button" onClick={() => setWindow(null)}>Show whole history</button>
       <label>From <input aria-label="Window start" type="range" min={full[0]} max={full[1] - model.duration} step={1} value={window[0]}
         onChange={(e) => setWindow([Math.min(Number(e.target.value), window[1] - 1), window[1]])} /></label>
       <label>To <input aria-label="Window end" type="range" min={full[0] + 1} max={full[1]} step={1} value={window[1]}

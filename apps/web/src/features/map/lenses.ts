@@ -112,6 +112,19 @@ export function spanDays(created: ArrayLike<number>, now: number): number {
   return Math.max(7, Math.ceil(ageDays(oldest, now)));
 }
 
+/**
+ * The names given on this device, by the region that holds them now. A name is
+ * kept under the region's id, which is its most central memory; a new layout
+ * may choose another one, so a name given to any member counts.
+ */
+export function namesFor(nodes: readonly Pick<MapNode, 'id' | 'regionId'>[], names: Readonly<Record<string, string>>): Record<string, string> {
+  const own = { ...names };
+  for (const { id, regionId } of nodes) {
+    if (names[id] !== undefined && own[regionId] === undefined) own[regionId] = names[id];
+  }
+  return own;
+}
+
 /** A region's name on this device: the reader's rename, or the server's
  *  automatic name with its first letter raised. */
 export function regionName(region: Pick<MapRegion, 'id' | 'name'>, names: Readonly<Record<string, string>>): string {

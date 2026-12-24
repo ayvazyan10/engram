@@ -126,7 +126,8 @@ export class AnimationEngine {
       // one timer can ever be live.
       if (this.frameTimer) clearTimeout(this.frameTimer);
 
-      if (this.activations.size > 0) {
+      // A listener may have called stop() during this tick.
+      if (this.running && this.activations.size > 0) {
         this.frameTimer = setTimeout(() => this.tick(), this.TICK_MS);
       } else {
         this.frameTimer = null;

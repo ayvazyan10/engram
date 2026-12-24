@@ -42,9 +42,10 @@ export function highlight(text: string, query: string): ReactNode {
     .toLowerCase()
     .split(/\s+/)
     .filter((w) => w.length > 2 && !STOPWORDS.has(w))
-    .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    .map((w) => w.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'));
   if (words.length === 0) return text;
-  const parts = text.split(new RegExp(`\\b(${words.join('|')})`, 'gi'));
+  // Not \b: it knows only Latin letters, so a Russian word never started one.
+  const parts = text.split(new RegExp(`(?<![\\p{L}\\p{N}_])(${words.join('|')})`, 'giu'));
   return parts.map((part, i) => (i % 2 === 1 ? <mark key={i}>{part}</mark> : part));
 }
 

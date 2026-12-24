@@ -10,6 +10,9 @@ import { isMemoryNotFound } from '../lib/notFound.js';
 
 function isCallerError(err: unknown): boolean {
   if (!(err instanceof Error)) return false;
+  // The errors REST answers with a 4xx explain the caller's own input.
+  const { statusCode } = err as { statusCode?: unknown };
+  if (typeof statusCode === 'number' && statusCode >= 400 && statusCode < 500) return true;
   return isMemoryNotFound(err) || err instanceof OperationInProgressError || err instanceof UnsafeWebhookUrlError
     || /^op "\w+" needs "\w+"\.$/.test(err.message)
     || err.message.startsWith('Invalid decay policy:') || /^Memory .* has no embedding$/s.test(err.message)

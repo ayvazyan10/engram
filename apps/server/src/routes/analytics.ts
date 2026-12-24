@@ -1,8 +1,10 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { getDb, getDeviceId, schema } from '@engram-ai-memory/core';
+import { getDb, schema } from '@engram-ai-memory/core';
 import { isNull, and, eq, inArray, sql, gte, lt, desc } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { brain, notifySyncWrite } from '../index.js';
+import { isMemoryNotFound } from '../lib/notFound.js';
+import { configuredScope } from '../lib/scope.js';
 import { strictObjectBody, strictQueryString } from '../lib/strictBody.js';
 import {
   buildWindow,
@@ -173,7 +175,7 @@ async function readWindowed(db: Db, where: Where, win: AnalyticsWindow, baseline
 }
 
 export const analyticsRoutes: FastifyPluginAsync = async (app) => {
-  app.get<{ Querystring: { days?: number; global?: 'true' } }>('/analytics', {
+  app.get<{ Querystring: { days?: number; global?: 'true'; includeGlobal?: 'true' } }>('/analytics', {
     schema: {
       tags: ['analytics'],
       summary: 'Aggregated memory analytics, scoped to an explicit time window',
@@ -211,6 +213,7 @@ export const analyticsRoutes: FastifyPluginAsync = async (app) => {
         additionalProperties: false,
         properties: {
           global: { type: 'string', enum: ['true'] },
+          includeGlobal: { type: 'string', enum: ['true'] },
           days: {
             type: 'integer',
             minimum: MIN_WINDOW_DAYS,
@@ -223,7 +226,7 @@ export const analyticsRoutes: FastifyPluginAsync = async (app) => {
     // Runs before the schema: Fastify's ajv strips unknown keys rather than
     // refusing them, so `additionalProperties: false` above documents the
     // contract but does not enforce it. This does.
-    preValidation: strictQueryString(['days', 'global']),
+    preValidation: strictQueryString(['days', 'global', 'includeGlobal']),
     handler: async (req, reply) => {
       if (req.query.global === 'true' && brain.getNamespaceMode() === 'isolated') {
         return reply.code(400).send({ error: 'global access is not allowed in isolated mode' });
@@ -231,10 +234,9 @@ export const analyticsRoutes: FastifyPluginAsync = async (app) => {
       const db = getDb();
       const win = buildWindow(clampDays(req.query.days));
 
-      const ns = brain.getNamespace();
       const nsCond = req.query.global === 'true'
         ? isNull(schema.memories.namespace)
-        : ns ? eq(schema.memories.namespace, ns) : undefined;
+        : configuredScope(req.query.includeGlobal === 'true');
       const active = isNull(schema.memories.archivedAt);
       const allTimeWhere = nsCond ? and(active, nsCond) : active;
 
@@ -348,13 +350,10 @@ export const analyticsRoutes: FastifyPluginAsync = async (app) => {
           .limit(1);
         if (!mem || !brain.canAccessNamespace(mem.namespace)) continue;
 
-        const existing: string[] = JSON.parse(mem.tags ?? '[]');
-        if (!existing.includes(tag)) {
-          existing.push(tag);
-          db.transaction((tx) => tx
-            .update(schema.memories)
-            .set({ tags: JSON.stringify(existing), updatedAt: new Date().toISOString(), deviceId: getDeviceId() })
-            .where(eq(schema.memories.id, id)).run(), { behavior: 'immediate' });
+        if (!(JSON.parse(mem.tags ?? '[]') as string[]).includes(tag)) {
+          // Core re-reads the tags under the write lock, so a tag another
+          // process adds in between survives.
+          await brain.addTag(id, tag);
           modified++;
         }
       }
@@ -408,18 +407,23 @@ export const analyticsRoutes: FastifyPluginAsync = async (app) => {
         .where(and(inArray(schema.memories.id, unique), isNull(schema.memories.archivedAt)));
 
       let archived = 0;
-      for (const row of rows) {
-        if (!brain.canAccessNamespace(row.namespace)) continue;
-        try {
-          await brain.forget(row.id);
-          archived++;
-        } catch (err: unknown) {
-          // A row can be archived by another caller between the lookup and
-          // this call; the rest of the batch must still go through.
-          req.log.warn({ err, id: row.id }, 'bulk archive skipped a memory');
+      try {
+        for (const row of rows) {
+          if (!brain.canAccessNamespace(row.namespace)) continue;
+          try {
+            await brain.forget(row.id);
+            archived++;
+          } catch (err: unknown) {
+            // A row can be archived by another caller between the lookup and
+            // this call; the rest of the batch must still go through. Any other
+            // failure (a busy database) must not read as "archived".
+            if (!isMemoryNotFound(err)) throw err;
+            req.log.warn({ err, id: row.id }, 'bulk archive skipped a memory');
+          }
         }
+      } finally {
+        if (archived > 0) notifySyncWrite();
       }
-      if (archived > 0) notifySyncWrite();
 
       return { archived, total: ids.length };
     },

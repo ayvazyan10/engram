@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
+import { keyOf } from '../lib/keys.js';
 
 export interface ToastAction {
   label: string;
@@ -66,7 +67,7 @@ export default function Toasts() {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       const typing = Boolean(target && (target.isContentEditable || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'));
-      if (typing || event.shiftKey || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'z') return;
+      if (typing || event.shiftKey || !(event.metaKey || event.ctrlKey) || keyOf(event).toLowerCase() !== 'z') return;
       event.preventDefault();
       dismiss();
       action.run();

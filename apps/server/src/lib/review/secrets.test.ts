@@ -63,6 +63,33 @@ describe('secret detection', () => {
     expect(redactField(`token=${key}`, findings.filter((f) => f.field === 'content'))).toBe('token=[REDACTED]');
   });
 
+  it('finds quoted keys, as in JSON, and URLs without a user name (D-09)', () => {
+    for (const [text, clean] of [
+      ['{"host": "db1", "password": "Hunter2-Blue-Sky"}', '{"host": "db1", "password": "[REDACTED]"}'],
+      ['{"apiKey":"9f8e7d6c5b4a"}', '{"apiKey":"[REDACTED]"}'],
+      ["connect({ 'password': 'Hunter2-Blue-Sky' })", "connect({ 'password': '[REDACTED]' })"],
+      ['redis://:Hunter2-Blue-Sky@10.0.0.5:6379/0', 'redis://[REDACTED]@10.0.0.5:6379/0'],
+    ] as const) expect(redactField(text, scanSecrets({ content: text }))).toBe(clean);
+    for (const text of ['{"token": null, "secret": false}', 'The form has a field "password": it must have 12 characters', 'http://localhost:3000/docs and me@example.com']) {
+      expect(scanSecrets({ content: text })).toEqual([]);
+    }
+  });
+
+  it('finds every further copy of a value it found (D-09)', () => {
+    const memory = { content: 'The admin password: Hunter2-Blue-Sky. Everyone types Hunter2-Blue-Sky into the portal.', concept: 'Portal Hunter2-Blue-Sky' };
+    const findings = scanSecrets(memory);
+    expect(redactField(memory.content, findings.filter((f) => f.field === 'content'))).toBe('The admin password: [REDACTED] Everyone types [REDACTED] into the portal.');
+    expect(redactField(memory.concept, findings.filter((f) => f.field === 'concept'))).toBe('Portal [REDACTED]');
+  });
+
+  it('stays fast on a long text full of addresses or passwords (D-26)', () => {
+    const start = performance.now();
+    scanSecrets({ content: 'a://b:'.repeat(20_000) });
+    scanSecrets({ content: Array.from({ length: 20_000 }, (_, i) => `token=value${i} `).join('') });
+    // Quadratic before: about 2 s for the first text alone.
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
   it('covers incomplete private keys and rejects unrelated base64 JSON', () => {
     const text = '-----BEGIN PRIVATE KEY-----\nnever show this';
     expect(redactField(text, scanSecrets({ content: text }))).toBe('[REDACTED]');

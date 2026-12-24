@@ -123,4 +123,10 @@ describe('memoryStore archive bookkeeping', () => {
     expect([state.records, state.searchResults, state.weakerResults]).toEqual([[], [], []]);
     expect(state.storeChanges).toBe(1);
   });
+
+  it('counts an edit as a change, so the map asks for the new text (D-21)', () => {
+    useMemoryStore.setState({ records: [makeRecord({ id: 'a' })] });
+    useMemoryStore.getState().updateRecord(makeRecord({ id: 'a', content: 'Edited' }));
+    expect(useMemoryStore.getState().storeChanges).toBe(1);
+  });
 });

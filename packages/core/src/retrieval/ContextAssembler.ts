@@ -78,6 +78,8 @@ export interface RecallOptions {
   namespace?: string;
   /** Narrow to memories whose namespace is NULL. */
   global?: true;
+  /** With `namespace`: also the global memories, as a client in that project receives them. */
+  includeGlobal?: boolean;
 }
 
 export interface RecalledMemory {
@@ -156,7 +158,8 @@ export function hasRecallFilters(options: RecallOptions): boolean {
 
 /** Shared by search, recall, and both streaming phases. */
 export function matchesMemoryFilters(memory: Memory, options: RecallOptions): boolean {
-  if (options.namespace !== undefined && memory.namespace !== options.namespace) return false;
+  if (options.namespace !== undefined && memory.namespace !== options.namespace
+    && !(options.includeGlobal && memory.namespace === null)) return false;
   if (options.global === true && memory.namespace !== null) return false;
   const effectiveDate = new Date(memory.eventAt ?? memory.createdAt).getTime();
   if (options.since !== undefined && effectiveDate < new Date(options.since).getTime()) return false;
@@ -215,7 +218,7 @@ export class ContextAssembler {
     const candidateLimit = filtered ? topK * FILTER_CANDIDATE_MULTIPLIER : topK;
     const exactNamespace = options.namespace !== undefined || options.global === true;
     const namespace = options.global === true ? null : options.namespace ?? this.namespace;
-    const includeGlobal = !exactNamespace && this.includeGlobal;
+    const includeGlobal = exactNamespace ? options.global !== true && options.includeGlobal === true : this.includeGlobal;
     const rankingLimit = topK >= 1 ? Number.MAX_SAFE_INTEGER : 0;
     const ranked: Array<SearchResult & { relevance?: number }> = this.hybridSearch
       ? hybridSearch(this.vectorSearch, query, queryVec, rankingLimit, threshold, types,

@@ -66,7 +66,7 @@ describe('RiverView', () => {
     act(() => river.onHover(null, [0, 0]));
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   });
-  it('zooms with keyboard controls, resets, and resets when the payload changes', async () => {
+  it('zooms with keyboard controls, resets, and keeps the zoom and the followed region when a memory arrives (D-23)', async () => {
     const view = render(<RiverView payload={payload()} />);
     const start = screen.getByRole('slider', { name: 'Window start' });
     const end = screen.getByRole('slider', { name: 'Window end' });
@@ -78,7 +78,14 @@ describe('RiverView', () => {
     expect(start).toHaveValue(original);
     fireEvent.click(screen.getByText('Explore regions and memories'));
     fireEvent.click(screen.getByRole('button', { name: 'sync · encryption' }));
+    fireEvent.change(start, { target: { value: Date.parse('2026-10-01') } });
+    const zoomed = (start as HTMLInputElement).value;
     view.rerender(<RiverView payload={payload({ fingerprint: 'new' })} />);
+    expect(screen.getByRole('button', { name: 'Clear focus' })).toBeInTheDocument();
+    expect(start).toHaveValue(zoomed);
+    // The followed region is gone from the next map: nothing is followed.
+    const { regions } = payload();
+    view.rerender(<RiverView payload={payload({ fingerprint: 'newer', regions: [{ ...regions[0]!, id: 'r9' }, regions[1]!] })} />);
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Clear focus' })).not.toBeInTheDocument());
   });
   it('states graph failures and truncated graph coverage', async () => {

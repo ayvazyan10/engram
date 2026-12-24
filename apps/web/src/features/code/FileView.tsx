@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, type CodeFileDetail, type CodeMemoryRef, type CodeOutlineNode, type CodeSymbolDetail } from '../../lib/api.js';
+import { keyOf } from '../../lib/keys.js';
 import { useRouteStore } from '../../shell/routeStore.js';
 import { Icon } from '../../shell/icons.js';
 import { useMediaQuery } from '../../hooks/useMediaQuery.js';
@@ -117,9 +118,10 @@ export default function FileView({ ns, path, sym }: { ns: string; path: string; 
         setPickedLine(next.node.startLine);
         setParam('sym', next.node.name);
       };
-      if (event.key === 'j' || event.key === 'k') {
+      const key = keyOf(event);
+      if (key === 'j' || key === 'k') {
         event.preventDefault();
-        move(event.key === 'j' ? 1 : -1);
+        move(key === 'j' ? 1 : -1);
       }
     };
     addEventListener('keydown', onKey);

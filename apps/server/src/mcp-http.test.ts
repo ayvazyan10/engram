@@ -69,6 +69,17 @@ async function callTool(server: FastifyInstance, name: string, args: Record<stri
 }
 
 describe('Streamable HTTP MCP', () => {
+  it('passes on an error that explains the caller\'s own input (D-29)', async () => {
+    const server = await startApp();
+    const response = await server.inject({
+      method: 'POST', url: '/mcp', headers,
+      payload: { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'store_memory', arguments: { content: 'a\u0000b' } } },
+    });
+    const { result } = response.json<{ result: { isError: boolean; content: { text: string }[] } }>();
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toMatch(/NUL/i);
+  });
+
   it('initializes and lists the shared tools without a key', async () => {
     const server = await startApp();
     await handshake(server);

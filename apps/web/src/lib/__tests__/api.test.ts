@@ -205,7 +205,7 @@ describe('lib/api endpoint coverage', () => {
     await api.explainRecall('hello', 500, null);
     await api.explainRecall('hello');
     expect(vi.mocked(fetch).mock.calls.map(([url, init]) => [url, init?.method, JSON.parse(init?.body as string)])).toEqual([
-      ['/api/recall/explain', 'POST', { query: 'hello', maxTokens: 500, namespace: '/project' }],
+      ['/api/recall/explain', 'POST', { query: 'hello', maxTokens: 500, namespace: '/project', includeGlobal: true }],
       ['/api/recall/explain', 'POST', { query: 'hello', maxTokens: 500, global: true }],
       ['/api/recall/explain', 'POST', { query: 'hello', maxTokens: 2000 }],
     ]);
@@ -263,7 +263,7 @@ describe('lib/api endpoint coverage', () => {
     await api.getMap('/repo/a b');
     await api.getMap(null);
     expect(vi.mocked(fetch).mock.calls.map(([url]) => String(url))).toEqual([
-      '/api/map',
+      '/api/map?includeGlobal=true',
       '/api/map?namespace=%2Frepo%2Fa+b',
       '/api/map?global=true',
     ]);
@@ -276,10 +276,10 @@ describe('lib/api endpoint coverage', () => {
       .mockResolvedValueOnce(jsonResponse(200, { edges: [] }));
 
     await api.getGraphEdges();
-    expect(String(vi.mocked(fetch).mock.calls[0]![0])).toBe('/api/graph/edges?minStrength=0');
+    expect(String(vi.mocked(fetch).mock.calls[0]![0])).toBe('/api/graph/edges?minStrength=0&includeGlobal=true');
 
     await api.getGraphEdges(0.9);
-    expect(String(vi.mocked(fetch).mock.calls[1]![0])).toBe('/api/graph/edges?minStrength=0.9');
+    expect(String(vi.mocked(fetch).mock.calls[1]![0])).toBe('/api/graph/edges?minStrength=0.9&includeGlobal=true');
   });
 
   it('addTag() POSTs to the tags route', async () => {

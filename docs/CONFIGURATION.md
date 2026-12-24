@@ -274,7 +274,9 @@ Ports are stripped before matching and comparison is case-insensitive, so list b
 |---|---|---|
 | `ENGRAM_ALLOWED_ORIGINS` | `http://localhost:{PORT}`, `http://127.0.0.1:{PORT}`, `http://localhost:4902`, `http://127.0.0.1:4902`, `http://localhost:5173`, `http://127.0.0.1:5173` | Comma-separated browser origins allowed for CORS **and** for the WebSocket handshake |
 
-Matching is exact and case-sensitive; there is no wildcard. Requests with **no** `Origin` header — CLI, MCP, curl — are allowed, because non-browser clients send none. A disallowed origin is refused during the Socket.io handshake, before any transport exists, not merely denied response headers. The HTTP server also returns `403` for a disallowed Origin on `/mcp` or a non-GET `/api/*` request.
+The dashboard's own address is always allowed: an Origin whose host and port equal the request's `Host` passes, once that `Host` has passed the check above. So a phone or another computer needs no entry here, and neither does a reverse proxy that forwards the original `Host`. A proxy that rewrites `Host` needs its public origin listed, and so does every address other than the defaults when `ENGRAM_ALLOWED_HOSTS=*`.
+
+Matching against the list is exact and case-sensitive; there is no wildcard. Requests with **no** `Origin` header — CLI, MCP, curl — are allowed, because non-browser clients send none. A disallowed origin is refused during the Socket.io handshake, before any transport exists, not merely denied response headers. The HTTP server also returns `403` for a disallowed Origin on `/mcp` or a non-GET `/api/*` request.
 
 ### Rate limiting
 

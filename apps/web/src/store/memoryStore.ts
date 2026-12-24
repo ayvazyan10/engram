@@ -54,8 +54,8 @@ interface MemoryState {
    *  (or a failed call) takes an id back out. */
   hiddenIds: ReadonlySet<string>;
   /**
-   * Bumped when a memory joins or leaves the STORE (a socket arrival, an
-   * archive) — not when the dashboard merely loads another page of it. The
+   * Bumped when a memory joins, leaves or changes in the STORE (a socket
+   * arrival, an archive, an edit) — not when the dashboard merely loads another page of it. The
    * whole-store fetches (plate data, contradictions) key on this, so paging
    * through the list does not refetch them and the cold load fetches once.
    */
@@ -156,6 +156,7 @@ export const useMemoryStore = create<MemoryState>((set) => ({
     })),
   updateRecord: (record) =>
     set((state) => ({
+      storeChanges: state.storeChanges + 1,
       records: state.records.map((r) => (r.id === record.id ? record : r)),
       searchResults: state.searchResults.map((r) => (r.id === record.id ? record : r)),
       weakerResults: state.weakerResults.map((r) => (r.id === record.id ? record : r)),

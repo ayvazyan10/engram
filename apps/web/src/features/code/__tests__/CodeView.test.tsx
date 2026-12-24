@@ -105,6 +105,28 @@ describe('Code overview', () => {
     expect(useRouteStore.getState().route.params).toEqual({ area: 'dev-agent' });
   });
 
+  it('leaves Enter to the focused button, except on the row already selected (D-14)', async () => {
+    render(<CodeView />);
+    const table = await screen.findByRole('table');
+    const more = within(inspector()).getAllByRole('button')[0]!;
+    fireEvent.keyDown(more, { key: 'Enter' });
+    expect(useRouteStore.getState().route.params).toEqual({});
+    const row = within(table).getByRole('button', { name: /^facebook/ });
+    fireEvent.keyDown(row, { key: 'Enter' });
+    expect(useRouteStore.getState().route.params).toEqual({});
+    fireEvent.click(row);
+    fireEvent.keyDown(row, { key: 'Enter' });
+    expect(useRouteStore.getState().route.params).toEqual({ area: 'facebook' });
+  });
+
+  it('leaves the letter after g to the jump: g m does not merge (D-15)', async () => {
+    render(<CodeView />);
+    await screen.findByRole('table');
+    fireEvent.keyDown(window, { key: 'g' });
+    fireEvent.keyDown(window, { key: 'm' });
+    expect(api.changeCodeAreas).not.toHaveBeenCalled();
+  });
+
   it('merges a suggested pair, says so, and keeps the merged area selected', async () => {
     vi.mocked(api.changeCodeAreas).mockResolvedValue(MERGED);
     render(<CodeView />);

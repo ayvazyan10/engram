@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, type ReviewItem, type ReviewQueue, type ReviewSummary } from '../../lib/api.js';
 import { useMemoryStore } from '../../store/memoryStore.js';
+import { keyOf } from '../../lib/keys.js';
 import { useRouteStore } from '../../shell/routeStore.js';
 import { showToast } from '../../shell/Toasts.js';
-import { QUEUES, PAGE_SIZE, isQueue, itemKey, summaryTotal, useReviewStore } from './queues.js';
+import { QUEUES, PAGE_SIZE, holdsAny, isQueue, itemKey, summaryTotal, useReviewStore } from './queues.js';
 import { archiveMemories } from './archive.js';
 import { settle, settleMany, type BulkAction } from './triage.js';
 import { memoryHref, percent, titleOf, type Action } from './parts.js';
@@ -81,8 +82,12 @@ export default function ReviewView() {
   const ready = isQueue(route.sub) || summary !== null || summaryFailed;
   const meta = QUEUES.find((q) => q.id === queue)!;
   const state = queues[queue];
-  const items = state?.items ?? NO_ITEMS;
-  const total = state?.total ?? 0;
+  // A memory archived a moment ago, here or elsewhere, is still listed by the
+  // server until its undo window closes: no card may offer it any more.
+  const hiddenIds = useMemoryStore((s) => s.hiddenIds);
+  const loaded = state?.items ?? NO_ITEMS;
+  const items = useMemo(() => loaded.filter((item) => !holdsAny(item, hiddenIds)), [loaded, hiddenIds]);
+  const total = state ? state.total - (loaded.length - items.length) : 0;
 
   const [index, setIndex] = useState(0);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -145,13 +150,12 @@ export default function ReviewView() {
         const { message, archiveIds } = await settle(queue, current, action);
         setLeaving(action);
         await new Promise((resolve) => setTimeout(resolve, exitDelay()));
-        const undo = remove(queue, [key]);
-        setSelected((prev) => {
-          if (!prev.has(key)) return prev;
-          const next = new Set(prev);
-          next.delete(key);
-          return next;
-        });
+        // Every other pair with the archived memory goes too, or a later card
+        // would offer it as the one to keep.
+        const gone = new Set(archiveIds);
+        const keys = [key, ...items.filter((item) => holdsAny(item, gone)).map(itemKey)];
+        const undo = remove(queue, keys);
+        setSelected((prev) => (keys.some((k) => prev.has(k)) ? new Set([...prev].filter((k) => !keys.includes(k))) : prev));
         if (archiveIds) archiveMemories(archiveIds, message, undo);
         else showToast(message);
       } catch (err) {
@@ -170,7 +174,7 @@ export default function ReviewView() {
         if (hadFocus) setTimeout(() => cardRef.current?.focus(), 0);
       }
     },
-    [current, busy, confirming, queue, remove]
+    [current, busy, confirming, items, queue, remove]
   );
 
   const runBulk = useCallback(
@@ -180,7 +184,8 @@ export default function ReviewView() {
       setBusy(true);
       try {
         const { removed, message, archiveIds } = await settleMany(queue, chosen, action, itemKey, tag);
-        const undo = remove(queue, removed);
+        const gone = new Set(archiveIds);
+        const undo = remove(queue, [...removed, ...items.filter((item) => holdsAny(item, gone)).map(itemKey)]);
         setSelected(new Set());
         if (archiveIds) archiveMemories(archiveIds, message, undo);
         else showToast(message);
@@ -218,7 +223,8 @@ export default function ReviewView() {
       const target = event.target as HTMLElement | null;
       const typing = Boolean(target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)));
       const previous = lastKey.current;
-      lastKey.current = { key: event.key, at: Date.now() };
+      const key = keyOf(event);
+      lastKey.current = { key, at: Date.now() };
       if (event.defaultPrevented || typing || event.metaKey || event.ctrlKey || event.altKey) return;
       // A memory sheet, dialog or the unlock gate over the queue has the keys.
       if (document.querySelector('[aria-modal="true"]')) return;
@@ -241,7 +247,7 @@ export default function ReviewView() {
         a: queue === 'secrets' && current ? () => void act('archive') : undefined,
         Escape: selected.size ? () => setSelected(new Set()) : undefined,
       };
-      const handler = handlers[event.key];
+      const handler = handlers[key];
       if (!handler) return;
       event.preventDefault();
       handler();

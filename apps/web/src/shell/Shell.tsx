@@ -23,6 +23,7 @@ import { useNeuralStore } from '../store/neuralStore.js';
 import { useMemoryStore, type MemoryRecord } from '../store/memoryStore.js';
 import { useAuthStore } from '../store/authStore.js';
 import { api, ApiError } from '../lib/api.js';
+import { keyOf } from '../lib/keys.js';
 import { refreshServerStats, useServerStats } from '../lib/serverStats.js';
 import { useWebSocket, asMemoryRecord } from '../hooks/useWebSocket.js';
 import './shell.css';
@@ -101,6 +102,28 @@ export default function Shell() {
     loadMemories();
   }, [loadMemories]);
 
+  /** The newest page, folded into the list. The pages the reader has loaded
+   *  below it stay, so a memory an AI stores does not send them to the top. */
+  const refreshNewest = useCallback(() => {
+    api.listMemories({ limit: PAGE_SIZE, namespace: projectFilter })
+      .then((res) => {
+        const { records, projectFilter: scope } = useMemoryStore.getState();
+        if (scope !== projectFilter) return;
+        const page = parseMemories(res.memories);
+        const ids = new Set(page.map((r) => r.id));
+        const oldest = page[page.length - 1]?.createdAt;
+        // A short page is the whole store, and one that shares nothing with
+        // the list would leave a gap below it: both replace the list. A row
+        // newer than the page's oldest but not in it was archived elsewhere.
+        const whole = res.memories.length < PAGE_SIZE || oldest === undefined || !records.some((r) => ids.has(r.id));
+        setRecords(whole ? page : [...page, ...records.filter((r) => !ids.has(r.id) && r.createdAt <= oldest)]);
+        if (whole) setHasMore(res.memories.length >= PAGE_SIZE);
+        setLoadError(null);
+      })
+      // The list on screen is still good; the next change asks again.
+      .catch(() => {});
+  }, [setRecords, projectFilter]);
+
   /** The next page, from the server's own limit/offset. Socket arrivals are
    *  the newest rows, so they already account for the shift they caused. */
   const loadMore = useCallback(() => {
@@ -136,10 +159,10 @@ export default function Shell() {
     if (total === undefined || total === before?.total) return;
     seen.current = { total, changes: storeChanges };
     if (before && storeChanges === before.changes) {
-      loadMemories();
+      refreshNewest();
       void loadMap(projectFilter);
     }
-  }, [total, storeChanges, loadMemories, projectFilter]);
+  }, [total, storeChanges, refreshNewest, projectFilter]);
 
   // The map, for the scope: again when a memory joins or leaves the store, so
   // an arrival lands on the map (the server places it by its neighbours).
@@ -169,11 +192,12 @@ export default function Shell() {
   // map stays reachable from the rail.
   const welcomed = useRef(false);
   useEffect(() => {
-    const empty = !loading && !loadError && projectFilter === undefined && useMemoryStore.getState().records.length === 0;
+    // Behind the unlock gate nothing was loaded, which is not the same as empty.
+    const empty = !locked && !loading && !loadError && projectFilter === undefined && useMemoryStore.getState().records.length === 0;
     if (!empty || welcomed.current || useRouteStore.getState().route.name !== 'map') return;
     welcomed.current = true;
     navigate('/welcome');
-  }, [loading, loadError, projectFilter, navigate]);
+  }, [locked, loading, loadError, projectFilter, navigate]);
 
   /** `/` and the palette's Search: the field is on the map. On Code, `/`
    *  keeps to Code's own field (`toCode`). */
@@ -195,11 +219,12 @@ export default function Shell() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || showStoreModal || locked) return;
+      const key = keyOf(event);
       const target = event.target as HTMLElement | null;
       const typing = Boolean(
         target && (target.isContentEditable || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')
       );
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      if ((event.metaKey || event.ctrlKey) && key.toLowerCase() === 'k') {
         event.preventDefault();
         setPaletteOpen((v) => !v);
         return;
@@ -207,14 +232,14 @@ export default function Shell() {
       if (typing || paletteOpen || event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.key === 'Escape') {
         useNeuralStore.getState().selectNeuron(null);
-      } else if (event.key === '/') {
+      } else if (key === '/') {
         event.preventDefault();
         focusSearch(true);
-      } else if (Date.now() - pendingGo.current < 1200 && GO_KEYS[event.key]) {
+      } else if (Date.now() - pendingGo.current < 1200 && GO_KEYS[key]) {
         pendingGo.current = 0;
-        navigate(GO_KEYS[event.key]!);
+        navigate(GO_KEYS[key]!);
       } else {
-        pendingGo.current = event.key === 'g' ? Date.now() : 0;
+        pendingGo.current = key === 'g' ? Date.now() : 0;
       }
     };
     addEventListener('keydown', onKey);

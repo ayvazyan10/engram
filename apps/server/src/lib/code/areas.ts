@@ -39,8 +39,9 @@ export type Override = {
 };
 
 export function overrides(db: Db, ns: string) {
-  const rows = db.prepare('SELECT action, a, b, name FROM code_area_overrides WHERE ns = ?')
-    .all(ns) as Omit<Override, 'ns'>[];
+  // The table exists once an area of any project was changed.
+  const changed = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'code_area_overrides'").get();
+  const rows = (changed ? db.prepare('SELECT action, a, b, name FROM code_area_overrides WHERE ns = ?').all(ns) : []) as Omit<Override, 'ns'>[];
   const names = new Map<string, string>();
   const parents = new Map<string, string>();
   const apart = new Set<string>();

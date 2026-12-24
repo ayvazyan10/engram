@@ -235,6 +235,25 @@ describe('Review: keyboard triage', () => {
     expect(screen.getByText(/cleared/)).toHaveTextContent('1 cleared');
   });
 
+  it('never offers a memory again once an earlier card archived it (D-03)', async () => {
+    // Three versions of one note: a–b, a–c, b–c.
+    const link = (x: string, y: string): ReviewItem => ({ ...pair(1), a: memory(x, `Version ${x}`), b: memory(y, `Version ${y}`), edgeId: x + y }) as ReviewItem;
+    serve({ duplicates: [link('a', 'b'), link('a', 'c'), link('b', 'c')], contradictions: [link('a', 'd')] }, {});
+    go('/review/duplicates');
+    view();
+    await screen.findByText('1 of 3');
+    press('2');
+    // a is gone, and with it the pair a–c: only b–c is left to decide.
+    await screen.findByText('1 of 1');
+    expect(screen.getByRole('region', { name: 'First memory' })).toHaveTextContent('Version b');
+    // The server still lists a while its undo window runs: no other queue offers it.
+    go('/review/contradictions');
+    expect(await screen.findByRole('heading', { name: 'All clear' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('1 of 1')).toBeInTheDocument();
+    expect(useReviewStore.getState().queues.duplicates!.items).toHaveLength(3);
+  });
+
   it('hands focus to the next card, and drops a settled item from the selection', async () => {
     view();
     await screen.findByText('1 of 3');
@@ -447,6 +466,16 @@ describe('Review: bulk', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(screen.getByText('1 of 3')).toBeInTheDocument();
     expect(useReviewStore.getState().cleared).toBe(0);
+  });
+
+  it('keeps the memory a chain of pairs was archived in favour of (D-07)', async () => {
+    const at = (id: string, day: string) => memory(id, `Version ${id}`, { createdAt: `2026-12-${day}T10:00:00.000Z` });
+    const [a, b, c] = [at('a', '01'), at('b', '05'), at('c', '09')];
+    const link = (x: ReviewMemory, y: ReviewMemory): ReviewItem => ({ ...pair(1), a: x, b: y, edgeId: x.id + y.id }) as ReviewItem;
+    // b is the newer of the first pair and the older of the second: only b goes.
+    const { archiveIds, message } = await settleMany('duplicates', [link(b, a), link(c, b)], 'archive', itemKey);
+    expect(archiveIds).toEqual(['b']);
+    expect(message).toBe('Kept the newer of 1 pair; the older ones are archived.');
   });
 
   it('marks many as not contradictions in one batch, and reports any that failed', async () => {

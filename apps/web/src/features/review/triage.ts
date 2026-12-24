@@ -91,9 +91,11 @@ export async function settle(queue: ReviewQueue, item: ReviewItem, action: Actio
 
 export type BulkAction = 'dismiss' | 'pin' | 'archive' | 'tag';
 
-/** Of each pair, the one stored first. */
-function older(pair: ReviewPair): string {
-  return pair.a.createdAt <= pair.b.createdAt ? pair.a.id : pair.b.id;
+/** Of each pair, the one stored first and the one stored last. Equal times go
+ *  by id, so every chain of pairs has one newest memory. */
+function byAge({ a, b }: ReviewPair): { older: string; newer: string } {
+  const aFirst = a.createdAt === b.createdAt ? a.id < b.id : a.createdAt < b.createdAt;
+  return aFirst ? { older: a.id, newer: b.id } : { older: b.id, newer: a.id };
 }
 
 function memoryIds(items: ReviewItem[]): string[] {
@@ -140,10 +142,14 @@ export async function settleMany(
     return { removed, message: `Pinned ${count}.${failure}` };
   }
   if (action === 'archive') {
-    const pairs = items.filter((i): i is ReviewPair => i.kind === 'pair');
+    const all = items.filter((i): i is ReviewPair => i.kind === 'pair');
+    // In a chain A–B, B–C the newer B of the first pair is itself archived for
+    // C: archiving A in favour of B would then keep neither, so A stays.
+    const leaving = new Set(all.map((pair) => byAge(pair).older));
+    const pairs = all.filter((pair) => !leaving.has(byAge(pair).newer));
     return {
-      removed: items.map(keyOf),
-      archiveIds: pairs.length ? pairs.map(older) : memoryIds(items),
+      removed: (all.length ? pairs : items).map(keyOf),
+      archiveIds: all.length ? pairs.map((pair) => byAge(pair).older) : memoryIds(items),
       message: pairs.length
         ? `Kept the newer of ${plural(pairs.length, 'pair', 'pairs')}; the older ones are archived.`
         : `Archived ${plural(items.length, 'memory', 'memories')}.`,

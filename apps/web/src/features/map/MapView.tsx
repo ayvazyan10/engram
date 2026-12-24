@@ -3,6 +3,7 @@ import { useMemoryStore } from '../../store/memoryStore.js';
 import { useNeuralStore } from '../../store/neuralStore.js';
 import { useMediaQuery } from '../../hooks/useMediaQuery.js';
 import { formatRelative } from '../../lib/dates.js';
+import { keyOf } from '../../lib/keys.js';
 import { TYPE_NAME } from '../memory/MemoryRow.js';
 import { loadPolicy } from '../memory/MemorySheet.js';
 import SearchBar from './SearchBar.js';
@@ -11,7 +12,7 @@ import MapCanvas, { type MapCanvasHandle } from './MapCanvas.js';
 import { toHash, useRouteStore } from '../../shell/routeStore.js';
 import { LensBar, Legend, TimeScrubber, ZoomControls } from './MapControls.js';
 import { loadFaults, loadMap, useMapStore } from './mapStore.js';
-import { describeNode, faultLines, honesty, pickable, regionName, spanDays, type LensState } from './lenses.js';
+import { describeNode, faultLines, honesty, namesFor, pickable, regionName, spanDays, type LensState } from './lenses.js';
 import { step, type Direction } from './lib/hitTest.js';
 import { placeLabels } from './lib/labels.js';
 import { toLayoutPoint, visibleArea, type Rect, type View } from './lib/project.js';
@@ -62,7 +63,7 @@ export default function MapView({ onCommands, ...sheet }: Props) {
     else params.view = id;
     useRouteStore.getState().navigate(toHash({ ...route, params }));
   };
-  const { status, error, model, payload, lens, cutDays, regionId, focusId, hoverId, names, arrivals, faults, faultError, faultsTruncated } = useMapStore();
+  const { status, error, model, payload, lens, cutDays, regionId, focusId, hoverId, names: given, arrivals, faults, faultError, faultsTruncated } = useMapStore();
   const { setLens, setCut, setRegion, setFocus, setHover } = useMapStore.getState();
   const { searchQuery, searchScope, searchResults, weakerResults, projectFilter, hiddenIds } = useMemoryStore();
   const selectedId = useNeuralStore((s) => s.selectedNeuronId);
@@ -137,6 +138,7 @@ export default function MapView({ onCommands, ...sheet }: Props) {
     () => (lens === 'faults' && model && faults ? faultLines(faults, model.at, model.nodes, selectedId, regionId) : null),
     [lens, model, faults, selectedId, regionId]
   );
+  const names = useMemo(() => namesFor(model?.nodes ?? [], given), [model, given]);
   const regionById = useMemo(() => new Map(model?.regions.map((r) => [r.id, r]) ?? []), [model]);
   const nameOf = useCallback(
     (id: string | null | undefined) => {
@@ -226,7 +228,7 @@ export default function MapView({ onCommands, ...sheet }: Props) {
       canvas.current?.zoomBy(1 / 1.5);
     } else if (event.key === '0') {
       canvas.current?.fit();
-    } else if ((event.key === 'r' || event.key === 'R') && model.regions.length > 0) {
+    } else if (keyOf(event).toLowerCase() === 'r' && model.regions.length > 0) {
       const at = model.regions.findIndex((r) => r.id === regionId);
       const n = (at + 1) % model.regions.length;
       const next = model.regions[n]!;

@@ -97,9 +97,13 @@ const API_KEY = requireConfiguredEnv(
     'it a real value — an empty value used to disable authentication silently.'
 );
 
-function isAllowedOrigin(origin: string | undefined): boolean {
+function isAllowedOrigin(origin: string | undefined, host?: string): boolean {
   // Non-browser clients (CLI, MCP, curl) send no Origin header.
   if (!origin) return true;
+  // The page this server itself served, at whatever address it was opened.
+  // Callers pass a Host the allowlist has checked, so a rebound name cannot
+  // get here; with that check switched off ('*') only the list below counts.
+  if (host && !readHostPolicy().disabled && URL.canParse(origin) && new URL(origin).host === host.toLowerCase()) return true;
   return originAllowlist.includes(origin);
 }
 
@@ -232,7 +236,7 @@ export function setupRealtime(server: HttpServer): Namespace {
     // websocket alike, which is the one place the connection can be refused.
     allowRequest: (req, callback) => {
       const origin = req.headers.origin;
-      if (isAllowedOrigin(origin) && isAllowedHost(req.headers.host, readHostPolicy())) {
+      if (isAllowedHost(req.headers.host, readHostPolicy()) && isAllowedOrigin(origin, req.headers.host)) {
         callback(null, true);
         return;
       }
@@ -317,7 +321,7 @@ export async function buildApp(): Promise<ReturnType<typeof Fastify>> {
   app.addHook('onRequest', async (req, reply) => {
     const pathname = req.routeOptions.url ?? pathnameOf(req.url);
     if ((pathname === '/mcp' || (pathname.startsWith('/api/') && req.method !== 'GET'))
-      && !isAllowedOrigin(req.headers.origin)) {
+      && !isAllowedOrigin(req.headers.origin, req.headers.host)) {
       await reply.code(403).send({ error: 'Forbidden origin' });
     }
   });

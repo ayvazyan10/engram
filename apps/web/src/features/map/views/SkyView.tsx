@@ -10,7 +10,7 @@ import { useMediaQuery } from '../../../hooks/useMediaQuery.js';
 import { useNeuralStore } from '../../../store/neuralStore.js';
 import { brightness, DAY, depthByAge, phase, SPREAD, DEPTH } from './sky.js';
 import { starMat } from './shaders.js';
-import { createStage, type Hover } from './threeStage.js';
+import { createStage, type CameraView, type Hover } from './threeStage.js';
 import './views.css';
 
 const COLORS = { semantic: '#447be4', episodic: '#bf56b9', procedural: '#05a388' };
@@ -19,6 +19,8 @@ const date = (value: string | null) => value ? new Date(value).toLocaleDateStrin
 export default function SkyView({ payload }: { payload: MapPayload }) {
   const host = useRef<HTMLDivElement>(null);
   const clear = useRef(() => {});
+  /** Where the reader was looking, kept when a refreshed map rebuilds the scene. */
+  const kept = useRef<CameraView | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [hover, setHover] = useState<Hover>(null);
   const [selected, setSelected] = useState(-1);
@@ -61,6 +63,7 @@ export default function SkyView({ payload }: { payload: MapPayload }) {
       camera.position.copy(centre).add(new THREE.Vector3(0.25, -0.5, 0.83).normalize().multiplyScalar(fit * (stage.phone ? 1.3 : 1) + DEPTH * 0.3));
     };
     frameSky();
+    stage.look(kept.current);
     const labels = new CSS2DRenderer();
     labels.domElement.className = 'v3-labels';
     host.current.append(labels.domElement);
@@ -157,6 +160,7 @@ export default function SkyView({ payload }: { payload: MapPayload }) {
     };
     return () => {
       disposed = true;
+      kept.current = stage.view();
       composer.passes.forEach((pass) => pass.dispose()); composer.dispose(); labels.domElement.remove(); stage.dispose();
     };
   }, [payload, reduced]);

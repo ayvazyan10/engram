@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent, type KeyboardEvent } from 'react';
 import type { MemoryRecord } from '../../store/memoryStore.js';
 import { api } from '../../lib/api.js';
 
@@ -39,26 +39,39 @@ export function changesFrom(memory: MemoryRecord, tags: string[], draft: Draft):
 /**
  * The sheet's Edit tab: content, concept, importance and tags in one form,
  * saved with one PATCH /api/memory/:id that carries only what changed.
- * ⌘/Ctrl+Enter saves from any field.
+ * ⌘/Ctrl+Enter saves from any field. The sheet keeps it mounted, `hidden`,
+ * while it holds unsaved changes, and shows `leave` when something would drop
+ * them.
  */
 export default function MemoryEdit({
   memory,
   tags,
+  hidden,
+  leave,
+  onDirty,
   onCancel,
   onSaved,
 }: {
   memory: MemoryRecord;
   tags: string[];
+  hidden?: boolean;
+  /** Something is closing the sheet over unsaved changes: ask. */
+  leave?: { onKeep: () => void; onDiscard: () => void } | null;
+  onDirty?: (dirty: boolean) => void;
   onCancel: () => void;
   onSaved: (record: MemoryRecord, reindexed: boolean) => void;
 }) {
   const id = useId();
-  const [draft, setDraft] = useState<Draft>({
+  // Only what the reader touched: the other fields follow the memory, which a
+  // fresher copy or a tag added in Read may change while the form is open.
+  const [edits, setEdits] = useState<Partial<Draft>>({});
+  const draft: Draft = {
     content: memory.content,
     concept: memory.concept ?? '',
     importance: Math.round(memory.importance * 100),
     tags: tags.join(', '),
-  });
+    ...edits,
+  };
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -68,7 +81,9 @@ export default function MemoryEdit({
   const canSave = changed && !emptyContent && !saving;
   const reindexes = changes.content !== undefined || changes.concept !== undefined;
 
-  const edit = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
+  useEffect(() => onDirty?.(changed), [onDirty, changed]);
+
+  const edit = (patch: Partial<Draft>) => setEdits((d) => ({ ...d, ...patch }));
 
   const save = async (event?: FormEvent) => {
     event?.preventDefault();
@@ -103,7 +118,7 @@ export default function MemoryEdit({
           : 'Your AI sees the change the next time it recalls this memory.';
 
   return (
-    <form className="mm-form" aria-label="Edit memory" onSubmit={save} onKeyDown={onKeyDown}>
+    <form className="mm-form" aria-label="Edit memory" hidden={hidden} onSubmit={save} onKeyDown={onKeyDown}>
       <fieldset className="mm-body mm-fields" disabled={saving}>
         <div className="mm-f">
           <label htmlFor={`${id}-c`}>Content</label>
@@ -148,7 +163,19 @@ export default function MemoryEdit({
           </p>
         </div>
       </fieldset>
-      <div className="mm-foot">
+      {/* Keys: reusing the same button would turn Keep editing into Save under the click. */}
+      {leave ? (
+        <div key="leave" className="mm-foot">
+          <p role="alert" data-tone="fault">Your changes are not saved.</p>
+          <button type="button" className="at-btn danger" onClick={leave.onDiscard}>
+            Discard
+          </button>
+          <button type="button" className="at-btn" onClick={leave.onKeep} autoFocus>
+            Keep editing
+          </button>
+        </div>
+      ) : (
+      <div key="save" className="mm-foot">
         <p role={error || emptyContent ? 'alert' : undefined} data-tone={error || emptyContent ? 'fault' : undefined}>
           {note}
         </p>
@@ -159,6 +186,7 @@ export default function MemoryEdit({
           {saving ? 'Saving…' : 'Save changes'}
         </button>
       </div>
+      )}
     </form>
   );
 }

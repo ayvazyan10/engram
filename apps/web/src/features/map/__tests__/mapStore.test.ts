@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { api, ApiError } from '../../../lib/api.js';
 import { NAMES_KEY, loadFaults, loadMap, readNames, useMapStore } from '../mapStore.js';
+import { namesFor } from '../lenses.js';
 import { node, payload } from './payload.js';
 
 vi.mock('../../../lib/api.js', () => ({
@@ -107,6 +108,18 @@ describe('loadMap', () => {
     expect(useMapStore.getState().arrivals.size).toBe(0);
   });
 
+  it('closes a region the new map no longer has, so nothing stays dimmed for it (D-25)', async () => {
+    getMap.mockResolvedValueOnce(payload());
+    await loadMap(undefined);
+    useMapStore.getState().setRegion('r1');
+    getMap.mockResolvedValueOnce(payload({ fingerprint: 'same regions' }));
+    await loadMap(undefined);
+    expect(useMapStore.getState().regionId).toBe('r1');
+    getMap.mockResolvedValueOnce(payload({ fingerprint: 'other regions', regions: payload().regions.slice(1) }));
+    await loadMap(undefined);
+    expect(useMapStore.getState().regionId).toBeNull();
+  });
+
   it('says why it failed, and leaves a 401 to the unlock gate', async () => {
     getMap.mockRejectedValueOnce(new Error('offline'));
     await loadMap(undefined);
@@ -179,6 +192,16 @@ describe('region names on this device', () => {
     expect(readNames()).toEqual({ r1: 'Cloud sync' });
     useMapStore.getState().rename('r1', ' ');
     expect(readNames()).toEqual({});
+  });
+
+  it('replaces a name given under an earlier id of the same region (D-12)', () => {
+    const nodes = [node('a', { regionId: 'b' }), node('b', { regionId: 'b' }), node('c', { regionId: 'c' })];
+    useMapStore.setState({ payload: payload({ nodes }), names: { a: 'Cloud sync', c: 'Releases' } });
+    expect(namesFor(nodes, { a: 'Cloud sync', c: 'Releases' })).toMatchObject({ b: 'Cloud sync', c: 'Releases' });
+    useMapStore.getState().rename('b', 'Sync');
+    expect(useMapStore.getState().names).toEqual({ b: 'Sync', c: 'Releases' });
+    useMapStore.getState().rename('b', '');
+    expect(useMapStore.getState().names).toEqual({ c: 'Releases' });
   });
 
   it('reads nothing from a broken or blocked store, and a blocked write still renames for this visit', () => {

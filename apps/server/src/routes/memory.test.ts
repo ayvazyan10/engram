@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { eq, inArray } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { StoreResult } from '../../../../packages/core/src/NeuralBrain.ts';
 import { getDb, schema } from '../../../../packages/core/src/db/index.ts';
@@ -183,4 +184,64 @@ it('GET /api/memory filters before exclusively and tags exactly, combined with p
   for (const query of ['before=bad', 'before=2026-01-01', 'before=2026-01-01T00:00:00Z&before=2026-01-02T00:00:00Z', 'tag=a&tag=b']) {
     expect((await app.inject({ method: 'GET', url: `/api/memory?${query}` })).statusCode).toBe(400);
   }
+});
+
+it('treats null optional fields as not set, one by one and in a batch (D-05)', async () => {
+  const nulls = { type: null, source: null, tags: null, importance: null, concept: null, namespace: null };
+  const one = await app.inject({ method: 'POST', url: '/api/memory', payload: { content: 'Every field sent, one', ...nulls, metadata: null, sessionId: null } });
+  expect(one.statusCode, one.body).toBe(201);
+  const batch = await app.inject({ method: 'POST', url: '/api/memory/batch', payload: { memories: [{ content: 'Every field sent, batch', ...nulls }] } });
+  expect(batch.statusCode, batch.body).toBe(201);
+  const plain = await app.inject({ method: 'POST', url: '/api/memory', payload: { content: 'Only the content sent' } });
+  const { type, source, tags, importance, namespace } = plain.json().memory;
+  for (const id of [one.json().memory.id, batch.json().ids[0]]) {
+    expect((await app.inject({ method: 'GET', url: `/api/memory/${id}` })).json()).toMatchObject({
+      type, source, tags, importance, namespace, concept: expect.stringContaining('Every field sent'),
+    });
+  }
+  expect((await app.inject({ method: 'POST', url: '/api/memory', payload: { content: null } })).statusCode).toBe(400);
+});
+
+it('bulk archive answers an error when the database refused, and skips a memory already gone (D-06)', async () => {
+  const a = await brain.episodic.store({ content: 'Bulk archive one' });
+  const b = await brain.episodic.store({ content: 'Bulk archive two' });
+  const forget = vi.spyOn(brain, 'forget').mockRejectedValueOnce(new Error('database is locked'));
+  const request = () => app.inject({ method: 'POST', url: '/api/memory/bulk/archive', payload: { ids: [a.id, b.id] } });
+  try {
+    expect((await request()).statusCode).toBe(500);
+    forget.mockRejectedValueOnce(new Error(`Memory not found: ${a.id}`));
+    const retried = await request();
+    expect(retried.statusCode).toBe(200);
+    expect(retried.json()).toEqual({ archived: 1, total: 2 });
+  } finally { forget.mockRestore(); }
+});
+
+it('bulk tag keeps a tag another writer adds in between (D-19)', async () => {
+  const memory = await brain.episodic.store({ content: 'Tagged from two sides', tags: ['first'] });
+  const canAccess = vi.spyOn(brain, 'canAccessNamespace').mockImplementationOnce(() => {
+    // After the route has read the row, another process pins it.
+    getDb().update(schema.memories).set({ tags: '["first","protected"]' }).where(eq(schema.memories.id, memory.id)).run();
+    return true;
+  });
+  try {
+    const response = await app.inject({ method: 'POST', url: '/api/memory/bulk/tag', payload: { ids: [memory.id], tag: 'pinned' } });
+    expect(response.json()).toEqual({ modified: 1, total: 1 });
+  } finally { canAccess.mockRestore(); }
+  const row = getDb().select().from(schema.memories).where(eq(schema.memories.id, memory.id)).get()!;
+  expect(JSON.parse(row.tags)).toEqual(['first', 'protected', 'pinned']);
+});
+
+it('reflection is no longer due once any process stored one after the last memory (D-16)', async () => {
+  const status = async () => (await app.inject({ method: 'GET', url: '/api/reflection/status' })).json();
+  brain.getReflectionEngine().notifyDecay();
+  const before = await status();
+  expect(before.due).toBe(true);
+  expect(before.counter).toBeGreaterThanOrEqual(before.threshold);
+  // Another process: only the store knows about it.
+  const base = { type: 'semantic' as const, importance: 0.8, updatedAt: '2099-01-01T00:00:00.000Z' };
+  getDb().insert(schema.memories).values({ ...base, id: 'reflection-1', content: 'A finding', source: 'reflection', createdAt: '2099-01-01T00:00:00.000Z' }).run();
+  expect(await status()).toMatchObject({ due: false, counter: 0 });
+  getDb().insert(schema.memories).values({ ...base, id: 'after-reflection', content: 'Something new', createdAt: '2099-01-02T00:00:00.000Z' }).run();
+  expect((await status()).counter).toBe(1);
+  getDb().delete(schema.memories).where(inArray(schema.memories.id, ['reflection-1', 'after-reflection'])).run();
 });
