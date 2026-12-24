@@ -76,7 +76,6 @@ function extractConcept(content: string): string | null {
   return words.length >= 3 ? words : null;
 }
 
-/** A vector may be written only while its embedding inputs still match. */
 /** The only model of the versions that did not record one. */
 const LEGACY_MODEL_ID = 'Xenova/all-MiniLM-L6-v2';
 
@@ -91,6 +90,7 @@ function contentDates(memory: Memory): { createdAt: string; contentUpdatedAt?: s
   return { createdAt: memory.createdAt, ...(corrected ? { contentUpdatedAt: corrected } : {}) };
 }
 
+/** A vector may be written only while its embedding inputs still match. */
 function unchangedEmbeddingInputs(memory: Memory): SQL {
   return and(
     eq(schema.memories.type, memory.type),
