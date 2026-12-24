@@ -12,6 +12,9 @@ export interface StatementFields {
   concept?: string | null;
   triggerPattern?: string | null;
   actionPattern?: string | null;
+  /** These two tell a name from a label an older version left, see `ownConcept`. */
+  source?: string | null;
+  createdAt?: string | null;
 }
 
 const plain = (text: string) => text.replace(/\s+/g, ' ').trim();
@@ -46,19 +49,34 @@ export function conceptAfterEdit(concept: string | null, before: string, after: 
   return (concept?.replace(/\s*\uFFFD+$/, '') ?? null) === extractConcept(before) ? extractConcept(after) : concept;
 }
 
+/** Release 0.12.2. Before it, a corrected text kept the label of the text it replaced. */
+const LABELS_FOLLOW_SINCE = '2026-11-15T15:28:32.000Z';
+
+/**
+ * The concept, if it can be told as the name of the memory. Two kinds of rows from older versions have
+ * one that says something wrong. It stays stored, and only these two are left out:
+ * a summary Engram merged has the name of one of its events, and its text names them all;
+ * five words the text does not begin with are, on a row from before 0.12.2, the label of a text since corrected.
+ */
+function ownConcept({ concept, content, source, createdAt }: StatementFields): string | undefined {
+  // Up to 0.21 a label could end in half an emoji, which SQLite returns as U+FFFD.
+  const name = concept?.replace(/\s*\uFFFD+$/, '').trim();
+  if (!name || opensWith(content, name) || source === 'consolidation') return undefined;
+  return createdAt && createdAt < LABELS_FOLLOW_SINCE && name.split(/\s+/).length === 5 ? undefined : name;
+}
+
 /**
  * What a reader of the text alone would miss: the name it was stored under, and
  * for a rule when it applies and what to do. Undefined when the text has it all.
  */
 export function memoryName(memory: StatementFields): string | undefined {
   const { content, triggerPattern, actionPattern } = memory;
-  // Up to 0.21 a label could end in half an emoji, which SQLite returns as U+FFFD.
-  const concept = memory.concept?.replace(/\s*\uFFFD+$/, '').trim();
+  const concept = ownConcept(memory);
   const rule = [triggerPattern, actionPattern].filter((part): part is string => !!part?.trim());
   const text = plain(content).toLowerCase();
   const told = rule.every((part) => text.includes(plain(part).toLowerCase()));
   return [
-    ...(concept && !opensWith(content, concept) ? [concept] : []),
+    ...(concept ? [concept] : []),
     ...(told ? [] : [rule.map((part) => part.trim()).join(' → ')]),
   ].join(': ') || undefined;
 }

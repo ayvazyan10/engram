@@ -302,14 +302,34 @@ describe('Review API', () => {
   });
 
   it('names a memory on the page as an AI is told it', () => {
-    const cases = [
+    const cases: Parameters<typeof namedText>[0][] = [
       { concept: 'web-1', content: 'Port 4901' }, { concept: 'web-1', content: 'web-1: port 4901' }, { concept: 'Web-1', content: '## web-1\nPort 4901' },
       { concept: 'web-1', content: 'web-10 is gone' }, { concept: 'web-1', content: 'web-1-old is gone' }, { concept: null, content: 'Port 4901' }, { concept: '', content: 'Port 4901' },
       { concept: '---', content: '---\nname: x' }, { concept: 'Ask before a release', content: 'User: Ask before a release goes out' },
       { concept: 'Search must ignore **/dist and', content: 'Search must ignore **/dist and **/build' },
       { concept: 'Uses Node', content: 'Uses Node.js 22' }, { concept: 'x'.repeat(60), content: 'x'.repeat(80) }, { concept: 'Party \uFFFD', content: 'Party \u{1F389} at nine' },
     ];
+    // A summary Engram merged up to 0.21 has the name of one of its events. Up to 0.12.1 a corrected text kept its first automatic label.
+    const label = { concept: 'API runs on port 3000', content: 'API runs on port 4000' };
+    const named = [
+      [undefined, { concept: 'web-1', content: 'Backup done\nBackup failed', source: 'consolidation' }],
+      [undefined, { ...label, createdAt: '2026-11-14T10:00:00.000Z' }], [undefined, { ...label, createdAt: '2026-11-14 10:00:00' }],
+      [label.concept, { ...label, createdAt: '2026-11-16T10:00:00.000Z' }], [label.concept, label],
+      ['web-1', { concept: 'web-1', content: 'Port 4901', createdAt: '2026-11-14T10:00:00.000Z', source: 'mcp' }],
+    ] as const;
+    for (const [name, memory] of named) {
+      expect(memoryStatement(memory), JSON.stringify(memory)).toBe(name ? `${name}: ${memory.content}` : memory.content);
+      cases.push(memory);
+    }
     for (const memory of cases) expect(namedText(memory, String), memory.content).toBe(memoryStatement(memory));
+  });
+
+  it('shows the pairs of Review without the names that are not theirs', async () => {
+    memory('merged', { type: 'semantic', source: 'consolidation', concept: 'web-1', content: 'Backup done\nBackup failed' });
+    memory('corrected', { type: 'semantic', concept: 'API runs on port 3000', content: 'API runs on port 4000', createdAt: '2026-11-01T10:00:00.000Z' });
+    edge('d', 'merged', 'corrected');
+    const [{ a, b }] = (await get('/api/review/duplicates')).json().items;
+    expect([namedText(a), namedText(b)]).toEqual(['Backup done Backup failed', 'API runs on port 4000']);
   });
 
   it('does not return a secret on update errors or modify memory after a failed update', async () => {

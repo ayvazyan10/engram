@@ -198,6 +198,8 @@ Retrieval relevance uses cosine similarity by default. With hybrid search and ke
 
 A memory's statement is its name and its text: "May be restarted at any time" means something else for `web-1` than for `web-2`. The name is the `concept`, and for a procedural memory its trigger and action. `memoryStatement` in core puts it before the text, unless the text begins with the concept or holds the trigger and action. That is also how a label Engram derived itself stays away.
 
+Two kinds of older rows keep a concept that would name them wrongly. It stays stored and is not told: summaries of merged events (source `consolidation`), which up to 0.21.0 got the name of one of their events, and a concept of exactly five words that the text does not begin with, on a memory stored before 0.12.2. Until then a corrected text kept the automatic label of the text it replaced.
+
 - **The same memory:** `sameStatement` compares name and text, apart from white space and a final full stop. Storing merges only such memories, and Review calls only such a pair identical.
 - **What an AI is told:** recall, the session digest and reflection prompts show the statement. The prompt hook and the code hint do too. Search, conflict tasks, tag lists and the code map return the name as `concept`.
 - **Several projects:** with `crossNamespace: true`, and in mode `none`, recall shows the project of each memory after its date (the prompt hook after its source), and search returns it as `namespace`. A global memory has none.
