@@ -547,6 +547,29 @@ it('consolidates every line with the date and tags of the sources, and leaves lo
   expect(getDb().select().from(schema.memories).all().filter((m) => m.type === 'episodic' && !m.archivedAt)).toHaveLength(3);
 });
 
+it('merges events as they were told, in their order, so the last one still counts (A2-14)', async () => {
+  const check = (web1: string, web2: string) => `Evening check of the servers\nweb-1: ${web1}\nweb-2: ${web2}`;
+  // Told in another order than they happened, and the first state comes back at the end.
+  for (const [day, content] of [[3, check('down', 'ok')], [1, check('ok', 'ok')], [2, check('ok', 'down')], [4, check('ok', 'ok')]] as const) {
+    getDb().insert(schema.memories).values({
+      id: `check-${day}`, type: 'episodic', content, embedding: packFP16(vector()), embeddingDim: 384, embeddingModel: getEmbeddingModelId(),
+      eventAt: `2026-06-0${day}T20:00:00.000Z`, createdAt: daysAgo(20 - day), updatedAt: daysAgo(20 - day),
+    }).run();
+  }
+  const [summary] = await brain.consolidate();
+  expect(summary!.content).toBe([check('ok', 'down'), check('down', 'ok'), check('ok', 'ok')].join('\n\n'));
+  expect(summary!.eventAt).toBe('2026-06-04T20:00:00.000Z');
+});
+
+it('merges events with the names they were stored under (A2-02, A2-14)', async () => {
+  for (const [i, concept] of ['web-1', 'web-2', 'web-3'].entries()) {
+    await storedDaysAgo(9 - i, { content: 'Restarted after an update', concept });
+  }
+  const [summary] = await brain.consolidate();
+  expect(summary!.content).toBe('web-1: Restarted after an update\nweb-2: Restarted after an update\nweb-3: Restarted after an update');
+  expect(await bullets('restarted')).toEqual([`• [${summary!.id.slice(0, 8)} · ${day(7)}] ${summary!.content.split('\n')[0]}`]);
+});
+
 it.each<[string, Partial<StoreInput>, Partial<StoreInput>]>([
   ['fact with another name', { type: 'semantic', concept: 'web-1' }, { type: 'semantic', concept: 'web-2' }],
   ['event with another name', { type: 'episodic', concept: 'web-1' }, { type: 'episodic', concept: 'web-2' }],

@@ -41,7 +41,7 @@ import { DEFAULT_DECAY_CONFLICT_WINDOW_MS, mergePolicy } from './lifecycle/Decay
 import { readDedupThreshold, readEnvString } from './lifecycle/envConfig.js';
 import { ContradictionDetector } from './lifecycle/ContradictionDetector.js';
 import {
-  contentDates, decideResolution, statementDate, statementDateSql, withContentUpdatedAt, writeResolution,
+  compareStatements, contentDates, decideResolution, statementDate, statementDateSql, withContentUpdatedAt, writeResolution,
 } from './lifecycle/contradictionResolution.js';
 import type {
   Contradiction,
@@ -1695,22 +1695,22 @@ export class NeuralBrain {
     const results: Memory[] = [];
     let archivedAny = false;
 
-    for (const cluster of clusters) {
+    for (const members of clusters) {
       await nextTurn();
-      const contents = cluster.map((m) => m.content);
-      const concepts = cluster.map((m) => m.concept).filter(Boolean);
-      const concept = concepts[0] ?? extractConcept(contents.join('\n')) ?? 'Consolidated memory';
-
+      // As they happened: of two states of one thing, the summary tells the last one last.
+      const cluster = members.sort((a, b) => Date.parse(a.eventAt ?? a.createdAt) - Date.parse(b.eventAt ?? b.createdAt) || compareStatements(a, b));
       // Clamped, not asserted: this is derived from stored rows, and a database
       // written before importance was validated can hold values outside [0, 1].
       // A derivation must not be the thing that makes consolidation throw.
       const avgImportance = cluster.reduce((s, m) => s + (m.importance ?? 0.5), 0) / cluster.length;
       const importance = clampImportance(avgImportance + 0.1);
 
-      const summary = this.summarizeCluster(contents);
+      const summary = this.summarizeCluster(cluster);
       // The summary replaces its sources, and search_memory shows the first 500
       // characters of a hit. What does not fit stays as separate memories.
       if (!summary || summary.length > 500) continue;
+      // A label of one event would name the others as well, unless the text shows whose it is.
+      const concept = cluster.find((m) => m.concept && !memoryName({ content: summary, concept: m.concept }))?.concept ?? undefined;
       const sources = new Map(cluster.map((m) => [m.id, m]));
       const episodeIds = [...sources.keys()];
       const newest = (date: (m: Memory) => string) => new Date(Math.max(...cluster.map((m) => Date.parse(date(m)) || 0)));
@@ -1746,7 +1746,7 @@ export class NeuralBrain {
           const ids: unknown = metadata?.episodeIds;
           if (!Array.isArray(ids) || ids.length !== sources.size || new Set(ids).size !== sources.size
             || !ids.every((id) => sources.has(id))
-            || current.content !== this.summarizeCluster(ids.map((id) => sources.get(id)!.content))) return [];
+            || current.content !== this.summarizeCluster(ids.map((id) => sources.get(id)!))) return [];
         } else if (metadata?.episodesArchived === true) {
           // A retry completed our archive while store() was still returning.
           results.push(current);
@@ -1794,12 +1794,14 @@ export class NeuralBrain {
   }
 
   /**
-   * Summarize a cluster of memory contents via deterministic text dedup.
+   * One event after the other, each whole: a line without the lines around it
+   * says something else. Of equal events the last one stays, as it holds longest.
    * Engram runs no LLM; richer summarization is left to the AI connected to it.
    */
-  private summarizeCluster(contents: string[]): string {
-    const lines = contents.join('\n').split('\n').filter((l) => l.trim());
-    return [...new Set(lines)].join('\n');
+  private summarizeCluster(events: Memory[]): string {
+    const texts = events.map((m) => memoryStatement(m).trim()).filter(Boolean);
+    return texts.filter((text, i) => texts.lastIndexOf(text) === i)
+      .join(texts.some((text) => text.includes('\n')) ? '\n\n' : '\n');
   }
 
   /** Get the reflection engine instance */
