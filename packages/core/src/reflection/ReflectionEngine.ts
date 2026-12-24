@@ -8,6 +8,7 @@ import {
   assertPlainObject,
 } from '../lifecycle/configValidation.js';
 import type { NumericRange } from '../lifecycle/configValidation.js';
+import { statementDate } from '../lifecycle/contradictionResolution.js';
 import { getReflectionPrompt } from './prompts.js';
 
 export type ReflectionType = 'pattern' | 'knowledge_gap' | 'trend' | 'contradiction_summary';
@@ -221,7 +222,7 @@ export class ReflectionEngine {
     const memorySummary = filtered
       .slice(0, this.config.maxMemoriesToAnalyze)
       .map((m) => {
-        const date = m.createdAt ? ` [${m.createdAt.split('T')[0]}]` : '';
+        const date = m.createdAt ? ` [${statementDate(m).slice(0, 10)}]` : '';
         const source = m.source ? ` (${m.source})` : '';
         return `• [${m.type}]${date}${source}: ${m.content.slice(0, 200)}`;
       })

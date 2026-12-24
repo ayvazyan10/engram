@@ -192,7 +192,21 @@ The 7-step recall pipeline:
 | Stored importance score | 0.20 |
 | Access frequency | 0.10 |
 
-Retrieval relevance uses cosine similarity by default. With hybrid search and keyword hits, Engram combines vector and FTS5/BM25 rankings using normalized reciprocal rank fusion. Recency decays as `2^(-t/7)`, where `t` is days since creation. Recall does not use last access.
+Retrieval relevance uses cosine similarity by default. With hybrid search and keyword hits, Engram combines vector and FTS5/BM25 rankings using normalized reciprocal rank fusion. Recency decays as `2^(-t/7)`, where `t` is days since [the date the text is from](#the-date-a-text-is-from). Recall does not use last access.
+
+### The date a text is from
+
+One rule, `statementDate` in core, says which of two memories is newer. `keep_newest` and `keep_oldest`, ranking, Review, the session digest, reflection prompts, the code map and the dates an AI is shown all use it:
+
+1. The last correction of the text, or the last time the same text was stored again (`contentUpdatedAt` in the metadata). Reading the same notes or backup in again does not count.
+2. Otherwise the date of what the text was taken from (`eventAt`) if that is before the day it was stored: the event, the session a fact was extracted from, the newest of the merged events, or the memory in a backup.
+3. Otherwise the day it was stored (`createdAt`).
+
+Tagging, redacting, re-embedding, extracting facts from an old session, merging old events and restoring a backup do not make a memory newer. Answers that help to choose between memories (search, recall, contradictions, Review, graph and code map) carry `contentUpdatedAt` when this date is not `createdAt`.
+
+An event keeps the day it happened. Recall shows `2026-12-16, corrected 2026-12-24` for a corrected one, and `since` and `until` go by the first date.
+
+Three other questions have their own dates. Lists of what was stored when (`GET /api/memory`, Timeline, analytics) use `createdAt`, fading uses the last access, and cloud sync picks between two copies of the same memory by `updatedAt`.
 
 ### Repository code map
 

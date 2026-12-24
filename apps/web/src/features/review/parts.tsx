@@ -1,5 +1,5 @@
 import type { ReviewMemory } from '../../lib/api.js';
-import { formatDayHeading, formatTimeOfDay } from '../../lib/dates.js';
+import { formatDayHeading, formatTimeOfDay, textDate } from '../../lib/dates.js';
 import { toPlainText, truncateLabel } from '../../lib/plainText.js';
 import { toHash, useRouteStore } from '../../shell/routeStore.js';
 
@@ -46,7 +46,7 @@ export function MemoryMeta({ memory, label }: { memory: ReviewMemory; label?: st
     <header className="rv-meta">
       <TypeMark type={memory.type} />
       <span>
-        {formatDayHeading(memory.createdAt)}, {formatTimeOfDay(memory.createdAt)}
+        {formatDayHeading(textDate(memory))}, {formatTimeOfDay(textDate(memory))}
       </span>
       <span>Importance {percent(memory.importance)}</span>
       <a className="rv-open" href={memoryHref(memory.id)}>

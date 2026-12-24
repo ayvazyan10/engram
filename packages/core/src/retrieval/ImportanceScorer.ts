@@ -9,7 +9,7 @@
 export interface ScoringInput {
   /** Semantic similarity from vector search (0.0–1.0) */
   similarity: number;
-  /** ISO 8601 timestamp of when memory was created */
+  /** ISO 8601 timestamp from which the memory's text holds (`statementDate`) */
   createdAt: string;
   /** ISO 8601 timestamp of last access, or null if never accessed */
   lastAccessedAt: string | null;

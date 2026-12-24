@@ -449,7 +449,7 @@ Output:
 
 Check `codeRefsError` before retrying. A memory can be saved even when linking fails. Without explicit references Engram can infer links from the memory text.
 
-Use `global: true` for a memory that should be visible from every project; it takes precedence over `namespace`. Without either selector, the active namespace is used (global if unset). Candidate items carry `existingMemoryId`, a 500-character content excerpt, `createdAt`, `confidence`, signal names and `suggestedStrategy`.
+Use `global: true` for a memory that should be visible from every project; it takes precedence over `namespace`. Without either selector, the active namespace is used (global if unset). Candidate items carry `existingMemoryId`, a 500-character content excerpt, `createdAt`, `contentUpdatedAt` when the text is from another date, `confidence`, signal names and `suggestedStrategy`.
 
 **Example usage in Claude Code:**
 > "Remember that the user's name is Alex and they prefer concise answers."
@@ -487,7 +487,8 @@ Input:
   maxTokens  integer  optional  — 100–8000 (default: 2000)
   types      string[] optional  — episodic, semantic or procedural
   sources    string[] optional  — restrict to listed sources. Include "" to match a null source.
-  since, until   string   optional — inclusive ISO date-time bounds with timezone
+  since, until   string   optional — inclusive ISO date-time bounds with timezone,
+                             on the day of an event or the date a fact is from
   tags           string[] optional — require every tag
   crossNamespace boolean  optional — search across projects in filter mode (default: false)
   progressive    boolean  optional — assemble via streaming recall (default: false)
@@ -512,13 +513,15 @@ Input:
   limit      integer  optional  — alias of topK (1–50). topK wins when both are supplied.
   threshold  float    optional  — minimum cosine similarity, 0–1 (default: 0.45). Hybrid keyword matches may score lower.
   types      string[] optional  — episodic, semantic or procedural
-  since, until   string   optional — inclusive ISO date-time bounds with timezone
+  since, until   string   optional — inclusive ISO date-time bounds with timezone,
+                             on the day of an event or the date a fact is from
   tags           string[] optional — require every tag
   crossNamespace boolean  optional — across projects in filter mode (default: false)
 
 Output:
-  { count, results: [{ id, type, content, summary, importance, source, createdAt }] }
+  { count, results: [{ id, type, content, summary, importance, source, createdAt, contentUpdatedAt? }] }
   content is limited to the first 500 characters.
+  contentUpdatedAt, when present, is the date the text is from and counts instead of createdAt.
 ```
 
 ---
@@ -604,7 +607,7 @@ Output:
 
 #### `get_contradiction_tasks`
 
-Returns pending unverified pairs visible to the connected namespace. Optional `limit` is an integer from 1–100 (default 5). Fetch a few pairs at a time. Each task includes `source` and `target` with `id`, `content`, `truncated`, `createdAt`, `contentUpdatedAt` (only after a correction, and then the date that counts), and `source`, plus `confidence`, `signals`, and optional `suggestedStrategy` in a `{ tasks: [...] }` response. Each side contains up to the first 6000 UTF-16 code units of its memory in `content`. Its `truncated` flag is true when more text follows. Legacy detector edges are pending candidates too.
+Returns pending unverified pairs visible to the connected namespace. Optional `limit` is an integer from 1–100 (default 5). Fetch a few pairs at a time. Each task includes `source` and `target` with `id`, `content`, `truncated`, `createdAt`, `contentUpdatedAt` ([the date the text is from](ARCHITECTURE.md#the-date-a-text-is-from), only when it is not `createdAt`, and then the date that counts), and `source`, plus `confidence`, `signals`, and optional `suggestedStrategy` in a `{ tasks: [...] }` response. Each side contains up to the first 6000 UTF-16 code units of its memory in `content`. Its `truncated` flag is true when more text follows. Legacy detector edges are pending candidates too.
 
 #### `complete_contradiction_check`
 
@@ -618,7 +621,7 @@ Optional integer `limit` (1–100, default 20). Returns text with a JSON list of
 
 #### `complete_distill`
 
-Pass the full raw session memory `id` returned by `get_distill_tasks` and `facts` (array, up to 100). A conversation’s `sessionId` and the ID of a REST session are different identifiers. Each fact requires nonblank `content` (string). Optional fields are `type` (episodic, semantic or procedural, default semantic), `importance` (number 0–1), `tags` (string array) and `global` (boolean). Project facts use the source session’s namespace when set. An empty list archives the session without retaining facts. Returns `{ id, storedIds, discardedIds, archived, message }`. If a later fact fails, earlier writes may remain and the raw session stays pending.
+Pass the full raw session memory `id` returned by `get_distill_tasks` and `facts` (array, up to 100). A conversation’s `sessionId` and the ID of a REST session are different identifiers. Each fact requires nonblank `content` (string). Optional fields are `type` (episodic, semantic or procedural, default semantic), `importance` (number 0–1), `tags` (string array) and `global` (boolean). Project facts use the source session’s namespace when set. Every fact is dated by its session, so a decision made since then stays the newer one. An empty list archives the session without retaining facts. Returns `{ id, storedIds, discardedIds, archived, message }`. If a later fact fails, earlier writes may remain and the raw session stays pending.
 
 ---
 
@@ -1031,7 +1034,7 @@ engram import --dry-run < /backups/engram-20260325.json
 engram import < /backups/engram-20260325.json
 ```
 
-Import can merge matching memories. New records get new IDs and timestamps. Import does not rebuild the graph or code index.
+Import can merge matching memories. New records get new IDs and creation times, and keep [the date their text is from](ARCHITECTURE.md#the-date-a-text-is-from). Import does not rebuild the graph or code index.
 
 Point the CLI at a different server with `engram configure set host <host>` / `engram configure set port <port>`. Set `ENGRAM_API_KEY` for an authenticated server. `ENGRAM_HOME` overrides the default `~/.engram` state and config directory. For a server started by `engram start`, set the database path with `engram configure set dbPath <path>`; the CLI passes that configured path as `ENGRAM_DB_PATH`.
 

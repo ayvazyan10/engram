@@ -35,20 +35,54 @@ export interface ResolutionOutcome {
   keptId?: string;
 }
 
-/** When a memory's text was last corrected, if it was. */
-export function contentUpdatedAt(memory: Memory): string | undefined {
+type DatedMemory = Pick<Memory, 'createdAt' | 'eventAt' | 'metadata'>;
+
+/** When a memory's text was last corrected or stored again, if it was. */
+export function contentUpdatedAt({ metadata }: Pick<Memory, 'metadata'>): string | undefined {
   try {
-    const value: unknown = JSON.parse(memory.metadata)?.contentUpdatedAt;
+    const value: unknown = JSON.parse(metadata)?.contentUpdatedAt;
     return typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? value : undefined;
   } catch {
     return undefined;
   }
 }
 
-/** The metadata write that goes with a corrected text. */
+/** The metadata write that goes with a corrected or repeated text. */
 export function withContentUpdatedAt(at: string): SQL {
   const { metadata } = schema.memories;
   return sql`CASE WHEN json_valid(${metadata}) THEN json_set(${metadata}, '$.contentUpdatedAt', ${at}) ELSE ${metadata} END`;
+}
+
+/**
+ * The date from which a memory's statement holds. Engram's one rule for "which
+ * memory is newer": resolutions, ranking, Review and the dates an AI is shown.
+ *
+ * A corrected text, or the same text stored again, counts from then. Else a
+ * statement is as old as what it was taken from (`eventAt`: the event, the past
+ * session, the newest merged event, the memory in a backup), and never newer
+ * than the day it was stored, because an event can lie in the future.
+ *
+ * Never `updatedAt`: tags, redaction and re-embedding move it too. It belongs
+ * to cloud sync, which picks between two copies of the SAME memory by it.
+ */
+export function statementDate(memory: DatedMemory): string {
+  const { createdAt, eventAt } = memory;
+  return contentUpdatedAt(memory)
+    ?? (eventAt !== null && Date.parse(eventAt) < Date.parse(createdAt) ? eventAt : createdAt);
+}
+
+/** The same rule for an ORDER BY. */
+export function statementDateSql(): SQL {
+  const { createdAt, eventAt, metadata } = schema.memories;
+  return sql`coalesce(CASE WHEN json_valid(${metadata}) THEN json_extract(${metadata}, '$.contentUpdatedAt') END,
+    min(coalesce(${eventAt}, ${createdAt}), ${createdAt}))`;
+}
+
+/** The dates to hand out with a memory: `contentUpdatedAt` only when it counts instead of `createdAt`. */
+export function contentDates(memory: DatedMemory): { createdAt: string; contentUpdatedAt?: string } {
+  const { createdAt } = memory;
+  const holdsFrom = statementDate(memory);
+  return holdsFrom === createdAt ? { createdAt } : { createdAt, contentUpdatedAt: holdsFrom };
 }
 
 /** One resolution the caller should execute, in order. */
@@ -72,9 +106,8 @@ export function decideResolution(
   switch (strategy) {
     case 'keep_newest':
     case 'keep_oldest': {
-      const sourceTime = new Date(contentUpdatedAt(source) ?? source.createdAt).getTime();
-      const targetTime = new Date(contentUpdatedAt(target) ?? target.createdAt).getTime();
-      const [newer, older] = sourceTime >= targetTime ? [source, target] : [target, source];
+      const [newer, older] = Date.parse(statementDate(source)) >= Date.parse(statementDate(target))
+        ? [source, target] : [target, source];
       return strategy === 'keep_newest'
         ? { archivedId: older.id, keptId: newer.id }
         : { archivedId: newer.id, keptId: older.id };

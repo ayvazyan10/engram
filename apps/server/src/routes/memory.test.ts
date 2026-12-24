@@ -53,6 +53,19 @@ it('exposes deduplicated and the existing memory in POST /api/memory', async () 
   });
 });
 
+it('POST /api/memory takes the date from which a restored memory holds (A2-15)', async () => {
+  const store = (payload: Record<string, unknown>) => app.inject({ method: 'POST', url: '/api/memory', payload: { type: 'semantic', ...payload } });
+  const restored = await store({ content: 'A fact out of a backup', eventAt: '2026-01-10T10:00:00.000Z' });
+  expect(restored.statusCode).toBe(201);
+  const { id, eventAt, createdAt } = restored.json().memory;
+  expect(eventAt).toBe('2026-01-10T10:00:00.000Z');
+  expect(createdAt > eventAt).toBe(true);
+  expect((await app.inject({ method: 'GET', url: `/api/graph/${id}` })).json().node).toMatchObject({ contentUpdatedAt: eventAt });
+  // "Not set" and wrong values, as for every other field.
+  expect((await store({ content: 'A fact of today', eventAt: null })).json().memory.eventAt > createdAt).toBe(true);
+  expect((await store({ content: 'A fact with a wrong date', eventAt: 'yesterday' })).statusCode).toBe(400);
+});
+
 it('POST /api/memory/batch delegates once and preserves fields and positional ids', async () => {
   const storeBatch = vi.spyOn(brain, 'storeBatch');
   const memories = [

@@ -193,7 +193,7 @@ describe('Review API', () => {
     const first = await post('/api/memory/redact-memory/redact', { rules: ['github-token'] });
     expect(first.statusCode, first.body).toBe(200); expect(first.json()).toEqual({ id: 'redact-memory', redacted: 3 });
     expect(first.body).not.toContain(secret); expect(first.body).not.toContain(aiSecret);
-    expect(update).toHaveBeenCalledWith('redact-memory', { content: `key [REDACTED]; ai ${aiSecret}`, concept: '[REDACTED]', summary: 'Note [REDACTED]' });
+    expect(update).toHaveBeenCalledWith('redact-memory', { content: `key [REDACTED]; ai ${aiSecret}`, concept: '[REDACTED]', summary: 'Note [REDACTED]', redaction: true });
     const row = getDb().select().from(schema.memories).where(eq(schema.memories.id, 'redact-memory')).get()!;
     expect(row.embedding).not.toBeNull(); expect(row.updatedAt).not.toBe(now); expect(row.deviceId).toBeTruthy();
     const second = await post('/api/memory/redact-memory/redact', {});
@@ -202,6 +202,32 @@ describe('Review API', () => {
     expect((await post('/api/memory/redact-memory/redact', {})).statusCode).toBe(409);
     for (const id of ['missing', 'archived-memory', 'redact-m']) expect((await post(`/api/memory/${id}/redact`, {})).statusCode).toBe(404);
     expect(getDb().select().from(schema.memories).where(eq(schema.memories.id, 'archived-memory')).get()!.content).toBe(secret);
+  });
+
+  it('sends the date that counts with every pair, and a redaction does not move it (A2-06, A2-07)', async () => {
+    const [stored, corrected, event] = ['2026-01-10', '2026-03-10', '2025-12-01'].map((day) => `${day}T10:00:00.000Z`);
+    memory('corrected', { type: 'semantic', createdAt: stored!, metadata: JSON.stringify({ contentUpdatedAt: corrected }) });
+    memory('merged', { type: 'semantic', createdAt: corrected!, eventAt: event! });
+    memory('plain', { type: 'semantic', content: `shared ${secret}`, createdAt: '2026-02-10T10:00:00.000Z' });
+    edge('c1', 'plain', 'corrected', { relationship: 'contradicts' }); edge('c2', 'plain', 'merged', { relationship: 'contradicts' });
+    edge('d1', 'plain', 'corrected');
+    const expected = [
+      { a: { id: 'plain', createdAt: '2026-02-10T10:00:00.000Z' }, b: { id: 'corrected', createdAt: stored, contentUpdatedAt: corrected } },
+      { a: { id: 'plain' }, b: { id: 'merged', createdAt: corrected, contentUpdatedAt: event } },
+    ];
+    expect((await post('/api/memory/plain/redact', {})).statusCode).toBe(200);
+    const pairs = (await get('/api/review/contradictions')).json().items;
+    expect(pairs).toMatchObject(expected);
+    for (const { a } of pairs) expect(a).not.toHaveProperty('contentUpdatedAt');
+    expect((await get('/api/review/duplicates')).json().items).toMatchObject(expected.slice(0, 1));
+    expect((await get('/api/contradictions')).json().contradictions).toMatchObject(expected.map(({ a, b }) => ({ source: a, target: b })));
+    const graph = (await get('/api/graph/corrected?depth=2')).json();
+    expect(graph.node).toMatchObject({ contentUpdatedAt: corrected });
+    expect(graph.neighbors.find((m: { id: string }) => m.id === 'merged')).toMatchObject({ contentUpdatedAt: event });
+    const edited = await app.inject({ method: 'PATCH', url: '/api/memory/plain', headers, payload: { content: 'shared words, corrected' } });
+    expect(edited.json()).toMatchObject({ createdAt: '2026-02-10T10:00:00.000Z', contentUpdatedAt: expect.stringContaining(new Date().toISOString().slice(0, 10)) });
+    const { results } = (await app.inject({ method: 'POST', url: '/api/search', headers, payload: { query: 'shared', threshold: 0 } })).json();
+    expect(results).toMatchObject([{ id: 'plain', contentUpdatedAt: edited.json().contentUpdatedAt }]);
   });
 
   it('does not return a secret on update errors or modify memory after a failed update', async () => {

@@ -10,6 +10,8 @@ export interface MemoryRecord {
   concept: string | null;
   tags: string;
   createdAt: string;
+  /** See `textDate`. Search hits and an opened memory carry it; a list page, sorted by the day of storing, does not. */
+  contentUpdatedAt?: string;
   /** The project this memory belongs to: an absolute git-root path, or null
    *  (or absent, from an older server) for a global memory. */
   namespace?: string | null;

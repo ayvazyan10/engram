@@ -50,7 +50,7 @@ engram import --dry-run < ~/.engram/engram-export.json
 engram import < ~/.engram/engram-export.json
 ```
 
-`-f ndjson` is also available. The export holds every memory the server can read, in `filter` mode the global ones too. If memories are archived meanwhile, it starts over. `engram import` reads JSON/NDJSON backups from stdin. It ignores original IDs and timestamps, stores the oldest memory first so the order survives, and reports new and merged records separately. A large import waits when the server's rate limit is reached, so it can take minutes. For file imports use `engram import --from <format> <path>` with `markdown`, `chatgpt` or `claude`. `--dry-run` previews without writing.
+`-f ndjson` is also available. The export holds every memory the server can read, in `filter` mode the global ones too. If memories are archived meanwhile, it starts over. `engram import` reads JSON/NDJSON backups from stdin. It assigns new IDs and creation times and stores the oldest memory first so the order survives. Each memory keeps [the date it is from](ARCHITECTURE.md#the-date-a-text-is-from), so a restored store still knows which text is newer. It reports new and merged records separately. A large import waits when the server's rate limit is reached, so it can take minutes. For file imports use `engram import --from <format> <path>` with `markdown`, `chatgpt` or `claude`. `--dry-run` previews without writing.
 
 Isolated mode also stores its vector cache in a namespace-specific file by appending a short namespace hash to `ENGRAM_INDEX_PATH`. This prevents one isolated process from loading another namespace's cached vectors.
 
@@ -525,7 +525,7 @@ Changed numbers are found in any script that separates words with spaces. Negati
 | `keep_both` | Keep both memories and tombstone the resolved edge |
 | `manual` | Leave the pair unresolved for human review |
 
-`keep_newest` archives the older memory: use it only when the newer memory fully replaces it. A memory whose text was corrected counts from the date of that correction (`contentUpdatedAt` in its metadata), not from its creation.
+`keep_newest` archives the older memory: use it only when the newer memory fully replaces it. What counts is [the date the text is from](ARCHITECTURE.md#the-date-a-text-is-from): the last correction, or the event, session or backup it was taken from, not the day it was stored.
 
 ### Runtime configuration
 

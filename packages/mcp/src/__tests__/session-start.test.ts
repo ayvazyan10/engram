@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
 const hit = {
   id: '12345678-abcd', type: 'semantic', source: 'mcp-client', tags: '[]',
   score: 0.62, importance: 0.8, summary: null, content: 'Past project decisions.',
-  createdAt: '2026-11-21T12:00:00Z',
+  createdAt: '2026-11-21T12:00:00Z', eventAt: null, metadata: '{}',
 } as const;
 const decisionLine = 'Recent decisions (7 days):\n[12345678 · 2026-11-21 · mcp-client] Past project decisions.';
 
@@ -160,6 +160,20 @@ describe('runSessionStart', () => {
     });
     expect(queriedScope()).toBe('namespace = /work/neuralCore AND archivedAt IS NULL');
     expect(mocks.closeDb).toHaveBeenCalledOnce();
+  });
+
+  it('goes by the date from which a text holds: a rewritten handover stays, an old fact stored today is not recent (A2-05)', async () => {
+    const write = vi.fn();
+    const handover = { ...hit, id: 'aaaaaaaa', tags: '["handover"]', content: 'Handover: the DNS change is next.',
+      createdAt: '2026-11-12T08:00:00.000Z', metadata: '{"contentUpdatedAt":"2026-11-21T09:00:00.000Z"}' };
+    const dayBefore = { ...hit, id: 'bbbbbbbb', tags: '["handover"]', content: 'Handover of the day before.', createdAt: '2026-11-20T08:00:00.000Z' };
+    const fromOldSession = { ...hit, id: 'cccccccc', content: 'Said long ago.', eventAt: '2026-10-01T12:00:00.000Z' };
+    mocks.findMany.mockResolvedValue([dayBefore, handover, fromOldSession]);
+    await runSessionStart('{}', env, write);
+    expect(JSON.parse(write.mock.calls[0]![0] as string).hookSpecificOutput.additionalContext)
+      .toBe('Latest handover:\n[aaaaaaaa · 2026-11-21 · mcp-client] Handover: the DNS change is next.');
+    const { columns } = mocks.findMany.mock.calls[0]![0] as { columns: Record<string, boolean> };
+    expect(columns).toMatchObject({ createdAt: true, eventAt: true, metadata: true });
   });
 
   it('reuses tilde expansion and isolated namespace settings', async () => {

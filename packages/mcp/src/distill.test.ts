@@ -49,11 +49,11 @@ afterEach(async () => {
   notifyWrite.mockClear();
 });
 
-function seed(namespace: string | null = 'project', tags = ['pending-distill'], archivedAt: string | null = null): string {
+function seed(namespace: string | null = 'project', tags = ['pending-distill'], archivedAt: string | null = null, eventAt: string | null = null): string {
   const id = randomUUID();
   getDb().insert(schema.memories).values({
     id, type: 'episodic', content: 'Raw session notes '.repeat(500), namespace,
-    tags: JSON.stringify(tags), archivedAt, createdAt: '2026-10-01T12:00:00.000Z',
+    tags: JSON.stringify(tags), archivedAt, eventAt, createdAt: '2026-10-01T12:00:00.000Z',
   }).run();
   return id;
 }
@@ -188,6 +188,17 @@ describe('complete_distill', () => {
     const id = seed(null);
     expect((await call('complete_distill', { id, facts: [] })).isError).not.toBe(true);
     expect(rows().find((row) => row.id === id)?.archivedAt).toBeTruthy();
+  });
+
+  it('dates the facts by their session, not by the day of the extraction (A2-01)', async () => {
+    const id = seed();
+    await call('complete_distill', { id, facts: [{ content: 'The billing API runs on port 4901' }] });
+    expect(rows().find((row) => row.content === 'The billing API runs on port 4901')!.eventAt).toBe('2026-10-01T12:00:00.000Z');
+    // A session that came back from a backup keeps its day as well.
+    const restored = seed('project', ['pending-distill'], null, '2026-09-15T12:00:00.000Z');
+    expect((await call('get_distill_tasks')).text).toContain('"date": "2026-09-15T12:00:00.000Z"');
+    await call('complete_distill', { id: restored, facts: [{ content: 'Releases go out on Friday' }] });
+    expect(rows().find((row) => row.content === 'Releases go out on Friday')!.eventAt).toBe('2026-09-15T12:00:00.000Z');
   });
 
   it('uses existing deduplication for repeated facts', async () => {

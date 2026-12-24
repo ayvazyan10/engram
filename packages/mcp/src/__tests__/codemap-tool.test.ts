@@ -56,7 +56,7 @@ type MapResult = {
   node?: Node | null;
   children?: Node[];
   memories?: {
-    id: string; content: string; inferred: boolean; file?: true;
+    id: string; content: string; createdAt: string; contentUpdatedAt?: string; inferred: boolean; file?: true;
     lines?: { path: string; line: number; now?: number | null }[];
   }[];
   moreMemories?: number;
@@ -409,6 +409,28 @@ describe('indexed repository', () => {
     } finally {
       visibility.mockRestore();
       for (const id of ids) map.removeMemoryRefs(id);
+    }
+  });
+
+  it('lists the memory whose text is newer first, not the one stored later (A2-05)', async () => {
+    const map = getCodeMap();
+    const [old, middle, today] = ['2026-01-10', '2026-02-10', '2026-03-10'].map((day) => `${day}T10:00:00.000Z`);
+    const rows = [
+      { id: 'dated-corrected', createdAt: old!, metadata: JSON.stringify({ contentUpdatedAt: today }) },
+      { id: 'dated-plain', createdAt: middle! },
+      { id: 'dated-from-backup', createdAt: today!, eventAt: old! },
+    ];
+    try {
+      for (const row of rows) {
+        getDb().insert(schema.memories).values({ ...row, content: row.id, namespace: NAMESPACE, type: 'semantic', importance: 0.7, updatedAt: today! }).run();
+        map.addMemoryRefs(row.id, NAMESPACE, [{ path: 'src/util.ts', symbol: 'helper' }]);
+      }
+      const { memories } = await codeMap({ op: 'where', query: 'helper', memory_limit: 10 });
+      expect(memories!.filter((m) => m.id.startsWith('dated-')).map(({ id, createdAt, contentUpdatedAt }) => [id, createdAt, contentUpdatedAt])).toEqual([
+        ['dated-corrected', old, today], ['dated-plain', middle, undefined], ['dated-from-backup', today, old],
+      ]);
+    } finally {
+      for (const { id } of rows) map.removeMemoryRefs(id);
     }
   });
 

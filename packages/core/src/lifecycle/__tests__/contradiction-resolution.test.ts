@@ -23,7 +23,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { NeuralBrain } from '../../NeuralBrain.js';
 import { closeDb, getDb, schema } from '../../db/index.js';
 import { cleanupTestDb } from '../../test-helpers/cleanupTestDb.js';
-import { decideResolution, planAutoResolution } from '../contradictionResolution.js';
+import { contentDates, decideResolution, planAutoResolution, statementDate, statementDateSql } from '../contradictionResolution.js';
 import type { Contradiction } from '../ContradictionDetector.js';
 import type { Memory } from '../../db/schema.js';
 
@@ -317,5 +317,39 @@ describe('decideResolution', () => {
 
   it('manual decides nothing', () => {
     expect(decideResolution(older, newer, 'manual')).toBeNull();
+  });
+});
+
+describe('statementDate', () => {
+  const [old, middle, late] = ['2026-01-10', '2026-02-10', '2026-03-10'].map((day) => `${day}T10:00:00.000Z`) as [string, string, string];
+  // [created, event, corrected or repeated] and the date that counts.
+  const cases: [string, string, string | null, string, string][] = [
+    ['an ordinary memory', middle, middle, '{}', middle],
+    ['a memory without an event date', middle, null, '{}', middle],
+    ['a fact from an older session', late, old, '{}', old],
+    ['an event still to come', middle, late, '{}', middle],
+    ['a corrected memory', old, old, JSON.stringify({ team: 'shop', contentUpdatedAt: late }), late],
+    ['a restored correction', late, old, JSON.stringify({ contentUpdatedAt: middle }), middle],
+    ['damaged metadata', late, middle, 'not JSON', middle],
+  ];
+
+  it('gives the same answer in SQL, for lists that are sorted there', () => {
+    const dbPath = createTestDb();
+    const db = getDb(dbPath);
+    try {
+      db.insert(schema.memories).values(cases.map(([id, createdAt, eventAt, metadata]) => ({
+        id, type: 'semantic' as const, content: id, createdAt, eventAt, metadata, updatedAt: '2027-01-01T00:00:00.000Z',
+      }))).run();
+      const rows = db.select().from(schema.memories).all();
+      const inSql = db.select({ id: schema.memories.id, date: statementDateSql() }).from(schema.memories).all();
+      expect(Object.fromEntries(rows.map((row) => [row.id, statementDate(row)]))).toEqual(Object.fromEntries(cases.map(([id, , , , date]) => [id, date])));
+      expect(inSql).toEqual(rows.map((row) => ({ id: row.id, date: statementDate(row) })));
+      // Callers see the second date only where it differs.
+      expect(rows.filter((row) => 'contentUpdatedAt' in contentDates(row)).map((row) => row.id).sort())
+        .toEqual(['a corrected memory', 'a fact from an older session', 'a restored correction', 'damaged metadata']);
+    } finally {
+      closeDb();
+      cleanupTestDb(dbPath);
+    }
   });
 });

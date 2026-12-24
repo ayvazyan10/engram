@@ -103,6 +103,16 @@ describe('tool registration', () => {
   });
 });
 
+/** Stores a memory as if it were that day. */
+async function storeOn(date: string, args: Record<string, unknown>): Promise<{ id: string }> {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(date) });
+  try {
+    return JSON.parse(await call('store_memory', args)) as { id: string };
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
 describe('store_memory & search_memory', () => {
   it('stores global: true as NULL even with an explicit namespace', async () => {
     const stored = JSON.parse(await call('store_memory', {
@@ -168,6 +178,46 @@ describe('store_memory & search_memory', () => {
     }
     const none = JSON.parse(await call('search_memory', { query: 'ffffffff', threshold: 1 })) as { count: number };
     expect(none.count).toBe(0);
+  });
+
+  it('tells from when a corrected text holds, in every answer that carries a date (A2-05)', async () => {
+    const { id } = await storeOn('2026-01-10T00:00:00.000Z', { content: 'The orchard sensor reports on channel 11' });
+    const dates = async (query: string) => (JSON.parse(await call('search_memory', { query })) as {
+      results: { id: string; createdAt: string; contentUpdatedAt?: string }[];
+    }).results.find((m) => m.id === id)!;
+    expect(await dates('orchard sensor channel')).not.toHaveProperty('contentUpdatedAt');
+    await call('update_memory', { id, content: 'The orchard sensor reports on channel 12' });
+    const today = new Date().toISOString().slice(0, 10);
+    for (const query of ['orchard sensor channel', id]) {
+      expect(await dates(query)).toMatchObject({ createdAt: '2026-01-10T00:00:00.000Z', contentUpdatedAt: expect.stringContaining(today) });
+    }
+    const conflict = JSON.parse(await call('store_memory', { content: 'The orchard sensor reports on channel 13' })) as {
+      contradictionCandidates: { items: Record<string, unknown>[] };
+    };
+    expect(conflict.contradictionCandidates.items).toEqual([expect.objectContaining({
+      existingMemoryId: id, createdAt: '2026-01-10T00:00:00.000Z', contentUpdatedAt: expect.stringContaining(today),
+    })]);
+    await call('forget', { ids: getDb().select().from(schema.memories).all().filter((m) => m.content.includes('orchard')).map((m) => m.id) });
+  });
+
+  it('does not let a fact out of an older session replace a later decision (A2-01)', async () => {
+    const session = await storeOn('2026-01-10T00:00:00.000Z', {
+      content: 'User: which port does the billing API use?\nAssistant: The billing API runs on port 4901.', type: 'episodic', tags: ['pending-distill'],
+    });
+    const decision = JSON.parse(await call('store_memory', { content: 'The billing API runs on port 4902.' })) as { id: string };
+    const { storedIds: [fact] } = JSON.parse(await call('complete_distill', {
+      id: session.id, facts: [{ content: 'The billing API runs on port 4901.' }],
+    })) as { storedIds: string[] };
+    const { tasks } = JSON.parse(await call('get_contradiction_tasks', { limit: 100 })) as {
+      tasks: { source: { id: string; contentUpdatedAt?: string }; target: { id: string; contentUpdatedAt?: string } }[];
+    };
+    const pair = tasks.find((task) => task.source.id === fact && task.target.id === decision.id)!;
+    expect(pair.source.contentUpdatedAt).toBe('2026-01-10T00:00:00.000Z');
+    expect(pair.target).not.toHaveProperty('contentUpdatedAt');
+    const { resolution } = JSON.parse(await call('complete_contradiction_check', {
+      sourceId: fact!, targetId: decision.id, verdict: 'contradiction', strategy: 'keep_newest',
+    })) as { resolution: { keptId: string } };
+    expect(resolution.keptId).toBe(decision.id);
   });
 
   it('refuses a webhook without events', async () => {

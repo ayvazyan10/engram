@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { getDb, schema } from '@engram-ai-memory/core';
+import { contentDates, getDb, schema } from '@engram-ai-memory/core';
 import { isNull, and, eq, inArray, sql, gte, lt, desc } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { brain, notifySyncWrite } from '../index.js';
@@ -311,7 +311,7 @@ export const analyticsRoutes: FastifyPluginAsync = async (app) => {
         const updated = await brain.updateMemory(req.params.id, req.body);
         notifySyncWrite();
         const { embedding: _embedding, ...result } = updated;
-        return result;
+        return { ...result, ...contentDates(updated) };
       } catch (error) {
         if (error instanceof Error && error.message === `Memory not found: ${req.params.id}`) {
           reply.code(404);

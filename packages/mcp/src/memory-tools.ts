@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { z } from 'zod';
-import { getDb } from '@engram-ai-memory/core';
+import { contentDates, getDb } from '@engram-ai-memory/core';
 import type { ToolContext } from './tools.ts';
 import { codeMapEnabled, getCodeMap, repoPath } from './codemap-tool.js';
 
@@ -46,10 +46,10 @@ function registerStoreMemory({ server, brain, ensureInitialized, syncEngine, cli
       if (!codeRefs?.length) inferCodeRefs(result.memory, brain.getNamespace());
       const candidates = result.contradictions.contradictions;
       const existing = candidates.length ? await getDb().query.memories.findMany({
-        columns: { id: true, content: true, createdAt: true },
+        columns: { id: true, content: true, createdAt: true, eventAt: true, metadata: true },
         where: (memories, { inArray }) => inArray(memories.id, candidates.map((c) => c.existingMemoryId)),
       }) : [];
-      const byId = new Map(existing.map((memory) => [memory.id, memory]));
+      const byId = new Map(existing.map((memory) => [memory.id, { content: memory.content, dates: contentDates(memory) }]));
       const response = {
         id: result.memory.id, type: result.memory.type,
         importance: result.memory.importance, deduplicated: result.deduplicated ?? false,
@@ -62,7 +62,7 @@ function registerStoreMemory({ server, brain, ensureInitialized, syncEngine, cli
             count: candidates.length, items: candidates.map((c) => ({
               existingMemoryId: c.existingMemoryId,
               content: byId.get(c.existingMemoryId)?.content.slice(0, 500) ?? '',
-              createdAt: byId.get(c.existingMemoryId)?.createdAt ?? null, confidence: c.confidence,
+              createdAt: null, ...byId.get(c.existingMemoryId)?.dates, confidence: c.confidence,
               signals: c.signals.map((s) => s.type), suggestedStrategy: c.suggestedStrategy,
             })),
           }
@@ -131,7 +131,7 @@ function registerUpdateMemory({ server, brain, ensureInitialized, syncEngine }: 
 function registerSearchMemory({ server, brain, ensureInitialized }: ToolContext): void {
   server.registerTool(
     'search_memory', {
-      description: 'Search memories by semantic similarity for a specific fact, prior decision, or project detail. Results show the first 500 characters. Pass a memory ID as the query to read the full text.',
+      description: 'Search memories by semantic similarity for a specific fact, prior decision, or project detail. Results show the first 500 characters. contentUpdatedAt, when present, is the date the text is from and counts instead of createdAt. Pass a memory ID as the query to read the full text.',
       inputSchema: z.strictObject({
         query: z.string().describe('The search query, or a memory ID (or its first 8 characters) to read that memory in full'),
         topK: z.number().int().min(1).max(50).optional().describe('Number of results (default 10)'),
@@ -147,8 +147,8 @@ function registerSearchMemory({ server, brain, ensureInitialized }: ToolContext)
           .array(z.enum(['episodic', 'semantic', 'procedural']))
           .optional()
           .describe('Filter by memory type'),
-        since: z.string().datetime({ offset: true }).optional().describe('Inclusive event date lower bound (falls back to creation date)'),
-        until: z.string().datetime({ offset: true }).optional().describe('Inclusive event date upper bound (falls back to creation date)'),
+        since: z.string().datetime({ offset: true }).optional().describe('Inclusive lower bound on the date recall shows: the day of an event, or the date a fact is from'),
+        until: z.string().datetime({ offset: true }).optional().describe('Inclusive upper bound on the date recall shows: the day of an event, or the date a fact is from'),
         tags: z.array(z.string()).optional().describe('Require all of these tags'),
         crossNamespace: z.boolean().optional().default(false).describe('Search every project in filter mode; rejected in isolated mode'),
       }),
@@ -159,10 +159,11 @@ function registerSearchMemory({ server, brain, ensureInitialized }: ToolContext)
       const id = /^\s*(?:id\s+)?([0-9a-f][0-9a-f-]{7,35})\s*$/i.exec(query)?.[1];
       const known = id && brain.resolveMemoryId(id.toLowerCase());
       if (known) {
-        const results = await getDb().query.memories.findMany({
-          columns: { id: true, type: true, content: true, summary: true, importance: true, source: true, createdAt: true },
+        const rows = await getDb().query.memories.findMany({
+          columns: { id: true, type: true, content: true, summary: true, importance: true, source: true, createdAt: true, eventAt: true, metadata: true },
           where: (m, { inArray }) => inArray(m.id, [known]),
         });
+        const results = rows.map(({ createdAt, eventAt, metadata, ...m }) => ({ ...m, ...contentDates({ createdAt, eventAt, metadata }) }));
         return { content: [{ type: 'text', text: JSON.stringify({ count: results.length, results }) }] };
       }
       const memories = await brain.search(query, { topK: topK ?? limit ?? 10, threshold, types, since, until, tags, crossNamespace });
@@ -177,7 +178,7 @@ function registerSearchMemory({ server, brain, ensureInitialized }: ToolContext)
               summary: m.summary,
               importance: m.importance,
               source: m.source,
-              createdAt: m.createdAt,
+              ...contentDates(m),
             })),
           }),
         }],
@@ -207,8 +208,8 @@ function registerRecallContext({ server, brain, ensureInitialized, clientSource 
           .array(z.string())
           .optional()
           .describe('Filter by source systems (e.g. ["claude-code", "ollama"])'),
-        since: z.string().datetime({ offset: true }).optional().describe('Inclusive event date lower bound (falls back to creation date)'),
-        until: z.string().datetime({ offset: true }).optional().describe('Inclusive event date upper bound (falls back to creation date)'),
+        since: z.string().datetime({ offset: true }).optional().describe('Inclusive lower bound on the date recall shows: the day of an event, or the date a fact is from'),
+        until: z.string().datetime({ offset: true }).optional().describe('Inclusive upper bound on the date recall shows: the day of an event, or the date a fact is from'),
         tags: z.array(z.string()).optional().describe('Require all of these tags'),
         crossNamespace: z.boolean().optional().default(false).describe('Search every project in filter mode; rejected in isolated mode'),
         progressive: z.boolean().optional().default(false).describe('Use streaming recall to assemble the context text'),

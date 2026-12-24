@@ -341,6 +341,7 @@ The Claude Code PostToolUse hook posts semantic memories with source `claude-cod
 | `metadata` | object | — | Arbitrary JSON metadata |
 | `triggerPattern`, `actionPattern` | string | — | Procedural trigger and action |
 | `namespace` | string or null | — | Override the write namespace (`null` for global). Isolated mode returns `400` for a conflicting override |
+| `eventAt` | date-time string | now | When the event happened, or [the date the text is from](ARCHITECTURE.md#the-date-a-text-is-from). `engram import` sends it for a restored memory |
 
 `null` in any other optional field means "not set": the default applies.
 
@@ -385,7 +386,7 @@ The Claude Code PostToolUse hook posts semantic memories with source `claude-cod
 }
 ```
 
-`memory` is the stored row without its embedding (selected fields shown). `deduplicated` indicates reuse of an existing record. For ordinary stores, a nearest match of the same type and namespace whose text is equal apart from white space and a final full stop merges tags and keeps the higher importance. A corrected or reworded text is stored as its own memory. `ENGRAM_DEDUP_THRESHOLD` sets the cosine threshold (greater than 0 and at most 1, default 0.97). `StoreResult` can also carry `discarded: true` for a record archived during storage. Heuristic results are unverified candidates. With no candidates, `hasContradictions` is false and the inner `contradictions` array is empty.
+`memory` is the stored row without its embedding (selected fields shown). `deduplicated` indicates reuse of an existing record. For ordinary stores, a nearest match of the same type and namespace whose text is equal apart from white space and a final full stop merges tags, keeps the higher importance and counts from now on, or from `eventAt` if that is later than before. A corrected or reworded text is stored as its own memory. `ENGRAM_DEDUP_THRESHOLD` sets the cosine threshold (greater than 0 and at most 1, default 0.97). `StoreResult` can also carry `discarded: true` for a record archived during storage. Heuristic results are unverified candidates. With no candidates, `hasContradictions` is false and the inner `contradictions` array is empty.
 
 ---
 
@@ -595,7 +596,7 @@ Search visible memories by retrieval relevance. Each result is a memory row plus
 | `threshold` | number 0–1 | — | Minimum similarity score, default 0.45 |
 | `types` | string[] | — | Filter to specific memory types |
 | `sources` | string[] | — | Restrict results to listed sources. A null source matches only if the list includes `""`. |
-| `since`, `until` | date-time string | — | Inclusive bounds on `eventAt`, falling back to `createdAt` |
+| `since`, `until` | date-time string | — | Inclusive bounds on the day of an event, or [the date a fact is from](ARCHITECTURE.md#the-date-a-text-is-from) |
 | `tags` | string[] | — | Require every exact tag |
 | `crossNamespace` | boolean | — | Search across projects in filter mode, default false; `400` in isolated mode if true |
 | `namespace` | string | — | Narrow results to one exact project path |
@@ -636,7 +637,7 @@ Omit both project fields for all results allowed by the brain's current scope. S
 
 Assemble working memory for a query and return formatted context for the client. Recall starts with up to 20 eligible hits by default (up to 80 with filters) and expands the first 10 through two levels of the graph. The default cosine threshold is 0.3. With hybrid search enabled, keyword matches can also qualify.
 
-The [context assembler](ARCHITECTURE.md#context-assembler-contextassembler) ranks candidates by retrieval relevance, recency since creation, stored importance and access frequency. It skips duplicate text. It keeps the first hit even if it exceeds the token budget, then skips entries that do not fit. By default, recall updates access statistics and records the context assembly.
+The [context assembler](ARCHITECTURE.md#context-assembler-contextassembler) ranks candidates by retrieval relevance, recency of the text, stored importance and access frequency. It skips duplicate text. It keeps the first hit even if it exceeds the token budget, then skips entries that do not fit. By default, recall updates access statistics and records the context assembly.
 
 **Request body**
 
@@ -649,7 +650,7 @@ The [context assembler](ARCHITECTURE.md#context-assembler-contextassembler) rank
 | `sessionId` | string | — | Session ID for recall history |
 | `source` | string | — | Source for recall history, default `rest-api` |
 | `touch` | boolean | — | Update access statistics and record the recall, default true |
-| `since`, `until` | date-time string | — | Inclusive event/creation date bounds |
+| `since`, `until` | date-time string | — | Inclusive bounds on the day of an event, or [the date a fact is from](ARCHITECTURE.md#the-date-a-text-is-from) |
 | `tags` | string[] | — | Require every exact tag |
 | `crossNamespace` | boolean | — | Default false; rejected in isolated mode if true |
 | `namespace`, `global` | string, literal `true` | — | Select one exact namespace or only global memories. Sending both returns `400` |
@@ -701,7 +702,7 @@ Preview the context assembled before `onRecall` plugins can modify it, with rank
 | `maxTokens` | integer | — | 1–32000, default 2000 |
 | `types` | string[] | — | `episodic`, `semantic`, `procedural` |
 | `sources` | string[] | — | Restrict results to listed sources. A null source matches only if the list includes `""`. |
-| `since`, `until` | string | — | Inclusive ISO date-time bounds on `eventAt`, falling back to `createdAt` |
+| `since`, `until` | string | — | Inclusive ISO date-time bounds on the day of an event, or [the date a fact is from](ARCHITECTURE.md#the-date-a-text-is-from) |
 | `tags` | string[] | — | Require every exact tag |
 | `namespace` | string | — | Narrow to this exact project within the configured access scope |
 | `global` | boolean | — | Must be `true`; narrow to NULL namespaces; mutually exclusive with `namespace` |
@@ -758,7 +759,7 @@ Server-Sent Events (SSE) endpoint for streaming recall results as they become av
 | `query` | string | yes | The recall query |
 | `maxTokens` | integer | — | Token budget 1–32000, default 2000 |
 | `types`, `sources` | string | — | Comma-separated memory types or sources |
-| `since`, `until` | date-time string | — | Inclusive event/creation date bounds |
+| `since`, `until` | date-time string | — | Inclusive bounds on the day of an event, or [the date a fact is from](ARCHITECTURE.md#the-date-a-text-is-from) |
 | `tags` | string[] | — | Repeat `tags` for each required tag |
 | `crossNamespace` | boolean | — | Default false; rejected in isolated mode if true |
 
@@ -906,6 +907,8 @@ Unknown/repeated query parameters or invalid bounds return 400. Archived memorie
 }
 ```
 
+Both sides also carry `contentUpdatedAt` when [the date the text is from](ARCHITECTURE.md#the-date-a-text-is-from) is not `createdAt`. The rows of `POST /api/search`, `POST /api/recall`, `GET /api/graph/:id` and `PATCH /api/memory/:id` do the same.
+
 ---
 
 ### `POST /api/contradictions/check/:id`
@@ -937,8 +940,8 @@ Resolve a contradiction between two memories using the core resolution path.
 
 | Strategy | Behavior |
 |---|---|
-| `keep_newest` | Archive the older memory, keep the newer one |
-| `keep_oldest` | Archive the newer memory, keep the older one |
+| `keep_newest` | Archive the older memory, keep the newer one, by [the date the text is from](ARCHITECTURE.md#the-date-a-text-is-from) |
+| `keep_oldest` | Archive the newer memory, keep the older one, by the same date |
 | `keep_important` | Archive the less important memory |
 | `keep_both` | Mark as resolved without archiving either memory |
 | `manual` | Leave unresolved for human review (`resolved: false`) |
@@ -1493,6 +1496,7 @@ type MemoryLite = {
   type: 'episodic' | 'semantic' | 'procedural';
   content: string; concept: string | null; summary: string | null;
   importance: number; createdAt: string;
+  contentUpdatedAt?: string; // the date the text is from, when it is not createdAt
 };
 type PairItem = {
   kind: 'pair'; a: MemoryLite; b: MemoryLite;
@@ -1557,7 +1561,7 @@ Use `POST /api/contradictions/resolve` (or `/api/contradictions/bulk/resolve` fo
 
 Send `{}` for all rules. `rules` is an optional array of rule names from the table above; an empty array selects none. Unknown fields, unknown rule names, duplicate rules, or a non-array `rules` value return 400.
 
-The server rescans the live memory, replaces each selected secret span with exactly `[REDACTED]`, and calls the same core update path as `PATCH /api/memory/:id` for content, concept, and summary. It updates sync timestamps/device attribution, schedules sync, and re-embeds when the normal embedding text changes. It does not archive or purge any rows, including old archived copies. Dismissal does not prevent explicit redaction.
+The server rescans the live memory, replaces each selected secret span with exactly `[REDACTED]`, and calls the same core update path as `PATCH /api/memory/:id` for content, concept, and summary. It updates sync timestamps/device attribution, schedules sync, and re-embeds when the normal embedding text changes. Unlike an edit it does not make the memory newer. It does not archive or purge any rows, including old archived copies. Dismissal does not prevent explicit redaction.
 
 **Response `200`**
 ```json
@@ -2062,21 +2066,21 @@ Stateless Streamable HTTP MCP over the REST server’s brain. Send a JSON-RPC 2.
 
 The stdio and HTTP transports share 15 base tools. `ENGRAM_ADMIN_TOOLS=1` adds 11 admin tools. Independently, `ENGRAM_CODEMAP=1` adds [`code_map`](#mcp-code-map), giving 16 tools or 27 with admin tools. With that flag, eligible stdio projects also expose `code_map_setup` until the indexing offer is successfully answered.
 
-For `search_memory` and `recall_context`, `since` and `until` are inclusive on event time (creation time if absent), all supplied tags must match, and isolated mode rejects `crossNamespace: true`. Both skip records tagged `auto-stored` by default. To request raw summaries, pass `tags: ["auto-stored"]`. Supplying `sources` also lifts this exclusion in `recall_context`, REST and core. MCP `search_memory` rejects `sources`.
+For `search_memory` and `recall_context`, `since` and `until` are inclusive on the day of an event, or [the date a fact is from](ARCHITECTURE.md#the-date-a-text-is-from), all supplied tags must match, and isolated mode rejects `crossNamespace: true`. Both skip records tagged `auto-stored` by default. To request raw summaries, pass `tags: ["auto-stored"]`. Supplying `sources` also lifts this exclusion in `recall_context`, REST and core. MCP `search_memory` rejects `sources`.
 
 `?` marks optional input or output fields. Memory types are `episodic`, `semantic` and `procedural`. Reflection types and resolution strategies are the values listed under Reflections and Contradiction Detection above. Source attribution defaults to `ENGRAM_SOURCE`, then the MCP client's name, then `mcp-client`.
 
 | Tool | Parameters | Returns |
 |---|---|---|
-| `store_memory` | `content` nonempty string; `type?` memory type (semantic; episodic memories fade and are archived when nobody recalls them), `source?`, `concept?`, `sessionId?`, `namespace?` strings, `tags?` string[], `importance?` number 0–1 (same defaults as REST store), `global?` boolean, `code_refs?` array with `ENGRAM_CODEMAP=1` (see [MCP code map](#mcp-code-map)) | `{ id, type, importance, deduplicated, message, contradictionCandidates?, codeRefsError? }`. Global true overrides namespace; conflicting writes are refused in isolated mode. Candidates have `count` and `items` with `existingMemoryId`, `content` (first 500 characters), `createdAt`, `confidence`, signal names and `suggestedStrategy`. |
+| `store_memory` | `content` nonempty string; `type?` memory type (semantic; episodic memories fade and are archived when nobody recalls them), `source?`, `concept?`, `sessionId?`, `namespace?` strings, `tags?` string[], `importance?` number 0–1 (same defaults as REST store), `global?` boolean, `code_refs?` array with `ENGRAM_CODEMAP=1` (see [MCP code map](#mcp-code-map)) | `{ id, type, importance, deduplicated, message, contradictionCandidates?, codeRefsError? }`. Global true overrides namespace; conflicting writes are refused in isolated mode. Candidates have `count` and `items` with `existingMemoryId`, `content` (first 500 characters), `createdAt`, `contentUpdatedAt?`, `confidence`, signal names and `suggestedStrategy`. |
 | `update_memory` | `id` string (full ID or unique prefix ≥ 8 characters), plus at least one of `content?` nonempty string, `importance?` number 0–1, `tags?` string[], `concept?` string | `{ id, content, importance, tags, concept, message }` with the replacement values and parsed tags |
-| `search_memory` | `query` string, or a memory ID or its first 8 characters to read that memory in full; `topK?` or its alias `limit?` (integer 1–50, default 10, `topK` wins), `threshold?` number 0–1 (0.45, hybrid keyword matches may score lower), `types?` memory type[], `since?`, `until?` ISO date-time strings with timezone, `tags?` string[], `crossNamespace?` boolean (false) | `{ count, results }`. Each hit has `id`, `type`, `content` (first 500 characters), `summary`, `importance`, `source`, `createdAt`. |
+| `search_memory` | `query` string, or a memory ID or its first 8 characters to read that memory in full; `topK?` or its alias `limit?` (integer 1–50, default 10, `topK` wins), `threshold?` number 0–1 (0.45, hybrid keyword matches may score lower), `types?` memory type[], `since?`, `until?` ISO date-time strings with timezone, `tags?` string[], `crossNamespace?` boolean (false) | `{ count, results }`. Each hit has `id`, `type`, `content` (first 500 characters), `summary`, `importance`, `source`, `createdAt` and, when the text is from another date, `contentUpdatedAt`. |
 | `recall_context` | `query` string; `maxTokens?` integer 100–8000 (2000), `types?` memory type[], `sources?`, `tags?` string[], `since?`, `until?` ISO date-time strings with timezone, `crossNamespace?`, `progressive?` booleans (false) | Formatted context text, or `No relevant memories found.` Progressive mode assembles the final text from streaming recall. |
 | `add_knowledge` | `concept`, `content` strings; `tags?` string[], `importance?` number 0–1 (0.7) | `{ id, concept, message }` for a semantic memory |
 | `forget` | `ids` string[] (full IDs or unique prefixes ≥ 8 characters), `reason?` string (reported as `not specified` if omitted) | `{ archived, notFound, reason, message }`. Valid IDs are archived once. Missing or ambiguous IDs set `isError`. |
 | `list_tags` | `tag?` string, `limit?` number 1–200 (50) | Tag cloud `{ count, tags: [{ tag, count }], message }`. With a tag: `{ tag, count, memories }` with `id`, `type`, `content` (first 200 characters), `importance`, `source`. |
 | `tag_memory` | `memoryId`, `tag` strings; `action?` string (`add` by default, or `remove`) | `{ id, tags, message }` |
-| `get_contradiction_tasks` | `limit?` integer 1–100 (5) | `{ tasks }` with `source` and `target` (`id`, `content` up to 6000 characters, `truncated`, `createdAt`, `source`), `confidence`, signal names and optional `suggestedStrategy` |
+| `get_contradiction_tasks` | `limit?` integer 1–100 (5) | `{ tasks }` with `source` and `target` (`id`, `content` up to 6000 characters, `truncated`, `createdAt`, `contentUpdatedAt?`, `source`), `confidence`, signal names and optional `suggestedStrategy` |
 | `complete_contradiction_check` | `sourceId`, `targetId` nonempty strings, `verdict` string (`contradiction` or `none`), `strategy?` resolution strategy (only with `contradiction`) | `{ sourceId, targetId, verdict, resolution? }`; `resolution` has `resolved`, `keptId?`, `archivedId?` |
 | `get_distill_tasks` | `limit?` integer 1–100 (20) | Text with a JSON array of `{ id, date, namespace, content }` (up to 6000 characters each), or `No pending sessions to distill.` |
 | `complete_distill` | `id` full raw session memory ID returned by `get_distill_tasks`, `facts` array (0–100). Each fact takes nonblank `content` string, `type?` memory type (semantic), `importance?` number 0–1, `tags?` string[], `global?` boolean. | `{ id, storedIds, discardedIds, archived: true, message }`. Stores facts before archiving the pending session. An empty array archives it without facts. If a later fact fails, earlier writes may remain and the session stays pending. |
@@ -2095,7 +2099,7 @@ Set `ENGRAM_CODEMAP=1` in the MCP server environment. Fresh CLI setup enables it
 | `impact` | Symbol or file in `query`, or a file in `path` if `query` is omitted. Optional `depth` (1–5, default 2) and `limit` (1–100, otherwise at most 200) | `target`, `affected`, `truncated?` |
 | `outline` | Optional repository-relative file or directory `path`. Omit for the project. | `node` and `children` |
 
-Use only the documented keys. Depths and limits are integers. All operations accept `memory_limit` (0–10, default 3). Results include `memories` with previews of up to 160 characters and `moreMemories` when additional matches remain. Set `memory_limit` to 0 to skip the lookup. For symbol queries, matching symbol references precede file-level matches. Within each group explicit links come first, then newer memories.
+Use only the documented keys. Depths and limits are integers. All operations accept `memory_limit` (0–10, default 3). Results include `memories` with previews of up to 160 characters and `moreMemories` when additional matches remain. Set `memory_limit` to 0 to skip the lookup. For symbol queries, matching symbol references precede file-level matches. Within each group explicit links come first, then memories with a newer text.
 
 Paths may also be absolute or start with `./`. `truncated: true` means that more nodes depend on the target than the answer lists. An unknown target comes with a `message` saying that it is not in the code map.
 

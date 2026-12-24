@@ -67,7 +67,7 @@ When a connected AI requests context, Engram:
 1. **Embeds** the query locally (384 dimensions with the default model)
 2. **Searches** its vector index for similar past memories
 3. **Expands** via the knowledge graph to retrieve related concepts
-4. **Scores** candidates by retrieval relevance (45%), recency since creation (25%), stored importance (20%) and access frequency (10%)
+4. **Scores** candidates by retrieval relevance (45%), recency of the text (25%), stored importance (20%) and access frequency (10%)
 5. **Selects** memories for the token budget and formats them by type
 6. **Returns** the assembled context to the client and, by default, records the recall
 
@@ -260,7 +260,7 @@ engram reflections --type pattern       # list stored pattern insights
 
 Search defaults to 10 hits and a cosine threshold of 0.45. Hybrid keyword matches can score lower. Search and recall normally omit records tagged `auto-stored`. To find raw summaries via MCP, use `search_memory({"query":"deployment","tags":["auto-stored"]})`.
 
-Export copies active records visible to the running server. Import can merge matching records and assigns new IDs and timestamps to new records. It does not restore the original graph or code index.
+Export copies active records visible to the running server. Import can merge matching records and assigns new IDs and creation times to new records. A restored memory keeps the date it is from, so it does not count as newer than before. It does not restore the original graph or code index.
 
 ### Reflection needs no LLM configuration
 

@@ -17,6 +17,7 @@ import { getDb, schema } from '../db/index.js';
 import type { Memory, MemoryType } from '../db/schema.js';
 import { embed, getEmbeddingModelId, packFP16, unpackFP16 } from '../embedding/Embedder.js';
 import { KnowledgeGraph } from '../graph/KnowledgeGraph.js';
+import { contentDates, contentUpdatedAt, statementDate } from '../lifecycle/contradictionResolution.js';
 import { scoreMemory } from './ImportanceScorer.js';
 import { cosineSimilarity, VectorSearch, type SearchResult } from './VectorSearch.js';
 import { hybridSearch } from './HybridSearch.js';
@@ -56,9 +57,9 @@ export interface RecallOptions {
   sources?: string[];
   /** Filter by memory type */
   types?: MemoryType[];
-  /** Inclusive lower bound on eventAt, falling back to createdAt. */
+  /** Inclusive lower bound on the date recall shows (see `shownDate`). */
   since?: string;
-  /** Inclusive upper bound on eventAt, falling back to createdAt. */
+  /** Inclusive upper bound on the date recall shows (see `shownDate`). */
   until?: string;
   /** Every supplied tag must be present. */
   tags?: string[];
@@ -96,7 +97,7 @@ export interface RecallResult {
   /** Formatted context string ready for injection into AI prompt */
   context: string;
   /** Raw memories used, with scores */
-  memories: Array<RecalledMemory & { createdAt: string }>;
+  memories: Array<RecalledMemory & { createdAt: string; contentUpdatedAt?: string }>;
   /** Time taken in milliseconds */
   latencyMs: number;
 }
@@ -156,12 +157,21 @@ export function hasRecallFilters(options: RecallOptions): boolean {
     || options.namespace !== undefined || options.global === true;
 }
 
+/**
+ * The date recall shows, and `since` and `until` go by. An event keeps the day
+ * it happened when its text is corrected; a fact or a pattern holds from then.
+ */
+function shownDate(memory: Memory): string {
+  const corrected = memory.type === 'episodic' ? undefined : contentUpdatedAt(memory);
+  return corrected ?? memory.eventAt ?? memory.createdAt;
+}
+
 /** Shared by search, recall, and both streaming phases. */
 export function matchesMemoryFilters(memory: Memory, options: RecallOptions): boolean {
   if (options.namespace !== undefined && memory.namespace !== options.namespace
     && !(options.includeGlobal && memory.namespace === null)) return false;
   if (options.global === true && memory.namespace !== null) return false;
-  const effectiveDate = new Date(memory.eventAt ?? memory.createdAt).getTime();
+  const effectiveDate = new Date(shownDate(memory)).getTime();
   if (options.since !== undefined && effectiveDate < new Date(options.since).getTime()) return false;
   if (options.until !== undefined && effectiveDate > new Date(options.until).getTime()) return false;
   if (options.sources === undefined || options.tags?.length) {
@@ -268,7 +278,7 @@ export class ContextAssembler {
 
       const score = scoreMemory({
         similarity: relevance.get(record.id) ?? similarity,
-        createdAt: record.createdAt,
+        createdAt: statementDate(record),
         lastAccessedAt: null,
         importance: record.importance,
         accessCount: record.accessCount,
@@ -332,7 +342,7 @@ export class ContextAssembler {
       context,
       memories: selected.map((s) => ({
         id: s.record.id,
-        createdAt: s.record.createdAt,
+        ...contentDates(s.record),
         type: s.record.type as MemoryType,
         content: s.record.content,
         summary: s.record.summary,
@@ -438,13 +448,15 @@ function formatContext(memories: Memory[], items?: Map<string, RouteItem>): stri
 
   const sections: string[] = ['[NEURAL MEMORY CONTEXT]'];
   let position = 0;
-  const appendMemory = (memory: Memory, line: string): void => {
+  const appendMemory = (memory: Memory, source = ''): void => {
     const item = items?.get(memory.id);
     if (item) {
       item.position = ++position;
       item.offset = sections.join('\n').length + 1;
     }
-    sections.push(line);
+    const date = shownDate(memory).slice(0, 10);
+    const corrected = contentUpdatedAt(memory)?.slice(0, 10) ?? date;
+    sections.push(`• [${memory.id.slice(0, 8)} · ${date}${corrected === date ? '' : `, corrected ${corrected}`}] ${source}${memory.summary ?? memory.content}`);
   };
 
   const episodic = memories.filter((m) => m.type === 'episodic');
@@ -453,25 +465,17 @@ function formatContext(memories: Memory[], items?: Map<string, RouteItem>): stri
 
   if (semantic.length > 0) {
     sections.push('\n[KNOWLEDGE]');
-    for (const m of semantic) {
-      appendMemory(m, `• [${m.id.slice(0, 8)} · ${m.createdAt.slice(0, 10)}] ${m.summary ?? m.content}`);
-    }
+    for (const m of semantic) appendMemory(m);
   }
 
   if (procedural.length > 0) {
     sections.push('\n[PATTERNS & SKILLS]');
-    for (const m of procedural) {
-      appendMemory(m, `• [${m.id.slice(0, 8)} · ${m.createdAt.slice(0, 10)}] ${m.summary ?? m.content}`);
-    }
+    for (const m of procedural) appendMemory(m);
   }
 
   if (episodic.length > 0) {
     sections.push('\n[PAST EVENTS & CONVERSATIONS]');
-    for (const m of episodic) {
-      const when = (m.eventAt ?? m.createdAt).slice(0, 10);
-      const src = m.source ? `[${m.source}] ` : '';
-      appendMemory(m, `• [${m.id.slice(0, 8)} · ${when}] ${src}${m.summary ?? m.content}`);
-    }
+    for (const m of episodic) appendMemory(m, m.source ? `[${m.source}] ` : '');
   }
 
   sections.push('\n[END MEMORY CONTEXT]');

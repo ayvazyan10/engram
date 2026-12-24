@@ -447,11 +447,12 @@ describe('CORS', () => {
 describe('memory payload regressions', () => {
   it('only forwards declared store fields', async () => {
     const id = await storeMemory('Whitelisted store fields', {
-      eventAt: '2024-01-01T00:00:00Z', triggerPattern: 'on start', actionPattern: 'load context',
+      createdAt: '2024-01-01T00:00:00Z', eventAt: '2025-01-01T00:00:00Z', triggerPattern: 'on start', actionPattern: 'load context',
       sessionId: 'store-session', metadata: { kept: true }, tags: ['kept'], concept: 'kept',
     });
     const record = (await app.inject({ method: 'GET', url: `/api/memory/${id}` })).json();
-    expect(record.eventAt).not.toBe('2024-01-01T00:00:00.000Z');
+    expect(record.createdAt).not.toContain('2024-01-01');
+    expect(record.eventAt).toBe('2025-01-01T00:00:00.000Z');
     expect(record.triggerPattern).toBe('on start');
     expect(record.actionPattern).toBe('load context');
     expect(record.sessionId).toBe('store-session');

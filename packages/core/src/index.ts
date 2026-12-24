@@ -46,6 +46,7 @@ export type { EnvSource, EnvNumberSpec } from './lifecycle/envConfig.js';
 
 // Contradiction detection
 export { ContradictionDetector, DEFAULT_CONTRADICTION_CONFIG } from './lifecycle/ContradictionDetector.js';
+export { contentDates, statementDate } from './lifecycle/contradictionResolution.js';
 export type {
   Contradiction,
   ContradictionSignal,

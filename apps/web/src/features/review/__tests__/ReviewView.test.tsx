@@ -478,6 +478,23 @@ describe('Review: bulk', () => {
     expect(message).toBe('Kept the newer of 1 pair; the older ones are archived.');
   });
 
+  it('goes by the date from which each text holds, and shows that date (A2-06)', async () => {
+    // a1 was stored first and corrected last; b1 was taken out of an old session today.
+    const corrected = memory('a1', 'The release is cut on Thursday', { createdAt: '2026-10-01T10:00:00.000Z', contentUpdatedAt: '2026-10-20T09:30:00.000Z' });
+    const plain = memory('b1', 'The release is cut on Monday', { createdAt: '2026-10-05T10:00:00.000Z' });
+    const distilled = memory('c1', 'The release is cut on Sunday', { createdAt: '2026-10-21T10:00:00.000Z', contentUpdatedAt: '2026-09-30T10:00:00.000Z' });
+    const link = (a: ReviewMemory, b: ReviewMemory): ReviewItem => ({ ...pair(1), a, b, edgeId: a.id + b.id }) as ReviewItem;
+    for (const item of [link(corrected, plain), link(plain, corrected)]) {
+      expect((await settleMany('contradictions', [item], 'archive', itemKey)).archiveIds).toEqual(['b1']);
+    }
+    expect((await settleMany('duplicates', [link(distilled, plain)], 'archive', itemKey)).archiveIds).toEqual(['c1']);
+    serve({ contradictions: [link(corrected, plain)] });
+    view();
+    const first = await screen.findByRole('region', { name: 'First memory' });
+    expect(within(first).getByText(/^Oct 20, 2026/)).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Second memory' })).getByText(/^Oct 5, 2026/)).toBeInTheDocument();
+  });
+
   it('marks many as not contradictions in one batch, and reports any that failed', async () => {
     vi.mocked(api.bulkResolveContradictions).mockResolvedValueOnce({
       results: [{ ok: true }, { ok: false, error: 'busy' }], summary: { total: 2, resolved: 1, failed: 1 },

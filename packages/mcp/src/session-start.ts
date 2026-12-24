@@ -97,16 +97,20 @@ async function recallContext(cwd: string | undefined, env: NamespaceEnv): Promis
   const { resolveNamespaceSettings }: typeof NamespaceModule = await import(namespaceModulePath);
   const { namespaceMode, namespace } = resolveNamespaceSettings(env, cwd);
   if (!namespace || namespaceMode === 'none') return '';
-  const { getDb, closeDb, resolveDbPath } = await import('@engram-ai-memory/core');
+  const { getDb, closeDb, resolveDbPath, statementDate } = await import('@engram-ai-memory/core');
   const dbPath = resolveDbPath(env['ENGRAM_DB_PATH']);
   mkdirSync(path.dirname(dbPath), { recursive: true, mode: dbPath === resolveDbPath(undefined) ? 0o700 : undefined });
   const source = env['ENGRAM_SOURCE'] || 'mcp-client';
   try {
     const memories = await getDb(dbPath).query.memories.findMany({
-      columns: { id: true, content: true, summary: true, type: true, tags: true, source: true, importance: true, createdAt: true },
+      columns: {
+        id: true, content: true, summary: true, type: true, tags: true, source: true, importance: true,
+        createdAt: true, eventAt: true, metadata: true,
+      },
       where: (m, { sql }) => sql`${m.namespace} = ${namespace} AND ${m.archivedAt} IS NULL`,
     });
-    return sessionLines(memories, source);
+    // The digest goes by the date from which a text holds: a handover kept up to date stays the latest.
+    return sessionLines(memories.map((m) => ({ ...m, createdAt: statementDate(m) })), source);
   } finally {
     closeDb();
   }

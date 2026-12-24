@@ -148,6 +148,22 @@ describe('import', () => {
     expect(received[1]).toMatchObject({ content: 'two', sessionId: 's2', metadata: { origin: 'y' } });
   });
 
+  it('sends the date a memory had, so that restoring does not make it newer (A2-15)', async () => {
+    const result = await runImport([
+      memory({ content: 'corrected', createdAt: '2026-01-01T10:00:00.000Z', eventAt: '2026-01-01T10:00:00.001Z', metadata: '{"contentUpdatedAt":"2026-03-01T10:00:00.000Z"}' }),
+      memory({ content: 'summary', createdAt: '2026-01-02T10:00:00.000Z', eventAt: '2025-12-24T10:00:00.000Z' }),
+      memory({ content: 'dated by hand', createdAt: '2026-01-03', eventAt: null }),
+      memory({ content: 'without a usable date', createdAt: 'last week' }),
+    ].join('\n'));
+
+    expect(result.status).toBe(0);
+    expect(received.map((record) => [record.content, record.eventAt])).toEqual([
+      ['corrected', '2026-01-01T10:00:00.001Z'], ['summary', '2025-12-24T10:00:00.000Z'],
+      ['dated by hand', '2026-01-03T00:00:00.000Z'], ['without a usable date', undefined],
+    ]);
+    expect(received[0]).toMatchObject({ metadata: { contentUpdatedAt: '2026-03-01T10:00:00.000Z' } });
+  });
+
   it('counts a bad metadata string as a skip instead of crashing', async () => {
     const input = [memory({ content: 'good' }), memory({ content: 'bad', metadata: '{not json' })].join('\n');
     const result = await runImport(input);

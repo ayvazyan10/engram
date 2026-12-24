@@ -3,8 +3,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { NeuralBrain } from './NeuralBrain.ts';
+import { NeuralBrain, type StoreInput } from './NeuralBrain.ts';
 import { getDb, schema } from './db/index.ts';
+import { decideResolution, statementDate } from './lifecycle/contradictionResolution.ts';
 import { embed, unpackFP16 } from './embedding/Embedder.ts';
 import { getDeviceId } from './sync/deviceId.ts';
 
@@ -232,7 +233,8 @@ it.each(['semantic', 'procedural', 'episodic'] as const)(
       createdAt: '2026-10-18 12:00:00', eventAt: '2026-10-17T13:00:00.000Z', summary: 'Saved summary',
     }).where(eq(schema.memories.id, memory.id)).run();
     const result = await brain.recall('Recall this fact');
-    const date = type === 'episodic' ? '2026-10-17' : '2026-10-18';
+    // The day it is from, not the day it was stored.
+    const date = '2026-10-17';
     const source = type === 'episodic' ? '[test] ' : '';
     expect(result.context).toContain(`• [${memory.id.slice(0, 8)} · ${date}] ${source}Saved summary`);
   },
@@ -273,6 +275,178 @@ it('keeps the memory that was corrected last as the newest, and shows the date t
   await brain.completeContradictionCheck(second.id, first.id, 'contradiction');
   expect(await brain.resolveContradiction(second.id, first.id, 'keep_newest'))
     .toMatchObject({ keptId: first.id, archivedId: second.id });
+});
+
+/** A memory as it would be had it been stored that many days ago. */
+const storedDaysAgo = async (days: number, input: StoreInput) => {
+  const at = daysAgo(days);
+  const { memory } = await brain.store({ ...input, eventAt: input.eventAt ?? new Date(at) });
+  getDb().update(schema.memories).set({ createdAt: at, updatedAt: at })
+    .where(eq(schema.memories.id, memory.id)).run();
+  return memory;
+};
+const day = (days: number) => daysAgo(days).slice(0, 10);
+const bullets = async (query: string) => (await brain.recall(query, { touch: false })).context.split('\n').filter((line) => line.startsWith('•'));
+/** Which of two memories "keep newest" keeps, whichever side the pair names first. */
+const newestOf = (a: string, b: string) => {
+  const [first, second] = [a, b].map((id) => getDb().select().from(schema.memories).where(eq(schema.memories.id, id)).get()!);
+  const { keptId } = decideResolution(first!, second!, 'keep_newest')!;
+  expect(decideResolution(second!, first!, 'keep_newest')!.keptId).toBe(keptId);
+  return keptId;
+};
+
+it('dates and ranks a corrected fact by its correction, and finds it by that date (A2-05)', async () => {
+  const old = await storedDaysAgo(90, { content: 'The staging server listens on port 4901', type: 'semantic' });
+  const moved = await storedDaysAgo(30, { content: 'The staging server was moved to port 4902', type: 'semantic' });
+  await brain.updateMemory(old.id, { content: 'The staging server listens on port 4903' });
+  // Same similarity and importance: the newer statement comes first.
+  expect(await bullets('staging port')).toEqual([
+    `• [${old.id.slice(0, 8)} · ${day(0)}] The staging server listens on port 4903`,
+    `• [${moved.id.slice(0, 8)} · ${day(30)}] The staging server was moved to port 4902`,
+  ]);
+  const found = async (options: { since?: string; until?: string }) => (await brain.search('staging port', options)).map((m) => m.id);
+  expect(await found({ since: daysAgo(3) })).toEqual([old.id]);
+  expect(await found({ until: daysAgo(3) })).toEqual([moved.id]);
+  expect((await brain.recall('staging port', { touch: false })).memories.map(({ createdAt, contentUpdatedAt }) => [createdAt.slice(0, 10), contentUpdatedAt?.slice(0, 10)]))
+    .toEqual([[day(90), day(0)], [day(30), undefined]]);
+});
+
+it('keeps the day of a corrected event and adds the day of the correction', async () => {
+  const event = await storedDaysAgo(8, { content: 'Restored the shop database from the backup of web-1' });
+  await brain.updateMemory(event.id, { content: 'Restored the shop database from the backup of web-2' });
+  expect(await bullets('shop database')).toEqual([
+    `• [${event.id.slice(0, 8)} · ${day(8)}, corrected ${day(0)}] Restored the shop database from the backup of web-2`,
+  ]);
+  expect(await brain.search('shop database', { since: daysAgo(3) })).toEqual([]);
+});
+
+it('shows merged events under the day of the newest one, which does not make them newer than a later fact (A2-04)', async () => {
+  for (const [i, text] of ['do not arrive', 'still do not arrive', 'do not arrive since Monday'].entries()) {
+    await storedDaysAgo(9 - i, { content: `Payment webhooks ${text}` });
+  }
+  const fact = await storedDaysAgo(5, { content: 'Payment webhooks arrive again', type: 'semantic' });
+  const [summary] = await brain.consolidate();
+  expect(newestOf(summary!.id, fact.id)).toBe(fact.id);
+  expect((await bullets('payment webhooks')).map((line) => line.split('] ')[0])).toEqual([
+    `• [${fact.id.slice(0, 8)} · ${day(5)}`, `• [${summary!.id.slice(0, 8)} · ${day(7)}`,
+  ]);
+});
+
+it('counts a corrected event inside a summary from its correction', async () => {
+  const [first] = [await storedDaysAgo(9, { content: 'Release check 1' }), await storedDaysAgo(8, { content: 'Release check 2' }),
+    await storedDaysAgo(7, { content: 'Release check 3' })];
+  const fact = await storedDaysAgo(5, { content: 'The release is out', type: 'semantic' });
+  await brain.updateMemory(first!.id, { content: 'Release check 1, repeated with the new build' });
+  const [summary] = await brain.consolidate();
+  expect(newestOf(summary!.id, fact.id)).toBe(summary!.id);
+});
+
+it('does not take a hidden password for a correction (A2-07)', async () => {
+  const old = await storedDaysAgo(60, { content: 'The shop database runs on db1, password: hunter22', type: 'semantic' });
+  const current = await storedDaysAgo(30, { content: 'The shop database runs on db7', type: 'semantic' });
+  const redacted = await brain.updateMemory(old.id, { content: 'The shop database runs on db1, password: [REDACTED]', redaction: true });
+  expect(redacted).toMatchObject({ content: 'The shop database runs on db1, password: [REDACTED]', lastAccessedAt: null, metadata: '{}' });
+  expect(newestOf(old.id, current.id)).toBe(current.id);
+});
+
+it('takes only a new text for a correction, in every way to update a memory', async () => {
+  const { id, content } = await storedDaysAgo(60, { content: 'Backups run at night', type: 'semantic' });
+  const date = () => statementDate(getDb().select().from(schema.memories).where(eq(schema.memories.id, id)).get()!).slice(0, 10);
+  await brain.updateMemory(id, { content, importance: 0.9, tags: ['ops'], concept: 'Backups' });
+  await brain.semantic.update(id, { content, importance: 0.8 });
+  await brain.reEmbed(false);
+  expect(date()).toBe(day(60));
+  await brain.semantic.update(id, { content: 'Backups run at noon' });
+  expect(date()).toBe(day(0));
+});
+
+it.each(['episodic', 'semantic'] as const)('counts a repeated %s memory from its repetition (A2-16)', async (type) => {
+  const content = 'Restored the shop database from the nightly backup';
+  const first = await storedDaysAgo(8, { content, type });
+  const between = await storedDaysAgo(4, { content: 'The nightly backup of the shop database is broken', type: 'semantic' });
+  expect(await brain.store({ content, type })).toMatchObject({ deduplicated: true, memory: { id: first.id } });
+  expect((await brain.search('shop database', { since: daysAgo(3) })).map((m) => m.id)).toEqual([first.id]);
+  expect((await bullets('shop database')).find((line) => line.includes(first.id.slice(0, 8)))).toContain(` · ${day(0)}] `);
+  expect(newestOf(first.id, between.id)).toBe(first.id);
+});
+
+it('counts a memory that was corrected and then said again from the last time, but not from an older source', async () => {
+  const memory = await storedDaysAgo(9, { content: 'The API runs on port 4901', type: 'semantic' });
+  await brain.updateMemory(memory.id, { content: 'The API runs on port 4902' });
+  getDb().update(schema.memories).set({ metadata: JSON.stringify({ contentUpdatedAt: daysAgo(6) }) }).where(eq(schema.memories.id, memory.id)).run();
+  const between = await storedDaysAgo(3, { content: 'The API runs on port 4903', type: 'semantic' });
+  // The same text found in a session of five days ago says nothing about today.
+  await brain.store({ content: 'The API runs on port 4902', type: 'semantic', eventAt: new Date(daysAgo(5)) });
+  expect(newestOf(memory.id, between.id)).toBe(between.id);
+  await brain.store({ content: 'The API runs on port 4902', type: 'semantic' });
+  expect(newestOf(memory.id, between.id)).toBe(memory.id);
+});
+
+it('counts a fact from the past session or the backup it was taken from (A2-01, A2-15)', async () => {
+  const decision = await storedDaysAgo(2, { content: 'The billing API runs on port 4902', type: 'semantic' });
+  const fromSession = await brain.store({ content: 'The billing API runs on port 4901', type: 'semantic', eventAt: new Date(daysAgo(3)) });
+  expect(newestOf(fromSession.memory.id, decision.id)).toBe(decision.id);
+  // A restored correction is stored before the memory it corrects, as the import sorts by creation.
+  const corrected = await brain.store({
+    content: 'The billing API runs on port 4903', type: 'semantic', eventAt: new Date(daysAgo(90)), metadata: { contentUpdatedAt: daysAgo(1) },
+  });
+  expect(newestOf(corrected.memory.id, decision.id)).toBe(corrected.memory.id);
+  expect((await bullets('billing API')).map((line) => line.split('] ')[0])).toEqual([
+    `• [${corrected.memory.id.slice(0, 8)} · ${day(1)}`, `• [${decision.id.slice(0, 8)} · ${day(2)}`, `• [${fromSession.memory.id.slice(0, 8)} · ${day(3)}`,
+  ]);
+});
+
+it('does not count a backup or notes that are read in again as said again', async () => {
+  const fact = await storedDaysAgo(9, { content: 'The API runs on port 4901', type: 'semantic' });
+  const decision = await storedDaysAgo(4, { content: 'The API runs on port 4902', type: 'semantic' });
+  // 0.20 and 0.21.0 took the event date a moment after the creation date.
+  const exported = new Date(Date.parse(fact.eventAt!) + 1);
+  for (const again of [{ eventAt: exported }, { source: 'import' }]) {
+    const { memory, deduplicated } = await brain.store({ content: fact.content, type: 'semantic', ...again });
+    expect(deduplicated).toBe(true);
+    expect(memory).toMatchObject({ id: fact.id, eventAt: fact.eventAt, metadata: '{}' });
+    expect(newestOf(fact.id, decision.id)).toBe(decision.id);
+  }
+  const { memory } = await brain.store({ content: 'Stored without a date', type: 'semantic' });
+  expect(memory.eventAt).toBe(memory.createdAt);
+});
+
+it('still recognises a reflection that was repeated before', async () => {
+  const insight = { type: 'pattern' as const, insight: 'Deployments happen late in the evening', relatedMemoryIds: ['a'], confidence: 0.8 };
+  const ids = [];
+  for (let i = 0; i < 3; i++) ids.push((await brain.storeReflection(insight))!.id);
+  expect(new Set(ids).size).toBe(1);
+});
+
+it('lists recent events by the day they happened, also when repeated or restored (A2-16, A2-15)', async () => {
+  const repeated = await storedDaysAgo(8, { content: 'Restored the shop database as a test' });
+  const between = await storedDaysAgo(5, { content: 'Renewed the certificate' });
+  await brain.store({ content: repeated.content });
+  const { memory: restored } = await brain.store({ content: 'Moved the office', eventAt: new Date(daysAgo(400)) });
+  expect((await brain.episodic.getRecent()).map((m) => m.id)).toEqual([repeated.id, between.id, restored.id]);
+  expect((await brain.episodic.getRecent(20, new Date(daysAgo(3)))).map((m) => m.id)).toEqual([repeated.id]);
+  getDb().update(schema.memories).set({ source: 'shop' }).run();
+  expect((await brain.episodic.getBySource('shop')).map((m) => m.id)).toEqual([repeated.id, between.id, restored.id]);
+});
+
+it('never counts an event that is still to come as newer than what was said later', async () => {
+  const plan = await storedDaysAgo(4, { content: 'The release is on Friday', eventAt: new Date(Date.now() + 9 * 86_400_000) });
+  const moved = await storedDaysAgo(2, { content: 'The release is cancelled', type: 'semantic' });
+  expect(newestOf(plan.id, moved.id)).toBe(moved.id);
+});
+
+it('lists the memories to reflect on by the same date, a correction first', async () => {
+  const old = await storedDaysAgo(90, { content: 'Tabs are preferred', type: 'semantic' });
+  await storedDaysAgo(30, { content: 'Reviews happen on Monday', type: 'semantic' });
+  await storedDaysAgo(20, { content: 'Reviews happen on Friday', type: 'semantic' });
+  await brain.updateMemory(old.id, { content: 'Spaces are preferred' });
+  await brain.store({ content: 'Taken from an old session', type: 'semantic', eventAt: new Date(daysAgo(60)) });
+  brain.getReflectionEngine().updateConfig({ maxMemoriesToAnalyze: 3, minImportance: 0 });
+  const [task] = await brain.getReflectionTasks();
+  expect(task!.prompt.split('\n').filter((line) => line.startsWith('•'))).toEqual([
+    `• [semantic] [${day(0)}]: Spaces are preferred`, `• [semantic] [${day(20)}]: Reviews happen on Friday`,
+    `• [semantic] [${day(30)}]: Reviews happen on Monday`,
+  ]);
 });
 
 it('consolidates every line with the date and tags of the sources, and leaves long groups alone', async () => {

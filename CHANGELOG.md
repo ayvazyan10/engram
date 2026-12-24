@@ -9,6 +9,25 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ## [Unreleased]
 
+### Fixed
+
+- One rule now says which of two memories is newer: the date the text is from. A correction makes a memory newer, and so does storing the same text again. Tagging, redacting, re-embedding, extracting facts from an old session, merging old events and restoring a backup do not. See [the date a text is from](docs/ARCHITECTURE.md#the-date-a-text-is-from).
+  - A fact extracted from Monday's session no longer replaces the decision you made on Tuesday.
+  - Old events merged by the nightly cleanup no longer replace a newer fact, and recall shows them under their own day.
+  - "Archive older" on the Review screen and "Keep newest" in the memory sheet keep the text that was corrected last. Both show the date they go by.
+  - Hiding a password in an outdated memory no longer makes it the newest one.
+  - Recall dates and ranks a corrected memory by its correction, and hits in the dashboard search show that date. A handover you keep up to date stays in the session digest.
+  - After `engram import`, a restored correction is still newer than what it corrected, and events keep their day.
+  - An event that happens again is found and shown under its new date.
+
+### Changed
+
+- API and MCP: `contentUpdatedAt` comes with every dated memory whose text is not from the day it was stored: in search, recall, contradictions, Review, graph and code map answers. It counts instead of `createdAt`.
+- API and MCP: `since` and `until` find a corrected fact by the date of its correction. For events they still go by the day of the event.
+- API: `POST /api/memory` accepts `eventAt`. `engram import` sends it.
+- Recall shows `2026-12-16, corrected 2026-12-24` for a corrected event.
+- npm library: `brain.episodic.getRecent()` and `getBySource()` go by the day of an event. `updateMemory()` takes `redaction: true` for a text that only loses a secret. `statementDate()` and `contentDates()` are exported.
+
 ## [0.21.0] — 2026-12-24
 
 Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.21.0 and `@engram-ai-memory/vis` 0.5.1. Private workspace versions unchanged.

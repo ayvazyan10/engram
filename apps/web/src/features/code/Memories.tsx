@@ -1,5 +1,5 @@
 import type { CodeMemoryRef } from '../../lib/api.js';
-import { formatShortDate } from '../../lib/dates.js';
+import { formatShortDate, textDate } from '../../lib/dates.js';
 import { toPlainText } from '../../lib/plainText.js';
 import { useNeuralStore } from '../../store/neuralStore.js';
 import { TYPE_NAME, TypeMark } from '../memory/MemoryRow.js';
@@ -89,7 +89,7 @@ export function MemoryLink({ memory, cited, onCite, onSymbol }: RowProps) {
               </span>
             )
           )}
-          <span>{formatShortDate(memory.createdAt)}</span>
+          <span>{formatShortDate(textDate(memory))}</span>
           {lines.length > 0 ? (
             onCite ? (
               <button type="button" className="cd-cite" aria-pressed={cited} onClick={() => onCite(memory)}>

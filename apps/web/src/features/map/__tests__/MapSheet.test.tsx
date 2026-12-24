@@ -188,6 +188,20 @@ describe('MapSheet: Recent', () => {
 });
 
 describe('MapSheet: Results', () => {
+  it('dates a hit by its text, so that a corrected memory does not look outdated (A2-05)', () => {
+    const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+    useMemoryStore.setState({
+      searchQuery: 'port',
+      searchResults: [
+        memory({ content: 'The port is 4903.', createdAt: daysAgo(80), contentUpdatedAt: daysAgo(2) }),
+        memory({ content: 'The port is 4902.', createdAt: daysAgo(20) }),
+      ],
+    });
+    render(<MapSheet {...props} />);
+    expect(screen.getByText('2 days ago')).toBeInTheDocument();
+    expect(screen.getByText('20 days ago')).toBeInTheDocument();
+  });
+
   it('lists the matches with the words marked, then the way to Recall', () => {
     useMemoryStore.setState({
       searchQuery: 'sync',

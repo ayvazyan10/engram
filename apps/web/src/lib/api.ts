@@ -185,6 +185,8 @@ export interface ReviewMemory {
   summary: string | null;
   importance: number;
   createdAt: string;
+  /** See `textDate`. */
+  contentUpdatedAt?: string;
 }
 
 export interface ReviewPair {
@@ -292,6 +294,8 @@ export interface CodeMemoryRef {
   /** A preview of at most 160 characters. */
   content: string;
   createdAt: string;
+  /** See `textDate`. */
+  contentUpdatedAt?: string;
   inferred: boolean;
   /** Linked to the whole file only. */
   file?: true;

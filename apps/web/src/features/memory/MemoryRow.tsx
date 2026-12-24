@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { MemoryRecord } from '../../store/memoryStore.js';
 import { toPlainText } from '../../lib/plainText.js';
-import { formatDateTime, formatRelative } from '../../lib/dates.js';
+import { formatDateTime, formatRelative, textDate } from '../../lib/dates.js';
 import './memory.css';
 
 export const TYPE_NAME: Record<MemoryRecord['type'], string> = {
@@ -80,7 +80,7 @@ export function MemoryRow({
           <span className="at-sr">{TYPE_NAME[record.type]}.</span>
           {project && <span className="mm-proj">{project}</span>}
           {record.source && <span>{record.source}</span>}
-          <span title={formatDateTime(record.createdAt)}>{formatRelative(record.createdAt)}</span>
+          <span title={formatDateTime(textDate(record))}>{formatRelative(textDate(record))}</span>
         </span>
       </span>
     </button>

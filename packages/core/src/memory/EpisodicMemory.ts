@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull, type SQL } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, sql, type SQL } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
 import { assertSyncText, getDb, schema } from '../db/index.js';
 import type { Memory, NewMemory } from '../db/schema.js';
@@ -19,6 +19,9 @@ export interface StoreEpisodicInput {
   /** Namespace to scope this memory to. Defaults to the instance namespace. */
   namespace?: string;
 }
+
+/** A repeated or restored event is as recent as its day, not as its row. */
+const happenedAt = () => sql`coalesce(${schema.memories.eventAt}, ${schema.memories.createdAt})`;
 
 /**
  * EpisodicMemory — stores and retrieves time-stamped events and conversations.
@@ -129,7 +132,7 @@ export class EpisodicMemory {
         eq(schema.memories.source, source),
         isNull(schema.memories.archivedAt),
       ])))
-      .orderBy(desc(schema.memories.createdAt))
+      .orderBy(desc(happenedAt()))
       .limit(limit);
   }
 
@@ -142,14 +145,14 @@ export class EpisodicMemory {
     ]);
 
     if (since) {
-      conditions.push(gt(schema.memories.createdAt, since.toISOString()));
+      conditions.push(gt(happenedAt(), since.toISOString()));
     }
 
     return db
       .select()
       .from(schema.memories)
       .where(and(...conditions))
-      .orderBy(desc(schema.memories.createdAt))
+      .orderBy(desc(happenedAt()))
       .limit(limit);
   }
 

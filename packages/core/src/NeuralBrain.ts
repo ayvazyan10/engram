@@ -38,7 +38,9 @@ import type { DecayPolicyConfig } from './lifecycle/DecayPolicy.js';
 import { DEFAULT_DECAY_CONFLICT_WINDOW_MS, mergePolicy } from './lifecycle/DecayPolicy.js';
 import { readDedupThreshold, readEnvString } from './lifecycle/envConfig.js';
 import { ContradictionDetector } from './lifecycle/ContradictionDetector.js';
-import { contentUpdatedAt, decideResolution, withContentUpdatedAt, writeResolution } from './lifecycle/contradictionResolution.js';
+import {
+  contentDates, decideResolution, statementDate, statementDateSql, withContentUpdatedAt, writeResolution,
+} from './lifecycle/contradictionResolution.js';
 import type {
   ContradictionCheckResult,
   ContradictionConfig,
@@ -83,11 +85,6 @@ const LEGACY_MODEL_ID = 'Xenova/all-MiniLM-L6-v2';
 function sameText(a: string, b: string): boolean {
   const plain = (text: string) => text.replace(/\s+/g, ' ').trim().replace(/ ?\.$/, '');
   return plain(a) === plain(b);
-}
-
-function contentDates(memory: Memory): { createdAt: string; contentUpdatedAt?: string } {
-  const corrected = contentUpdatedAt(memory);
-  return { createdAt: memory.createdAt, ...(corrected ? { contentUpdatedAt: corrected } : {}) };
 }
 
 /** A vector may be written only while its embedding inputs still match. */
@@ -137,7 +134,7 @@ export interface StoreInput {
   tags?: string[];
   metadata?: Record<string, unknown>;
   importance?: number;
-  /** For episodic: when the event occurred */
+  /** When the event occurred, or the date of the source a fact was taken from */
   eventAt?: Date;
   /** For semantic: concept label */
   concept?: string;
@@ -1046,7 +1043,7 @@ export class NeuralBrain {
       importance: input.importance ?? this.defaultImportance(type, source),
       source,
       sessionId: input.sessionId ?? null,
-      eventAt: (input.eventAt ?? new Date()).toISOString(),
+      eventAt: input.eventAt?.toISOString() ?? now,
       namespace: this.resolveStoreNamespace(input.namespace),
       tags: JSON.stringify(input.tags ?? []),
       metadata: JSON.stringify(input.metadata ?? {}),
@@ -1262,13 +1259,19 @@ export class NeuralBrain {
     const live = liveRow(existing.id);
     const oldTags: string[] = JSON.parse(existing.tags);
     const newTags: string[] = JSON.parse(record.tags ?? '[]');
+    // Said again, it holds anew, and an event happened again. Not when notes or a backup are read in
+    // again, nor within a second (a retry), nor when a reflection repeats an insight from the same memories.
+    const saidAt = statementDate(record as Memory);
+    const saidAgain = !['import', 'reflection'].includes(record.source ?? '')
+      && Date.parse(saidAt) - Date.parse(statementDate(existing)) >= 1000;
     this.checkIndexClaimBeforeWrite();
     const memory = db.update(schema.memories).set({
       tags: JSON.stringify([...new Set([...oldTags, ...newTags])]),
       importance: Math.max(existing.importance, record.importance ?? existing.importance),
       // Said again counts as used, or the next sweep archives it by its old age.
       lastAccessedAt: record.updatedAt,
-      updatedAt: record.updatedAt,
+      ...(saidAgain ? { eventAt: record.eventAt, metadata: withContentUpdatedAt(saidAt) } : {}),
+      updatedAt: record.updatedAt!,
       deviceId: deviceIdForWrite(),
     }).where(live).returning().get();
     if (!memory) return undefined;
@@ -1448,7 +1451,8 @@ export class NeuralBrain {
 
   async updateMemory(
     id: string,
-    input: Partial<Pick<StoreInput, 'content' | 'importance' | 'tags' | 'concept'>> & { summary?: string },
+    /** `redaction`: the text loses a secret and says nothing new. */
+    input: Partial<Pick<StoreInput, 'content' | 'importance' | 'tags' | 'concept'>> & { summary?: string; redaction?: boolean },
   ): Promise<Memory> {
     const resolvedId = this.resolveMemoryId(id);
     if (!resolvedId) throw new Error(`Memory not found: ${id}`);
@@ -1471,11 +1475,12 @@ export class NeuralBrain {
           updates.concept = extractConcept(content);
         }
         if (summary === undefined) updates.summary = null;
-        // A corrected memory starts to age anew, and counts as the newer one of a
-        // contradicting pair. updatedAt cannot tell: tags and re-embedding move it.
-        const correctedAt = new Date().toISOString();
-        updates.lastAccessedAt = correctedAt;
-        updates.metadata = withContentUpdatedAt(correctedAt);
+        // A corrected memory starts to age anew and holds from now on: see statementDate.
+        if (!input.redaction) {
+          const correctedAt = new Date().toISOString();
+          updates.lastAccessedAt = correctedAt;
+          updates.metadata = withContentUpdatedAt(correctedAt);
+        }
       }
       const text = memoryEmbeddingText({ ...existing, ...updates });
       const model = getEmbeddingModelId();
@@ -1692,7 +1697,8 @@ export class NeuralBrain {
         importance,
         source: 'consolidation',
         namespace: cluster[0]!.namespace,
-        eventAt: new Date(Math.max(...cluster.map((m) => Date.parse(m.eventAt ?? m.createdAt) || 0))),
+        // As old as the newest of its events, however late they are merged.
+        eventAt: new Date(Math.max(...cluster.map((m) => Date.parse(statementDate(m)) || 0))),
         tags: [...new Set(['consolidated', ...cluster.flatMap((m) => JSON.parse(m.tags) as string[])])]
           // Engram's own marks on raw sessions do not describe the summary.
           .filter((tag) => !['session-summary', 'auto-stored', 'pending-distill'].includes(tag)),
@@ -1821,8 +1827,7 @@ export class NeuralBrain {
       .select()
       .from(schema.memories)
       .where(and(...conditions))
-      // Creation order stays meaningful when decay stamps many rows' updatedAt together.
-      .orderBy(desc(schema.memories.createdAt))
+      .orderBy(desc(statementDateSql()))
       .limit(maxMemoriesToAnalyze);
 
     const tasks = this.reflectionEngine.buildTasks(memories);

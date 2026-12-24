@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { visibleConnection, getDb, getDeviceId, schema, upsertConnection } from '@engram-ai-memory/core';
+import { contentDates, visibleConnection, getDb, getDeviceId, schema, upsertConnection } from '@engram-ai-memory/core';
 import { and, eq, getTableColumns, inArray, isNull, or } from 'drizzle-orm';
 import { brain, notifySyncWrite } from '../index.js';
 import { strictQueryString } from '../lib/strictBody.js';
@@ -91,7 +91,7 @@ export const graphRoutes: FastifyPluginAsync = async (app) => {
         const visibleIds = new Set([id, ...visibleNeighbors.map((memory) => memory.id)]);
 
         return {
-          node: rootMemory,
+          node: { ...rootMemory, ...contentDates(rootMemory) },
           connections: [...collected.values()].filter((c) =>
             visibleIds.has(c.sourceId) && visibleIds.has(c.targetId)
           ).map((c) => ({
@@ -103,7 +103,7 @@ export const graphRoutes: FastifyPluginAsync = async (app) => {
             relationship: c.relationship,
             strength: c.strength,
           })),
-          neighbors: visibleNeighbors,
+          neighbors: visibleNeighbors.map((memory) => ({ ...memory, ...contentDates(memory) })),
         };
       },
     }

@@ -11,6 +11,15 @@ export function safeParseISO(value: string): Date | null {
   }
 }
 
+/**
+ * The date a memory's text is from, which decides the newer of two. The server
+ * sends `contentUpdatedAt` when that is not the day it was stored: a correction,
+ * or a text taken from an older session, event or backup (core's `contentDates`).
+ */
+export function textDate(memory: { createdAt: string; contentUpdatedAt?: string }): string {
+  return memory.contentUpdatedAt ?? memory.createdAt;
+}
+
 /** Shared label for an invalid date, including the timeline's grouping bucket. */
 export const UNKNOWN_DATE_LABEL = 'Unknown date';
 

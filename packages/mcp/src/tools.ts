@@ -1,4 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { statementDate } from '@engram-ai-memory/core';
 import type { NeuralBrain, SyncEngine, DecayPolicyConfig } from '@engram-ai-memory/core';
 import { z } from 'zod';
 import { partitionByExistence, forgetReport, hasMissingIds } from './forget.js';
@@ -508,7 +509,7 @@ const TASK_CONTENT_LIMIT = 6000;
 function registerGetContradictionTasks({ server, brain, ensureInitialized }: ToolContext): void {
   server.registerTool(
     'get_contradiction_tasks', {
-      description: 'Get unverified possible contradictions with up to 6000 characters per memory. Fetch a few pairs at a time (default 5). Similarity and heuristic signals are not proof of a conflict. contentUpdatedAt, when present, is when the text was last corrected and counts instead of createdAt.',
+      description: 'Get unverified possible contradictions with up to 6000 characters per memory. Fetch a few pairs at a time (default 5). Similarity and heuristic signals are not proof of a conflict. contentUpdatedAt, when present, is the date the text is from (its last correction, or the session or event it was taken from) and counts instead of createdAt.',
       inputSchema: z.strictObject({ limit: z.number().int().min(1).max(100).optional().default(5) }),
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     }, async ({ limit }) => {
@@ -573,7 +574,7 @@ function registerGetDistillTasks({ server, brain, ensureInitialized }: ToolConte
         const { getPendingDistillSessions }: typeof StoreModule = await import(storeModulePath);
         const sessions = (await getPendingDistillSessions(brain)).slice(0, limit);
         const tasks = sessions.map((session) => ({
-          id: session.id, date: session.createdAt, namespace: session.namespace,
+          id: session.id, date: statementDate(session), namespace: session.namespace,
           content: session.content.slice(0, TASK_CONTENT_LIMIT),
         }));
         return {
@@ -615,7 +616,11 @@ function registerCompleteDistill({ server, brain, ensureInitialized, syncEngine,
         // Report policy-discarded facts and carry on so the session can finish.
         const discardedIds: string[] = [];
         for (const { global, ...fact } of facts) {
-          const result = await brain.store({ ...fact, source: clientSource(), namespace: global ? null : session.namespace ?? undefined });
+          const result = await brain.store({
+            ...fact, source: clientSource(), namespace: global ? null : session.namespace ?? undefined,
+            // Said in that session: a decision made since is the newer one.
+            eventAt: new Date(statementDate(session)),
+          });
           syncEngine?.notifyWrite();
           if (result.memory.id === id) {
             throw new Error('Fact was not retained separately from the raw session; session remains pending');

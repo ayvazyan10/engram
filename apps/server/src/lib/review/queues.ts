@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { DecayEngine, getDb, schema } from '@engram-ai-memory/core';
+import { contentDates, DecayEngine, getDb, schema } from '@engram-ai-memory/core';
 import { and, eq, getTableColumns, gte, inArray, isNull } from 'drizzle-orm';
 import { brain } from '../../index.js';
 import { configuredScope } from '../scope.js';
@@ -19,7 +19,7 @@ export function readDismissals(): string[] {
 
 export function memoryLite(memory: Memory, findings = scanSecrets(memory)) {
   return {
-    id: memory.id, type: memory.type, importance: memory.importance, createdAt: memory.createdAt,
+    id: memory.id, type: memory.type, importance: memory.importance, ...contentDates(memory),
     content: redactField(memory.content, findings.filter((f) => f.field === 'content')),
     concept: memory.concept === null ? null : redactField(memory.concept, findings.filter((f) => f.field === 'concept')),
     summary: memory.summary === null ? null : redactField(memory.summary, findings.filter((f) => f.field === 'summary')),

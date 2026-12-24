@@ -4,7 +4,7 @@ import { Marked, areaHref, baseName, citeLabel, dirName, fileHref, kindMark, lin
 import { abbreviate, buildMatrix } from '../ImportMatrix.js';
 import { flatten, symbolAt } from '../FileView.js';
 import { folderLayer } from '../AreaView.js';
-import { groupMemories, rankOf } from '../Memories.js';
+import { MemoryLink, groupMemories, rankOf } from '../Memories.js';
 import { searchNote } from '../Overview.js';
 import type { CodeMemoryRef } from '../../../lib/api.js';
 import { AREA, FILE, OVERVIEW } from './fixtures.js';
@@ -101,6 +101,13 @@ describe('file helpers', () => {
     expect(g.elsewhere.map((m) => m.id)).toEqual([onLearn.id]);
     expect(g.whole.map((m) => m.id)).toEqual([whole.id]);
     expect(groupMemories(FILE.memories, [], 'learn').on.map((m) => m.id)).toEqual([onLearn.id]);
+  });
+
+  it('dates a memory by its text, not by the day it was stored', () => {
+    const memory: CodeMemoryRef = { id: 'x', type: 'semantic', content: 'Pure', createdAt: '2026-12-10T10:00:00.000Z', inferred: false };
+    expect(render(<MemoryLink memory={memory} cited={false} />).container).toHaveTextContent('Dec 10');
+    const corrected = { ...memory, contentUpdatedAt: '2026-12-20T10:00:00.000Z' };
+    expect(render(<MemoryLink memory={corrected} cited={false} />).container).toHaveTextContent('Dec 20');
   });
 
   it('says what the search found', () => {

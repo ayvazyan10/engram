@@ -6,7 +6,7 @@ import { Icon } from '../../shell/icons.js';
 import { api } from '../../lib/api.js';
 import { asMemoryRecord } from '../../hooks/useWebSocket.js';
 import { toPlainText, toReadableText } from '../../lib/plainText.js';
-import { formatDateTime, formatRelative, formatShortDate } from '../../lib/dates.js';
+import { formatDateTime, formatRelative, formatShortDate, textDate } from '../../lib/dates.js';
 import { useServerStats } from '../../lib/serverStats.js';
 import { projectLabel } from '../../lib/projects.js';
 import MemoryEdit from './MemoryEdit.js';
@@ -69,13 +69,13 @@ export function daysLeft(retention: number, policy: DecayPolicy): number {
 /** Which memory a resolution archives, by the server's rule
  *  (core/lifecycle/contradictionResolution.ts); null for Keep both. */
 export function predictLoser(
-  source: Pick<MemoryRecord, 'id' | 'createdAt' | 'importance'>,
-  target: Pick<MemoryRecord, 'id' | 'createdAt' | 'importance'>,
+  source: Pick<MemoryRecord, 'id' | 'createdAt' | 'contentUpdatedAt' | 'importance'>,
+  target: Pick<MemoryRecord, 'id' | 'createdAt' | 'contentUpdatedAt' | 'importance'>,
   strategy: Strategy
 ): string | null {
   if (strategy === 'keep_both') return null;
   if (strategy === 'keep_important') return source.importance >= target.importance ? target.id : source.id;
-  const [newer, older] = Date.parse(source.createdAt) >= Date.parse(target.createdAt) ? [source, target] : [target, source];
+  const [newer, older] = Date.parse(textDate(source)) >= Date.parse(textDate(target)) ? [source, target] : [target, source];
   return strategy === 'keep_newest' ? older.id : newer.id;
 }
 
@@ -536,6 +536,12 @@ function Sheet({ id, closing, dirty, setDirty, held }: {
                 )}
                 <dt>Stored</dt>
                 <dd>{formatDateTime(memory.createdAt)}</dd>
+                {memory.contentUpdatedAt && (
+                  <>
+                    <dt>Text from</dt>
+                    <dd>{formatDateTime(memory.contentUpdatedAt)}</dd>
+                  </>
+                )}
                 <dt>Recalled</dt>
                 <dd>
                   {memory.accessCount
@@ -684,7 +690,7 @@ function Fault({
       </button>
       {other && (
         <p className="mm-fault-m">
-          {formatShortDate(other.createdAt)}, importance {percent(other.importance)}
+          {formatShortDate(textDate(other))}, importance {percent(other.importance)}
         </p>
       )}
       {done ? (

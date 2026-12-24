@@ -33,6 +33,7 @@ export const memoryRoutes: FastifyPluginAsync = async (app) => {
       triggerPattern?: string;
       actionPattern?: string;
       namespace?: string | null;
+      eventAt?: string;
     };
   }>('/memory', {
     preValidation: async (req) => dropNulls(req.body),
@@ -57,6 +58,8 @@ export const memoryRoutes: FastifyPluginAsync = async (app) => {
           actionPattern: { type: 'string' },
           // A backup's explicit null means global even on a filtered server.
           namespace: { type: 'string', nullable: true },
+          // The date the text is from, when that is not today: an import sends it.
+          eventAt: { type: 'string', format: 'date-time' },
         },
       },
     },
@@ -64,9 +67,10 @@ export const memoryRoutes: FastifyPluginAsync = async (app) => {
       if (brain.getNamespaceMode() === 'isolated' && req.body.namespace !== undefined && req.body.namespace !== brain.getNamespace()) {
         return reply.code(400).send({ error: 'namespace override is not allowed in isolated mode' });
       }
-      const { content, type, source, sessionId, tags, metadata, importance, concept, triggerPattern, actionPattern, namespace } = req.body;
+      const { content, type, source, sessionId, tags, metadata, importance, concept, triggerPattern, actionPattern, namespace, eventAt } = req.body;
       const result = await brain.store({
         content, type, source, sessionId, tags, metadata, importance, concept, triggerPattern, actionPattern, namespace,
+        eventAt: eventAt ? new Date(eventAt) : undefined,
       });
       notifySyncWrite();
       const { embedding: _embedding, ...memory } = result.memory;
@@ -247,7 +251,7 @@ export const memoryRoutes: FastifyPluginAsync = async (app) => {
         redacted += count;
       }
       try {
-        await brain.updateMemory(memory.id, updates);
+        await brain.updateMemory(memory.id, { ...updates, redaction: true });
         notifySyncWrite();
         return { id: memory.id, redacted };
       } catch (error) {

@@ -190,6 +190,7 @@ export class SemanticMemory {
     // an index still holding the old one outranks every fresher memory for the
     // old content — a staleness that shutdown() then persists.
     let reindex: { vector: Float32Array; embeddingModel: string; namespace: string | null; concept: string | null } | null = null;
+    let corrected = false;
 
     if (updates.content !== undefined) {
       updateData.content = updates.content;
@@ -199,7 +200,7 @@ export class SemanticMemory {
       // from the record's own original vector — so a concept-bearing query
       // scored the freshest fact lower than stale ones.
       const [existing] = await db
-        .select({ concept: schema.memories.concept, namespace: schema.memories.namespace })
+        .select({ content: schema.memories.content, concept: schema.memories.concept, namespace: schema.memories.namespace })
         .from(schema.memories)
         .where(writable)
         .limit(1);
@@ -207,6 +208,7 @@ export class SemanticMemory {
       if (!existing) {
         throw new Error(`Memory ${id} not found`);
       }
+      corrected = existing.content !== updates.content;
 
       const embeddable = memoryEmbeddingText({ type: 'semantic', concept: existing.concept, content: updates.content });
 
@@ -232,10 +234,10 @@ export class SemanticMemory {
     }
 
     this.indexSink?.beforeMemoryWrite?.();
-    updateData.updatedAt = new Date().toISOString();
+    const now = new Date().toISOString();
     db.update(schema.memories).set({
-      ...updateData, deviceId: deviceIdForWrite(),
-      ...(reindex ? { metadata: withContentUpdatedAt(updateData.updatedAt) } : {}),
+      ...updateData, updatedAt: now, deviceId: deviceIdForWrite(),
+      ...(corrected ? { metadata: withContentUpdatedAt(now) } : {}),
     }).where(writable).run();
 
     if (reindex) {

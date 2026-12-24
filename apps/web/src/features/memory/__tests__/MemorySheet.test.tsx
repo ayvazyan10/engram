@@ -130,6 +130,14 @@ describe('predictLoser', () => {
     expect(predictLoser(older, newer, 'keep_both')).toBeNull();
   });
 
+  it('takes the date from which a text holds, not the day it was stored (A2-06)', () => {
+    const corrected = { ...older, contentUpdatedAt: '2026-03-01T00:00:00.000Z' };
+    expect(predictLoser(corrected, newer, 'keep_newest')).toBe('new');
+    expect(predictLoser(newer, corrected, 'keep_oldest')).toBe('old');
+    const fromBackup = { ...newer, contentUpdatedAt: '2025-12-01T00:00:00.000Z' };
+    expect(predictLoser(fromBackup, older, 'keep_newest')).toBe('new');
+  });
+
   it('keeps the source on an importance tie', () => {
     expect(predictLoser({ ...older, importance: 0.5 }, { ...newer, importance: 0.5 }, 'keep_important')).toBe('new');
   });
@@ -429,6 +437,21 @@ describe('MemorySheet: contradictions', () => {
     expect(api.resolveContradiction).toHaveBeenCalledWith('a', 'b', 'keep_oldest', false);
     await waitFor(() => expect(useMemoryStore.getState().records.map((r) => r.id)).not.toContain('b'));
     expect(useMemoryStore.getState().hiddenIds.has('b')).toBe(true);
+  });
+
+  it('keeps the corrected memory open on "Keep newest", and says from when the texts are (A2-06)', async () => {
+    const node = record({ contentUpdatedAt: '2026-10-09T10:00:00.000Z' });
+    vi.mocked(api.getGraph).mockResolvedValue({ ...graph(node), neighbors: [{ ...other, contentUpdatedAt: '2026-10-07T10:00:00.000Z' }, neighbour] } as never);
+    renderSheet();
+    open();
+    const card = (await screen.findByRole('button', { name: /on by default/ })).closest('.mm-fault') as HTMLElement;
+    expect(within(card).getByText(/^Oct 7, importance/)).toBeInTheDocument();
+    const facts = within(screen.getByRole('region', { name: 'Details' }));
+    expect(facts.getByText('Text from').nextElementSibling).toHaveTextContent(/^Oct 9, 2026/);
+    expect(facts.getByText('Stored').nextElementSibling).toHaveTextContent(/^Oct 1, 2026/);
+    fireEvent.click(within(card).getByRole('button', { name: 'Keep newest' }));
+    expect(useNeuralStore.getState().selectedNeuronId).toBe('a');
+    expect(screen.getByText('Kept this memory; the other one is archived.')).toBeInTheDocument();
   });
 
   it('puts the loser back and says so when the server did not resolve the pair', async () => {

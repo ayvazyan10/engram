@@ -35,7 +35,7 @@ beforeEach(async () => {
       i === 0 ? similarity : i === 1 ? Math.sqrt(1 - similarity * similarity) : 0);
     getDb().insert(schema.memories).values({
       id, type, content, summary, importance: 0.5, source: 'fixture',
-      createdAt, updatedAt: createdAt, eventAt: type === 'episodic' ? '2025-12-25T00:00:00.000Z' : null,
+      createdAt, updatedAt: createdAt, eventAt: type === 'episodic' ? '2025-12-31T00:00:00.000Z' : null,
       embedding: packFP16(vector), embeddingDim: vector.length, embeddingModel: getEmbeddingModelId(),
     }).run();
   }

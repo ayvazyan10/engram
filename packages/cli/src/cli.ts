@@ -1655,6 +1655,8 @@ async function postImport(memories: ImportMemory[], batch: boolean) {
         tags: typeof m.tags === 'string' ? JSON.parse(m.tags) : m.tags,
         metadata: typeof m.metadata === 'string' ? JSON.parse(m.metadata) : m.metadata,
         sessionId: m.sessionId ?? undefined, namespace: m.namespace,
+        // The date it is from: restoring a memory does not make it newer.
+        eventAt: [m.eventAt, m.createdAt].map((at) => new Date(String(at))).find((at) => at.getTime() > 0),
       }));
       // Stdin exports retain the single-record route: batch drops metadata/sessionId.
       if (batch) {
