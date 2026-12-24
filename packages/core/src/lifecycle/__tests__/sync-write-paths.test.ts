@@ -457,6 +457,18 @@ describe('an edit never goes back in time, or an older copy in Postgres beats it
     for (const link of getDb().select().from(schema.memoryConnections).all()) expect(link.updatedAt! > ahead).toBe(link.deletedAt !== null);
   });
 
+  it('a merge of old events that a second run finishes', async () => {
+    for (const day of ['Monday', 'Tuesday', 'Wednesday']) await brain.store({ content: `Deployed the shop on ${day}`, type: 'episodic' });
+    const [summary] = await brain.consolidate();
+    // As after a crash between storing the summary and archiving its events.
+    getDb().update(schema.memories).set({ archivedAt: null }).where(eq(schema.memories.type, 'episodic')).run();
+    getDb().update(schema.memories).set({ updatedAt: ahead }).run();
+    expect(await brain.consolidate()).toEqual([]);
+    const row = getDb().select().from(schema.memories).where(eq(schema.memories.id, summary!.id)).get()!;
+    expect(JSON.parse(row.metadata)).toMatchObject({ episodesArchived: true });
+    expect(row.updatedAt > ahead).toBe(true);
+  });
+
   it('links and sessions', async () => {
     const links = (relationship: 'relates_to' | 'contradicts') => getDb().select().from(schema.memoryConnections)
       .where(eq(schema.memoryConnections.relationship, relationship)).all();
