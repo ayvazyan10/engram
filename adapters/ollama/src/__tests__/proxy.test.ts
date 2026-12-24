@@ -319,6 +319,34 @@ describe('request body limit', () => {
   });
 });
 
+describe('requests that are not chats', () => {
+  it.each([
+    ['POST', { 'content-length': String(256 * 1024) }],
+    ['POST', { 'transfer-encoding': 'chunked' }],
+    ['DELETE', { 'transfer-encoding': 'chunked' }],
+  ])('passes a %s body above the chat limit through with %j', async (method, headers) => {
+    const upstream = await startHttp((req, res) => {
+      let size = 0;
+      req.on('data', (c: Buffer) => { size += c.length; });
+      req.on('end', () => res.writeHead(201).end(JSON.stringify({ size, method: req.method, length: req.headers['content-length'] })));
+    });
+    const proxy = await startProxy({ ENGRAM_UPSTREAM: upstream, ENGRAM_API: `http://127.0.0.1:${DEAD_PORT}`, ENGRAM_MAX_BODY_BYTES: '1024' });
+
+    const reply = await new Promise<Reply>((resolve, reject) => {
+      const req = http.request({ host: '127.0.0.1', port: proxy.port, path: '/api/blobs/sha256:abc', method, agent: false, headers }, (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString() }));
+      });
+      req.on('error', reject);
+      req.end(Buffer.alloc(256 * 1024, 0x41));
+    });
+
+    expect(reply.status).toBe(201);
+    expect(JSON.parse(reply.body)).toEqual({ size: 256 * 1024, method, length: (headers as Record<string, string>)['content-length'] });
+  });
+});
+
 describe('listen host', () => {
   const external = externalIPv4();
 
