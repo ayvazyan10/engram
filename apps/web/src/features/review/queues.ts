@@ -29,6 +29,11 @@ export function itemKey(item: ReviewItem): string {
   return item.kind === 'pair' ? item.edgeId : item.memory.id;
 }
 
+/** Whether any of these memories is the item, or one side of its pair. */
+export function holdsAny(item: ReviewItem, ids: ReadonlySet<string>): boolean {
+  return item.kind === 'pair' ? ids.has(item.a.id) || ids.has(item.b.id) : ids.has(item.memory.id);
+}
+
 export interface QueueState {
   items: ReviewItem[];
   total: number;
@@ -149,7 +154,7 @@ export const useReviewStore = create<ReviewState>((set, get) => {
           const restored = [...current.items];
           let count = 0;
           state.items.forEach((item, index) => {
-            if (item.kind === 'pair' ? archived?.has(item.a.id) || archived?.has(item.b.id) : archived?.has(item.memory.id)) return;
+            if (archived && holdsAny(item, archived)) return;
             if (drop.has(itemKey(item)) && !restored.some((other) => itemKey(other) === itemKey(item))) {
               restored.splice(index, 0, item);
               count++;
