@@ -25,6 +25,7 @@ Versioning: [Semantic Versioning](https://semver.org/)
 - Facts from a session outside a project, such as one in your home folder, stay available everywhere. They used to land in whichever project cleared the upkeep, and were missing at home.
 - Code map: an AI that works in a linked worktree and passes absolute paths gets answers for them, and its `code_refs` appear at the function they name.
 - Code map: `impact` finds what imports a Python file whose package lies under `src/`, `backend/` or another folder. It said that nothing depends on it. The map rebuilds itself at the next start or commit.
+- Code map: `who_calls`, `impact` and the Code page say how many callers they had to leave out because more than three definitions share the name (`unassigned`). They used to answer that nobody calls it.
 - Cloud sync: an edit of a memory that was written while the clock ran ahead is no longer undone at the next start, and reaches your other computers. A correction made that way with an earlier version is kept too.
 
 ### Changed

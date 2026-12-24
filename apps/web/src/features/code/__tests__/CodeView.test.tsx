@@ -269,6 +269,15 @@ describe('Code area', () => {
 });
 
 describe('Code file', () => {
+  it('says that callers were left out instead of "nothing calls it" (B2-13)', async () => {
+    vi.mocked(api.codeSymbol).mockResolvedValueOnce({ ...SYMBOL, callers: [], impact: [], unassigned: 2 });
+    go(`#/code?file=${encodeURIComponent(PATH)}&sym=HttpError`);
+    render(<CodeView />);
+    expect(await screen.findByText(/^2 callers of HttpError cannot be matched to one definition/)).toBeInTheDocument();
+    expect(screen.getByText('2 possible callers')).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing in the map calls/)).not.toBeInTheDocument();
+  });
+
   it('shows the outline, who calls the symbol and what a change reaches', async () => {
     go(`#/code?file=${encodeURIComponent(PATH)}&sym=HttpError`);
     render(<CodeView />);

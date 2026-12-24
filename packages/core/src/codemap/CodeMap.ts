@@ -74,6 +74,7 @@ export class CodeMap {
         if (!(err instanceof Database.SqliteError) || err.code !== 'SQLITE_BUSY') throw err;
         // A reindex owns the write lock. Only use the committed map if migration already finished.
         db.prepare('SELECT inferred, line, line_text FROM memory_code_refs LIMIT 0').get();
+        db.prepare('SELECT 1 FROM unassigned_calls LIMIT 0').get();
       }
       // SQLite's built-in lower() only handles ASCII.
       db.function('fold', { deterministic: true }, (value) => String(value).toLowerCase());
@@ -239,11 +240,14 @@ export class CodeMap {
   whoCalls(q: { namespace: string; symbol: string; path?: string; line?: number; depth?: number }): {
     target: CodeNodeRef[];
     callers: Affected[];
+    /** Callers of this name that fit too many definitions to be linked to any. */
+    unassigned: number;
   } {
     return this.db.transaction(() => {
       const rows = this.targets(q.namespace, q.symbol, false, q.path, q.line);
       const format = this.formatter(q.namespace);
-      return { target: rows.map(format), callers: this.reverse(rows, q.depth ?? 1, false, format).results };
+      return { target: rows.map(format), callers: this.reverse(rows, q.depth ?? 1, false, format).results,
+        unassigned: this.unassigned(rows) };
     })();
   }
 
@@ -252,13 +256,25 @@ export class CodeMap {
     affected: Affected[];
     /** More nodes depend on the target than this answer holds. */
     truncated: boolean;
+    /** Callers of its names that fit too many definitions to be linked to any. */
+    unassigned: number;
   } {
     return this.db.transaction(() => {
       const rows = this.targets(q.namespace, q.target, true, q.path, q.line);
       const format = this.formatter(q.namespace);
       const { results: affected, truncated } = this.reverse(rows, q.depth ?? 2, true, format);
-      return { target: rows.map(format), affected, truncated };
+      return { target: rows.map(format), affected, truncated, unassigned: this.unassigned(rows) };
     })();
+  }
+
+  private unassigned(rows: Row[]): number {
+    return this.db.prepare<[string], { n: number }>(`
+      SELECT count(DISTINCT u.caller) AS n FROM json_each(?) j JOIN nodes t ON t.id = j.value
+      JOIN nodes s ON s.namespace = t.namespace AND s.kind = 'symbol' AND s.path = t.path
+        AND (t.kind = 'file' OR s.id = t.id) AND s.symbol_kind NOT IN ('heading', 'route', 'page')
+      JOIN unassigned_calls u ON u.name = s.name
+      JOIN nodes c ON c.id = u.caller AND c.namespace = s.namespace AND (c.lang = 'bash') = (s.lang = 'bash')
+    `).get(JSON.stringify(rows.map((row) => row.id)))!.n;
   }
 
   private targets(ns: string, name: string, includeFile: boolean, file?: string, line?: number) {

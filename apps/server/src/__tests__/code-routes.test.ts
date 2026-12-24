@@ -353,6 +353,7 @@ describe('Atlas Code routes', () => {
     db.inferMemoryRefs(ns, [{ id: 'inferred', content: engine }]);
     const result = await read(`symbol?ns=work&path=${engine}&name=computeTotal`);
     expect(result.symbol).toEqual({ name: 'computeTotal', path: engine, symbolKind: 'function', startLine: 1, endLine: 1 });
+    expect(result.unassigned).toBe(0);
     expect(result.callers).toEqual([
       { name: 'local', path: engine, symbolKind: 'function', startLine: 2, confidence: 0.9, depth: 1 },
       { name: 'panel.ts', path: panel, symbolKind: 'file', startLine: null, confidence: 0.8, depth: 1 },

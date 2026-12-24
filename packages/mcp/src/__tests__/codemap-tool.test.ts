@@ -236,6 +236,27 @@ describe('indexed repository', () => {
     expect(await codeMap({ op: 'who_calls', query: 'helper' })).not.toHaveProperty('truncated');
   });
 
+  it('says how many callers it could not assign to one of many definitions (B2-13)', async () => {
+    const files = ['one', 'two', 'three', 'four'].map((name) => `src/${name}.ts`);
+    for (const file of files) fs.writeFileSync(path.join(repo, file), 'export class Store {\n  flushAll() {}\n}\n');
+    fs.writeFileSync(path.join(repo, 'src/night.ts'), 'export function nightly(store: any) { store.flushAll(); }\n');
+    files.push('src/night.ts');
+    try {
+      await getCodeMap().index({ root: repo, namespace: NAMESPACE, files });
+      for (const op of ['who_calls', 'impact']) {
+        const result = await codeMap({ op, query: 'flushAll' });
+        expect(result).toMatchObject({ unassigned: 1 });
+        expect(result.message).toMatch(/^1 caller cannot be matched to one definition.*flushAll/);
+      }
+    } finally {
+      for (const file of files) fs.rmSync(path.join(repo, file));
+      await getCodeMap().index({ root: repo, namespace: NAMESPACE, files });
+    }
+    const known = await codeMap({ op: 'who_calls', query: 'helper' });
+    expect(known).not.toHaveProperty('unassigned');
+    expect(known).not.toHaveProperty('message');
+  });
+
   it('links absolute code_refs and refuses files outside the project', async () => {
     const root = fs.realpathSync(repo);
     const stored = JSON.parse((await call('store_memory', {

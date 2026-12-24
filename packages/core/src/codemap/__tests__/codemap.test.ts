@@ -390,11 +390,16 @@ describe('CodeMap', () => {
     const common = map.whoCalls({ namespace, symbol: 'common' });
     expect(common.target).toHaveLength(4);
     expect(common.callers).toEqual([]);
+    // Four definitions are too many to guess from, but the caller is not hidden (B2-13).
+    expect(common.unassigned).toBe(1);
+    expect(map.impact({ namespace, target: 'common' }).unassigned).toBe(1);
+    expect(map.impact({ namespace, target: 'c.ts' }).unassigned).toBe(1);
+    for (const symbol of ['alpha', 'shared', 'f']) expect(map.whoCalls({ namespace, symbol }).unassigned).toBe(0);
     unlinkSync(join(root, 'legacy.js'));
     await map.index({ root, namespace, files: ['legacy.js'] });
-    expect(map.whoCalls({ namespace, symbol: 'common' }).callers).toMatchObject([
-      { node: { name: 'beta' }, confidence: 0.3 },
-    ]);
+    expect(map.whoCalls({ namespace, symbol: 'common' })).toMatchObject({
+      callers: [{ node: { name: 'beta' }, confidence: 0.3 }], unassigned: 0,
+    });
   });
 
   it('multiplies confidence across hops and resolves default and Python imports', async () => {

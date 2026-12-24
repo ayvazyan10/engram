@@ -58,6 +58,12 @@ export const schema = `
     PRIMARY KEY(file_id, caller, name, receiver)
   );
   CREATE INDEX IF NOT EXISTS by_caller ON calls(caller);
+  -- Calls that fit too many definitions of their name to be linked to any.
+  CREATE TABLE IF NOT EXISTS unassigned_calls (
+    caller INTEGER NOT NULL REFERENCES nodes ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    PRIMARY KEY(caller, name)
+  ) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS requests (
     caller INTEGER NOT NULL REFERENCES nodes ON DELETE CASCADE,
     url TEXT NOT NULL,
@@ -176,10 +182,12 @@ export function resolveEdges(db: Database, namespace: string, listed: string[]) 
   ).run(namespace);
 
   // Prefer same-file definitions (.9), then resolved bindings (.8). Otherwise
-  // use a unique project name (.5), 2–3 candidates (.3 each), or omit the call.
+  // use a unique project name (.5), 2–3 candidates (.3 each), or only note the call.
   // Shell commands only match local or uniquely named Bash functions.
+  db.prepare('DELETE FROM unassigned_calls WHERE caller IN (SELECT id FROM nodes WHERE namespace = ?)').run(namespace);
   db.prepare(
     `
+      CREATE TEMP TABLE linked AS
       WITH external AS MATERIALIZED (
         SELECT s.file_id, b.value ->> 'local' AS local
         FROM sources s JOIN nodes f ON f.id = s.file_id, json_each(s.bindings) b
@@ -211,15 +219,22 @@ export function resolveEdges(db: Database, namespace: string, listed: string[]) 
                    ELSE n.name = b.imported END
       ), ranked AS (
         SELECT *, max(score) OVER (PARTITION BY site) AS best,
-          count(*) OVER (PARTITION BY site) AS total FROM candidates
+          count(*) OVER (PARTITION BY site) AS total,
+          row_number() OVER (PARTITION BY site) AS place FROM candidates
+      ), judged AS (
+        SELECT *, best > 0.5 OR total = 1 OR (lang <> 'bash' AND total <= 3) AS assigned FROM ranked
       )
-      INSERT INTO edges(src, dst, kind, confidence)
-      SELECT caller, id, 'calls', max(CASE WHEN best = 0.5 AND total > 1 THEN 0.3 ELSE best END)
-      FROM ranked WHERE score = best
-        AND (best > 0.5 OR total = 1 OR (lang <> 'bash' AND total <= 3))
-      GROUP BY caller, id
+      SELECT caller, id, assigned, CASE WHEN best = 0.5 AND total > 1 THEN 0.3 ELSE best END AS confidence
+      FROM judged WHERE CASE WHEN assigned THEN score = best ELSE place = 1 END
     `
   ).run({ ns: namespace, listed: JSON.stringify([...known]) });
+  db.exec(`
+    INSERT INTO edges(src, dst, kind, confidence)
+    SELECT caller, id, 'calls', max(confidence) FROM linked WHERE assigned GROUP BY caller, id;
+    INSERT OR IGNORE INTO unassigned_calls(caller, name)
+    SELECT caller, n.name FROM linked l JOIN nodes n ON n.id = l.id WHERE NOT assigned;
+    DROP TABLE linked;
+  `);
 }
 
 // Compare matches left to right, lowest first. An exact path sorts before

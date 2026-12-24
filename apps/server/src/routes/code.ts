@@ -191,7 +191,7 @@ export const codeRoutes: FastifyPluginAsync = async (app) => {
     } },
   }, async (req, reply) => {
     const { ns, path, name, line } = req.query;
-    const { target, callers } = map.whoCalls({ namespace: ns, path, symbol: name, line, depth: 1 });
+    const { target, callers, unassigned } = map.whoCalls({ namespace: ns, path, symbol: name, line, depth: 1 });
     if (!target.length) return reply.code(404).send(notFound);
     const { symbolKind, startLine, endLine } = target[0]!;
     const { affected } = map.impact({ namespace: ns, target: name, path, line, depth: 2 });
@@ -201,6 +201,7 @@ export const codeRoutes: FastifyPluginAsync = async (app) => {
         name: node.name, path: node.path, symbolKind: node.symbolKind ?? node.kind,
         startLine: node.startLine ?? null, confidence, depth,
       })),
+      unassigned,
       impact: affected.map(({ node, depth, confidence, via }) => ({
         name: node.name, path: node.path, kind: node.kind, depth, confidence, via,
       })),

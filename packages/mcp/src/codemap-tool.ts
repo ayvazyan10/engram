@@ -156,6 +156,14 @@ function unknownTarget(name: string) {
   return { message: `"${name}" is not in the code map, so nothing is known about it. Pass a symbol name or a repo-relative file path.` };
 }
 
+/** An empty or short list must not read as "nobody calls it" when calls were left out. */
+function unassignedCallers(unassigned: number, name: string) {
+  return unassigned ? {
+    unassigned,
+    message: `${unassigned} caller${unassigned === 1 ? '' : 's'} cannot be matched to one definition, because more than three share the name (${name}). Search the text for them before you change it.`,
+  } : {};
+}
+
 function runOp(map: CodeMap, namespace: string, a: Args): { result: object; nodes: CodeNodeRef[] } {
   const need = (value: string | undefined, field: string): string => {
     if (!value) throw new Error(`op "${a.op}" needs "${field}".`);
@@ -172,28 +180,28 @@ function runOp(map: CodeMap, namespace: string, a: Args): { result: object; node
     }
     case 'who_calls': {
       const symbol = need(a.query, 'query');
-      const { target, callers: all } = map.whoCalls({ namespace, symbol, path: a.path, depth: a.depth });
+      const { target, callers: all, unassigned } = map.whoCalls({ namespace, symbol, path: a.path, depth: a.depth });
       const callers = all.slice(0, a.limit ?? MAX_RESULTS);
       return {
         result: {
           target: target.map((n) => slim(n)),
           callers: callers.map((c) => ({ ...c, node: slim(c.node) })),
           ...(callers.length < all.length ? { truncated: true } : {}),
-          ...(target.length ? {} : unknownTarget(symbol)),
+          ...(target.length ? unassignedCallers(unassigned, symbol) : unknownTarget(symbol)),
         },
         nodes: [...target, ...callers.map((c) => c.node)],
       };
     }
     case 'impact': {
       const name = need(a.query ?? a.path, 'query');
-      const { target, affected: all, truncated } = map.impact({ namespace, target: name, depth: a.depth });
+      const { target, affected: all, truncated, unassigned } = map.impact({ namespace, target: name, depth: a.depth });
       const affected = a.limit ? all.slice(0, a.limit) : all;
       return {
         result: {
           target: target.map((n) => slim(n)),
           affected: affected.map((x) => ({ ...x, node: slim(x.node) })),
           ...(truncated || affected.length < all.length ? { truncated: true } : {}),
-          ...(target.length ? {} : unknownTarget(name)),
+          ...(target.length ? unassignedCallers(unassigned, name) : unknownTarget(name)),
         },
         nodes: [...target, ...affected.map((x) => x.node)],
       };
