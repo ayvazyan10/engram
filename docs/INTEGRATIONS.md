@@ -52,7 +52,7 @@ Run these commands in Claude Code:
 /plugin install engram@engram
 ```
 
-The marketplace points to `plugins/engram/`. Its `.claude-plugin/plugin.json` declares version `0.21.0`, `.mcp.json` launches `engram-mcp` via `npx` at `@latest`, and `hooks/hooks.json` registers three command hooks. SessionStart runs `engram-session-start` and returns project context when available.
+The marketplace points to `plugins/engram/`. Its `.claude-plugin/plugin.json` declares version `0.22.0`, `.mcp.json` launches `engram-mcp` via `npx` at `@latest`, and `hooks/hooks.json` registers three command hooks. SessionStart runs `engram-session-start` and returns project context when available.
 
 SessionEnd saves a transcript summary on exit or `/clear` and skips `resume`. After a Write, Edit or MultiEdit to a Claude project memory Markdown file, PostToolUse mirrors its contents into the same local database. SessionEnd launches `engram-store-session` and PostToolUse launches `engram-store-memory-file` in the background. SessionStart runs in the foreground. npx obeys the `.npmrc` and `node_modules` of the folder it starts in, so the hooks start it in your home folder, not in the open project. Claude Code starts the MCP entry itself, in the project: there the project’s `.npmrc` decides which code runs as Engram’s memory server, so open only projects you trust, or use a local build. The same goes for every npx entry below, and for the hooks if you start Claude Code through `npm run`. The plugin MCP entry defaults `ENGRAM_SOURCE` to `claude-code`, `ENGRAM_NAMESPACE_MODE` to `project` and `ENGRAM_ADMIN_TOOLS` to `0`. Edits reuse the file’s Engram record, and the mirror skips `MEMORY.md`. Node.js 22 or newer and npm are required.
 

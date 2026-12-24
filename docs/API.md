@@ -100,7 +100,7 @@ Check if the server is running. `version` is the release of `@engram-ai-memory/c
 ```json
 {
   "status": "ok",
-  "version": "0.21.0",
+  "version": "0.22.0",
   "uptime": 268.962066517
 }
 ```

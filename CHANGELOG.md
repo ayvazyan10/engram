@@ -7,7 +7,13 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ---
 
-## [Unreleased]
+## [0.22.0] — 2026-12-24
+
+Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.22.0. `@engram-ai-memory/vis` stays at 0.5.1. Private workspace versions unchanged.
+
+A second audit repaired every serious and medium fault it found. The important ones: an older statement could replace a newer decision, an AI was not told whose fact it recalled, and a memory that held half an emoji could freeze the server. Run `engram update`, or reinstall the npm packages, and restart your AI clients. With the Claude Code plugin, update the plugin too. Nothing is re-embedded.
+
+**With cloud sync: update every device.** The first sync after the update may send everything once.
 
 ### Fixed
 
