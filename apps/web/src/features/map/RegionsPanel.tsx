@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import type { MapNode, MapRegion } from '../../lib/api.js';
 import { useNeuralStore } from '../../store/neuralStore.js';
 import { Icon } from '../../shell/icons.js';
 import { TYPE_NAME, TypeMark } from '../memory/MemoryRow.js';
 import { useMapStore } from './mapStore.js';
-import { regionName } from './lenses.js';
+import { namesFor, regionName } from './lenses.js';
 
 /** A region lists this many of its memories, most important first. */
 const MEMBERS_SHOWN = 120;
@@ -23,7 +23,8 @@ function plural(n: number, one: string, many: string): string {
 export default function RegionsPanel({ onRegion }: { onRegion: (id: string | null) => void }) {
   const model = useMapStore((s) => s.model);
   const regionId = useMapStore((s) => s.regionId);
-  const names = useMapStore((s) => s.names);
+  const given = useMapStore((s) => s.names);
+  const names = useMemo(() => namesFor(model?.nodes ?? [], given), [model, given]);
   const status = useMapStore((s) => s.status);
   if (!model) {
     return (

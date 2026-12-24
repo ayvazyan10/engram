@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { addDays, differenceInCalendarDays, format, startOfDay } from 'date-fns';
 import { api, ApiError } from '../../lib/api.js';
+import { keyOf } from '../../lib/keys.js';
 import { safeParseISO, formatTimeOfDay, UNKNOWN_DATE_LABEL } from '../../lib/dates.js';
 import { projectLabel } from '../../lib/projects.js';
 import { useServerStats } from '../../lib/serverStats.js';
@@ -167,7 +168,8 @@ export default function TimelineView() {
 
   /** j/k and the arrows step through rows and folded lines, across days. */
   const onListKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    const step = event.key === 'j' || event.key === 'ArrowDown' ? 1 : event.key === 'k' || event.key === 'ArrowUp' ? -1 : 0;
+    const key = keyOf(event);
+    const step = key === 'j' || key === 'ArrowDown' ? 1 : key === 'k' || key === 'ArrowUp' ? -1 : 0;
     if (!step || !bodyRef.current) return;
     const stops = [...bodyRef.current.querySelectorAll<HTMLElement>('.mm-row, .tl-fold > button')];
     const at = stops.indexOf(document.activeElement as HTMLElement);

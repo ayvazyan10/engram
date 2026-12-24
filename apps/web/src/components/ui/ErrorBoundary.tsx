@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { isMissingChunk } from '../../lib/staleBuild.js';
 import './ui.css';
 
 interface Props {
@@ -26,6 +27,12 @@ export default class ErrorBoundary extends Component<Props, State> {
   }
 
   private handleRetry = (): void => {
+    // A view whose file is gone (the server was updated) fails the same way
+    // on every render: React keeps the failed import. Only a reload fetches it.
+    if (this.state.error && isMissingChunk(this.state.error)) {
+      window.location.reload();
+      return;
+    }
     this.setState({ error: null });
   };
 

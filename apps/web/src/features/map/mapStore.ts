@@ -97,6 +97,8 @@ export const useMapStore = create<MapState>((set) => ({
   rename: (regionId, name) =>
     set((s) => {
       const names = { ...s.names };
+      // The region may carry a name given under another member's id (namesFor).
+      for (const node of s.payload?.nodes ?? []) if (node.regionId === regionId) delete names[node.id];
       const clean = name.trim().slice(0, 60);
       if (clean) names[regionId] = clean;
       else delete names[regionId];
@@ -157,6 +159,8 @@ export async function loadMap(scope: ProjectFilter, sleep: (ms: number) => Promi
         model: buildModel(payload),
         arrivals,
         faults: null,
+        // A region the new map no longer has would keep every mark dimmed for it.
+        ...(payload.regions.some((r) => r.id === useMapStore.getState().regionId) ? {} : { regionId: null }),
       });
       return;
     } catch (err) {

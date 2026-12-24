@@ -5,6 +5,7 @@ import { useMemoryStore } from '../../store/memoryStore.js';
 import { useNeuralStore } from '../../store/neuralStore.js';
 import { useMediaQuery } from '../../hooks/useMediaQuery.js';
 import { api, type RecallExplanation } from '../../lib/api.js';
+import { keyOf } from '../../lib/keys.js';
 import MapCanvas, { type MapCanvasHandle } from '../map/MapCanvas.js';
 import { loadMap, useMapStore } from '../map/mapStore.js';
 import type { LensState } from '../map/lenses.js';
@@ -118,18 +119,19 @@ export default function RecallView({ onStore }: { onStore: () => void }) {
   const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
     if (event.altKey || event.ctrlKey || event.metaKey || target.closest('input, select, textarea, [contenteditable="true"]')) return;
+    const key = keyOf(event);
     if (target.closest('.rc-map') && ['+', '=', '-', '0'].includes(event.key)) {
       event.preventDefault();
       if (event.key === '0') canvas.current?.fit();
       else canvas.current?.zoomBy(event.key === '-' ? 1 / 1.5 : 1.5);
-    } else if (event.key === 'c') {
+    } else if (key === 'c') {
       event.preventDefault();
       void copy();
-    } else if ((event.key === 'j' || event.key === 'k') && included.length) {
+    } else if ((key === 'j' || key === 'k') && included.length) {
       event.preventDefault();
       const current = included.findIndex((item) => item.id === focusId);
-      const next = current === -1 ? (event.key === 'j' ? 0 : included.length - 1)
-        : (current + (event.key === 'j' ? 1 : -1) + included.length) % included.length;
+      const next = current === -1 ? (key === 'j' ? 0 : included.length - 1)
+        : (current + (key === 'j' ? 1 : -1) + included.length) % included.length;
       setHover(null);
       setFocus(included[next]!.id);
       // Keep native Enter on controls; stepping gives the panel keyboard focus.

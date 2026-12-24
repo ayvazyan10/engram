@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { keyOf } from '../../lib/keys.js';
 import type { CodeHit, CodeLayer, CodeMemoryRef } from '../../lib/api.js';
 
 /** Shade steps on Atlas's ordinal ramp (terrain, then heat 1–4): 0 is blank. */
@@ -107,10 +108,19 @@ export function kindMark(kind: string): string {
   return (kind[0] ?? '?').toLowerCase();
 }
 
-/** True when the keyboard event came from a field, a modal is open, or a modifier is down. */
+/** When `g` was last pressed: the letter after it is the shell's jump. */
+let jumpAt = 0;
+
+/** True when the key belongs to someone else: a field, a modal, a modifier, a
+ *  `g` jump, or Enter on a focused link or button. On the row already
+ *  selected, where a click has nothing left to do, Enter still opens it. */
 export function ignoreKey(event: KeyboardEvent): boolean {
   const target = event.target as HTMLElement | null;
   const typing = Boolean(target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)));
+  const afterJump = event.key.length === 1 && Date.now() - jumpAt < 1200;
+  jumpAt = !typing && keyOf(event) === 'g' ? Date.now() : 0;
+  if (afterJump) return true;
+  if (event.key === 'Enter' && target instanceof Element && target.closest('a, button, summary') && !target.closest('[aria-current="true"]')) return true;
   return event.defaultPrevented || typing || event.metaKey || event.ctrlKey || event.altKey || Boolean(document.querySelector('[aria-modal="true"]'));
 }
 

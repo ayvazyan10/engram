@@ -117,6 +117,7 @@ describe('highlight', () => {
   it('marks the typed words where a word starts, skipping short and common ones', () => {
     expect(marks('How do I deploy the server on Windows', 'how do I deploy the server')).toEqual(['deploy', 'server']);
     expect(marks('Cloud sync and SyncEngine', 'sync')).toEqual(['sync', 'Sync']);
+    expect(marks('Ночная копия базы идёт в два, фотокопия нет', 'копия')).toEqual(['копия']);
   });
 });
 

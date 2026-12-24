@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, type ReviewItem, type ReviewQueue, type ReviewSummary } from '../../lib/api.js';
 import { useMemoryStore } from '../../store/memoryStore.js';
+import { keyOf } from '../../lib/keys.js';
 import { useRouteStore } from '../../shell/routeStore.js';
 import { showToast } from '../../shell/Toasts.js';
 import { QUEUES, PAGE_SIZE, holdsAny, isQueue, itemKey, summaryTotal, useReviewStore } from './queues.js';
@@ -222,7 +223,8 @@ export default function ReviewView() {
       const target = event.target as HTMLElement | null;
       const typing = Boolean(target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)));
       const previous = lastKey.current;
-      lastKey.current = { key: event.key, at: Date.now() };
+      const key = keyOf(event);
+      lastKey.current = { key, at: Date.now() };
       if (event.defaultPrevented || typing || event.metaKey || event.ctrlKey || event.altKey) return;
       // A memory sheet, dialog or the unlock gate over the queue has the keys.
       if (document.querySelector('[aria-modal="true"]')) return;
@@ -245,7 +247,7 @@ export default function ReviewView() {
         a: queue === 'secrets' && current ? () => void act('archive') : undefined,
         Escape: selected.size ? () => setSelected(new Set()) : undefined,
       };
-      const handler = handlers[event.key];
+      const handler = handlers[key];
       if (!handler) return;
       event.preventDefault();
       handler();

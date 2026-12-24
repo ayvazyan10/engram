@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, type CodeOverview } from '../../lib/api.js';
+import { keyOf } from '../../lib/keys.js';
 import { useRouteStore } from '../../shell/routeStore.js';
 import { Icon } from '../../shell/icons.js';
 import AreaTable from './AreaTable.js';
@@ -110,12 +111,13 @@ export default function Overview({ ns, overview }: Props) {
         },
         Escape: () => setQ(''),
       };
-      const handler = handlers[event.key];
+      const key = keyOf(event);
+      const handler = handlers[key];
       if (handler) {
         if (event.key === 'Escape' && !q) return;
         event.preventDefault();
         handler();
-      } else if (['m', 'r', 'x'].includes(event.key) && pressKey(event.key)) {
+      } else if (['m', 'r', 'x'].includes(key) && pressKey(key)) {
         event.preventDefault();
       }
     };

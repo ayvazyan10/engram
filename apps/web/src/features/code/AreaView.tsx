@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, ApiError, type CodeAreaDetail, type CodeFileDetail, type CodeFileEntry, type CodeLayer } from '../../lib/api.js';
+import { keyOf } from '../../lib/keys.js';
 import { useRouteStore } from '../../shell/routeStore.js';
 import { showToast } from '../../shell/Toasts.js';
 import { Icon } from '../../shell/icons.js';
@@ -57,7 +58,7 @@ export default function AreaView({ ns, id }: { ns: string; id: string }) {
         Enter: () => file && navigate(fileHref(file.path)),
         h: () => navigate('/code'),
       };
-      const handler = handlers[event.key];
+      const handler = handlers[keyOf(event)];
       if (!handler) return;
       event.preventDefault();
       handler();

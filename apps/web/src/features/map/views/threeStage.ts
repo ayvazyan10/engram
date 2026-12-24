@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 export const ease = (t: number) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+export interface CameraView { position: THREE.Vector3; target: THREE.Vector3 }
 export type Hover = { index: number; x: number; y: number } | null;
 
 /** Shared canvas ownership: resize, input, camera easing, visibility and disposal. */
@@ -45,6 +46,13 @@ export function createStage(host: HTMLDivElement, reduced: boolean, sky: boolean
       const cam = camera.position.clone().sub(controls.target).setLength(distance).add(target);
       if (reduced) { controls.target.copy(target); camera.position.copy(cam); }
       else fly = { t: 0, target, cam, fromTarget: controls.target.clone(), fromCam: camera.position.clone() };
+    },
+    view: (): CameraView => ({ position: camera.position.clone(), target: controls.target.clone() }),
+    /** Back to an earlier view; without one the scene's own framing stays. */
+    look(view: CameraView | null) {
+      if (!view) return;
+      camera.position.copy(view.position);
+      controls.target.copy(view.target);
     },
     resize() {
       width = Math.max(1, host.clientWidth); height = Math.max(1, host.clientHeight);

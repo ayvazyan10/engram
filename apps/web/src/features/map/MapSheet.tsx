@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { useMemoryStore, type MemoryRecord } from '../../store/memoryStore.js';
 import { useNeuralStore } from '../../store/neuralStore.js';
+import { keyOf } from '../../lib/keys.js';
 import { useServerStats } from '../../lib/serverStats.js';
 import { projectLabel } from '../../lib/projects.js';
 import { formatRelative } from '../../lib/dates.js';
@@ -199,7 +200,8 @@ export default function MapSheet({ loading, error, onRetry, onLoadMore, loadingM
 
   /** j/k and the arrows step through the rows and folded lines. */
   const onListKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    const step = event.key === 'j' || event.key === 'ArrowDown' ? 1 : event.key === 'k' || event.key === 'ArrowUp' ? -1 : 0;
+    const key = keyOf(event);
+    const step = key === 'j' || key === 'ArrowDown' ? 1 : key === 'k' || key === 'ArrowUp' ? -1 : 0;
     if (!step || !bodyRef.current) return;
     const stops = [...bodyRef.current.querySelectorAll<HTMLElement>('.mm-row, .mp-group > button, .mp-region, .mp-back')];
     const at = stops.indexOf(document.activeElement as HTMLElement);

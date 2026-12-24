@@ -78,4 +78,12 @@ describe('Toasts', () => {
     fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
     expect(undo).toHaveBeenCalledTimes(1);
   });
+
+  it('takes Ctrl+Z by its place on a Russian layout (D-27)', () => {
+    const undo = vi.fn();
+    render(<Toasts />);
+    act(() => showToast('Archived', { label: 'Undo', run: undo }));
+    fireEvent.keyDown(document.body, { key: 'я', code: 'KeyZ', ctrlKey: true });
+    expect(undo).toHaveBeenCalledTimes(1);
+  });
 });

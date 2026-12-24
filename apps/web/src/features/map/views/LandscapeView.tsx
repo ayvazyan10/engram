@@ -7,7 +7,7 @@ import { loadPolicy } from '../../memory/MemorySheet.js';
 import { archiveDay, decayProjection, decades, DEFAULT_POLICY, DECADE, EXTENT, FLOOR, GRID, heightAt, heightField, WORLD } from './landscape.js';
 import { DAY } from './sky.js';
 import { terrainMat, markerMat } from './shaders.js';
-import { createStage, ease, type Hover } from './threeStage.js';
+import { createStage, ease, type CameraView, type Hover } from './threeStage.js';
 import './views.css';
 
 export default function LandscapeView({ payload }: { payload: MapPayload }) {
@@ -28,6 +28,9 @@ export default function LandscapeView({ payload }: { payload: MapPayload }) {
     return () => { active = false; };
   }, []);
 
+  /** The view and the day, kept when a refreshed map rebuilds the scene. */
+  const kept = useRef<{ view: CameraView | null; day: number }>({ view: null, day: 0 });
+
   useEffect(() => {
     if (!policyLoaded || !host.current || !payload.nodes.length) return;
     const stage = createStage(host.current, reduced, false);
@@ -37,6 +40,7 @@ export default function LandscapeView({ payload }: { payload: MapPayload }) {
     const nodes = payload.nodes, n = nodes.length;
     camera.position.set(stage.phone ? 3 : 4.6, stage.phone ? 13.5 : 8.4, stage.phone ? 15 : 10.2);
     controls.target.set(0.4, -0.3, stage.phone ? 1.2 : 0.6);
+    stage.look(kept.current.view);
     const terrainGeometry = new THREE.PlaneGeometry(2 * EXTENT * WORLD, 2 * EXTENT * WORLD, GRID - 1, GRID - 1);
     terrainGeometry.rotateX(-Math.PI / 2);
     const terrainMaterial = terrainMat();
@@ -61,7 +65,7 @@ export default function LandscapeView({ payload }: { payload: MapPayload }) {
     const focusRing = new THREE.Mesh(new THREE.RingGeometry(0.09, 0.11, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, depthTest: false }));
     focusRing.renderOrder = 4; focusRing.visible = false; scene.add(focusRing);
     const nodeHeights = new Float32Array(n), archiveDays = nodes.map((node) => archiveDay(node, policy));
-    let currentDay = 0, archivedCount = -1, focused = -1;
+    let currentDay = kept.current.day, archivedCount = -1, focused = -1;
     let animation: { from: number; to: number; t: number; duration: number } | null = null;
     let typeColors: Record<string, THREE.Color> = {};
     const update = (d: number, force = false) => {
@@ -135,7 +139,7 @@ export default function LandscapeView({ payload }: { payload: MapPayload }) {
       update(animation.from + (animation.to - animation.from) * ease(animation.t));
       if (animation.t === 1) animation = null;
     };
-    return () => { observer.disconnect(); scheme.removeEventListener('change', applyTheme); stage.dispose(); };
+    return () => { kept.current = { view: stage.view(), day: currentDay }; observer.disconnect(); scheme.removeEventListener('change', applyTheme); stage.dispose(); };
   }, [payload, policy, policyLoaded, reduced]);
 
   const node = payload.nodes[selected] ?? (hover ? payload.nodes[hover.index] : undefined);

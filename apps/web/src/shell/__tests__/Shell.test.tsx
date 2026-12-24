@@ -9,7 +9,7 @@ import { useAuthStore } from '../../store/authStore.js';
 import { useMapStore } from '../../features/map/mapStore.js';
 import { payload } from '../../features/map/__tests__/payload.js';
 import { useReviewStore } from '../../features/review/queues.js';
-import { api } from '../../lib/api.js';
+import { api, ApiError } from '../../lib/api.js';
 import { refreshServerStats, resetServerStats } from '../../lib/serverStats.js';
 import { useToasts } from '../Toasts.js';
 import { useCodeStore } from '../../features/code/codeStore.js';
@@ -236,6 +236,29 @@ describe('Shell effect wiring (W12)', () => {
     await waitFor(() => expect(useMemoryStore.getState().records.map((r) => r.id)).toEqual(['b', 'a']));
     expect(api.listMemories).toHaveBeenCalledTimes(2);
     await waitFor(() => expect(getMap).toHaveBeenCalledTimes(2));
+    vi.mocked(api.stats).mockResolvedValue({ total: 0, byType: {}, bySource: {} });
+  });
+
+  it('keeps the older pages the reader loaded when a memory arrives from another process (D-23)', async () => {
+    const at = (n: number) => new Date(Date.parse('2026-06-01T00:00:00.000Z') - n * 60_000).toISOString();
+    const first = Array.from({ length: 200 }, (_, i) => record({ id: `r${i}`, createdAt: at(i) }));
+    const older = Array.from({ length: 50 }, (_, i) => record({ id: `old${i}`, createdAt: at(200 + i) }));
+    vi.mocked(api.stats).mockResolvedValue({ total: 250, byType: {}, bySource: {} });
+    vi.mocked(api.listMemories)
+      .mockResolvedValueOnce({ count: 200, memories: first })
+      .mockResolvedValueOnce({ count: 50, memories: older })
+      // Afterwards: one new memory on top, r5 archived elsewhere.
+      .mockResolvedValue({ count: 200, memories: [record({ id: 'new', createdAt: at(-1) }), ...first.filter((r) => r.id !== 'r5')] });
+    render(<Shell />);
+    fireEvent.click(await screen.findByText('Load older', { selector: 'button' }));
+    await waitFor(() => expect(useMemoryStore.getState().records).toHaveLength(250));
+    vi.mocked(api.stats).mockResolvedValue({ total: 251, byType: {}, bySource: {} });
+    await act(async () => { await refreshServerStats(); });
+    await waitFor(() => expect(useMemoryStore.getState().records[0]!.id).toBe('new'));
+    const ids = useMemoryStore.getState().records.map((r) => r.id);
+    expect(ids).toHaveLength(250);
+    expect(ids).toContain('old49');
+    expect(ids).not.toContain('r5');
     vi.mocked(api.stats).mockResolvedValue({ total: 0, byType: {}, bySource: {} });
   });
 
@@ -479,6 +502,17 @@ describe('Shell Home', () => {
     expect(useRouteStore.getState().route.name).toBe('map');
   });
 
+  it('waits for the key before it calls a store empty (D-17)', async () => {
+    vi.mocked(api.listMemories).mockImplementationOnce(async () => {
+      useAuthStore.getState().lock(false);
+      throw new ApiError(401, 'Unauthorized');
+    });
+    render(<Shell />);
+    await waitFor(() => expect(useAuthStore.getState().locked).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(useRouteStore.getState().route.name).toBe('map');
+  });
+
   it('does not send a filtered empty list to the onboarding', async () => {
     go('/');
     useMemoryStore.setState({ projectFilter: '/code/api' });
@@ -633,6 +667,15 @@ describe('Shell keyboard', () => {
 
     press('k', { metaKey: true });
     expect(screen.getByRole('dialog', { name: 'Commands' })).toBeInTheDocument();
+  });
+
+  it('opens the palette with Ctrl+K and jumps with g on a Russian layout (D-27)', async () => {
+    render(<Shell />);
+    fireEvent.keyDown(document.body, { key: 'п', code: 'KeyG' });
+    fireEvent.keyDown(document.body, { key: 'е', code: 'KeyT' });
+    expect(useRouteStore.getState().route.name).toBe('timeline');
+    fireEvent.keyDown(document.body, { key: 'л', code: 'KeyK', ctrlKey: true });
+    expect(await screen.findByRole('dialog', { name: 'Commands' })).toBeInTheDocument();
   });
 
   it('opens the palette from the bar button', async () => {
