@@ -2,12 +2,22 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { NeuralBrain } from '../../NeuralBrain.ts';
 import { closeDb, getDatabaseConnection, getDb, schema } from '../index.ts';
 
+const gate = vi.hoisted(() => ({ wait: undefined as Promise<void> | undefined }));
+
 vi.mock('../../embedding/Embedder.ts', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../embedding/Embedder.ts')>(),
-  embed: async () => new Float32Array(384).fill(1),
+  embed: async () => {
+    await gate.wait;
+    return new Float32Array(384).fill(1);
+  },
+  embedBatch: async (texts: string[]) => {
+    await gate.wait;
+    return texts.map(() => new Float32Array(384).fill(1));
+  },
 }));
 
 let home: string;
@@ -53,4 +63,116 @@ it.each(['dbPath', 'ENGRAM_INDEX_PATH'])('expands ~/ for the index file given th
   brain.shutdown();
   expect(fs.existsSync(path.join(home, 'test.db.index'))).toBe(true);
   expect(fs.existsSync('~')).toBe(false);
+});
+
+/** Holds back every embedding until it is released, so that something can happen in between. */
+function holdEmbedding(): () => void {
+  let release!: () => void;
+  gate.wait = new Promise<void>((resolve) => { release = () => { gate.wait = undefined; resolve(); }; });
+  return release;
+}
+
+it('keeps the shared database open for a second brain when the first one shuts down', async () => {
+  const dbPath = path.join(home, 'shared.db');
+  const a = new NeuralBrain({ dbPath, namespaceMode: 'isolated', namespace: 'a' });
+  const b = new NeuralBrain({ dbPath, namespaceMode: 'isolated', namespace: 'b' });
+  await a.initialize();
+  await b.initialize();
+  const { memory } = await b.store({ content: 'Project b ships on Friday.', type: 'semantic' });
+
+  for (const run of [
+    () => b.search('when does project b ship?').then((hits) => hits.length),
+    () => b.recall('when does project b ship?').then((result) => result.memories.length),
+    () => b.updateMemory(memory.id, { content: 'Project b ships on Monday.' }).then(() => 1),
+    () => b.semantic.store({ content: 'Project b has two editors.', concept: 'Editors' }).then(() => 1),
+  ]) {
+    await a.initialize();
+    const release = holdEmbedding();
+    const running = run();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    a.shutdown();
+    release();
+    expect(await running).toBe(1);
+  }
+  expect((await b.stats()).total).toBe(2);
+  expect(fs.existsSync(path.join(home, '.engram'))).toBe(false);
+  b.shutdown();
+});
+
+it('fails a call that is still running when its brain shuts down, without opening another database', async () => {
+  const brain = new NeuralBrain({ dbPath: path.join(home, 'own.db') });
+  await brain.initialize();
+  const { memory } = await brain.store({ content: 'The customer number of Anna is 4711.', type: 'semantic' });
+  for (const run of [
+    () => brain.search('customer number'),
+    () => brain.recall('customer number'),
+    () => brain.explainRecall('customer number'),
+    () => brain.store({ content: 'The customer number of Bert is 4712.' }),
+    () => brain.updateMemory(memory.id, { content: 'The customer number of Anna is 4713.' }),
+    () => brain.reEmbed(false),
+    () => brain.semantic.store({ content: 'Bert pays by card.', concept: 'Payment' }),
+  ]) {
+    await brain.initialize();
+    const release = holdEmbedding();
+    const running = run().then(() => 'answered', () => 'refused');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    brain.shutdown();
+    release();
+    expect(await running).toBe('refused');
+    expect(fs.existsSync(path.join(home, '.engram'))).toBe(false);
+  }
+  // A read that is stopped in the middle of its stream does not reopen anything either.
+  await brain.initialize();
+  const stream = brain.recallStream('customer number');
+  expect((await stream.next()).value).toMatchObject({ phase: 'vector' });
+  brain.shutdown();
+  await expect(stream.next()).rejects.toThrow();
+  expect(() => getDb()).toThrow(/closed/);
+
+  // The next brain, on this or on the default file, starts as usual.
+  await brain.initialize();
+  expect((await brain.stats()).total).toBe(1);
+  brain.shutdown();
+  const other = new NeuralBrain();
+  await other.initialize();
+  expect(getDatabaseConnection().path).toBe(path.join(home, '.engram', 'engram.db'));
+  other.shutdown();
+});
+
+it('protects the facts that 0.20 stored as events, once', () => {
+  const at = '2026-12-01T10:00:00.000Z';
+  const db = getDb();
+  const row = (id: string, given: Partial<typeof schema.memories.$inferInsert> = {}) => db.insert(schema.memories).values({
+    id, type: 'episodic', content: id, source: 'codex', createdAt: at, updatedAt: at, deviceId: 'device', ...given,
+  }).run();
+  row('fact', { tags: '["allergy"]' });
+  row('no-source', { source: null });
+  row('session', { tags: '["session-summary","auto-stored","pending-distill"]' });
+  row('hook', { source: 'claude-code' });
+  row('odd-date', { updatedAt: 'long ago' });
+  row('pinned', { tags: '["pinned"]' });
+  row('archived', { archivedAt: at });
+  row('semantic', { type: 'semantic' });
+  db.insert(schema.syncState).values({ id: 'cloud', deviceId: 'device', lastPushAt: '2026-12-20T00:00:00.000Z', createdAt: at }).run();
+  db.delete(schema.localMeta).where(eq(schema.localMeta.key, 'untyped_events_protected_v1')).run();
+  closeDb();
+
+  const read = () => Object.fromEntries(getDb().select().from(schema.memories).all()
+    .map((m) => [m.id, [m.tags, m.updatedAt, m.deviceId].join(' ')]));
+  const untouched = (tags = '[]') => `${tags} ${at} device`;
+  // One millisecond later wins over the copy in the cloud, but not over an edit on another computer.
+  expect(read()).toEqual({
+    fact: '["allergy","protected"] 2026-12-01T10:00:00.001Z ',
+    'no-source': '["protected"] 2026-12-01T10:00:00.001Z ',
+    'odd-date': '["protected"] long ago ',
+    session: untouched('["session-summary","auto-stored","pending-distill"]'),
+    hook: untouched(), pinned: untouched('["pinned"]'), archived: untouched(), semantic: untouched(),
+  });
+  expect(JSON.parse(getDb().select().from(schema.localMeta).where(eq(schema.localMeta.key, 'sync_decay:cloud')).get()!.value)[0])
+    .toBe('2026-12-01T10:00:00.001Z');
+
+  // An event stored from now on fades as before.
+  getDb().insert(schema.memories).values({ id: 'event', type: 'episodic', content: 'event', createdAt: at, updatedAt: at, deviceId: 'device' }).run();
+  closeDb();
+  expect(read()['event']).toBe(untouched());
 });

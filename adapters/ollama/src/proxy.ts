@@ -140,7 +140,9 @@ async function storeMemory(content: string, source: string = 'ollama'): Promise<
 /** Record one exchange, if there was anything worth recording. */
 function rememberExchange(userQuery: string, text: string, source: string): void {
   if (!userQuery || !text) return;
-  void storeMemory(`User: ${userQuery}\nAssistant: ${text.slice(0, 1000)}`, source);
+  // Not through an emoji: Engram's core has the same rule (cutText), but this adapter does not load it.
+  const answer = text.slice(0, 1000).replace(/[\uD800-\uDBFF]$/, '');
+  void storeMemory(`User: ${userQuery}\nAssistant: ${answer}`, source);
 }
 
 // ─── Request intake ───────────────────────────────────────────────────────────

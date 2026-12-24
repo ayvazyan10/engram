@@ -119,7 +119,7 @@ const consolidated = await brain.consolidate(3, 0.6);  // episodic → semantic
 const stats = await brain.stats();
 ```
 
-A process works with one database file. Several brains may share it, for example one per namespace, but `initialize()` with a different `dbPath` throws until the first brain is shut down. Use a separate process for a second database.
+A process works with one database file. Several brains may share it, for example one per namespace. The file stays open until the last of them shuts down, and `initialize()` with a different `dbPath` throws until then. A call that is still running when its own brain shuts down fails with an error. Use a separate process for a second database.
 
 Search defaults to a cosine threshold of 0.45. Hybrid keyword matches can score below it. Recall uses 0.3 by default.
 

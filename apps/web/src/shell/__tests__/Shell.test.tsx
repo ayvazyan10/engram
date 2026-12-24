@@ -124,11 +124,13 @@ describe('Shell effect wiring (W12)', () => {
     await waitFor(() => expect(getMap).toHaveBeenCalledTimes(1));
 
     // Simulates a socket 'memory:stored' broadcast adding a new record.
+    vi.mocked(api.stats).mockResolvedValue({ total: 1, byType: {}, bySource: {} });
     act(() => {
       useMemoryStore.getState().addRecord(record({ id: 'b' }));
     });
 
     await waitFor(() => expect(getMap).toHaveBeenCalledTimes(2));
+    vi.mocked(api.stats).mockResolvedValue({ total: 0, byType: {}, bySource: {} });
   });
 
   it('loads the map once on a cold load, and not again when the list pages', async () => {
@@ -198,10 +200,12 @@ describe('Shell effect wiring (W12)', () => {
     await waitFor(() => expect(getMap).toHaveBeenCalled());
     const before = vi.mocked(api.stats).mock.calls.length;
 
+    vi.mocked(api.stats).mockResolvedValue({ total: 1, byType: {}, bySource: {} });
     act(() => {
       useMemoryStore.getState().addRecord(record({ id: 'b' }));
     });
     await waitFor(() => expect(vi.mocked(api.stats).mock.calls.length).toBe(before + 1));
+    vi.mocked(api.stats).mockResolvedValue({ total: 0, byType: {}, bySource: {} });
   });
 
   it('does not reload the map on every return to it when nothing changed', async () => {
@@ -259,6 +263,27 @@ describe('Shell effect wiring (W12)', () => {
     expect(ids).toHaveLength(250);
     expect(ids).toContain('old49');
     expect(ids).not.toContain('r5');
+    vi.mocked(api.stats).mockResolvedValue({ total: 0, byType: {}, bySource: {} });
+  });
+
+  it.each([
+    ['an edit', 2, () => useMemoryStore.getState().updateRecord(record({ id: 'a', content: 'edited' }))],
+    ['a memory the socket announced at the same moment', 3, () => useMemoryStore.getState().addRecord(record({ id: 'own' }))],
+    ['an archive that leaves the total as it was', 1, () => useMemoryStore.getState().removeRecord('a')],
+  ])('lists what another process stored after %s (D2-06)', async (_what, total, change) => {
+    vi.mocked(api.stats).mockResolvedValue({ total: 1, byType: { semantic: 1 }, bySource: {} });
+    vi.mocked(api.listMemories).mockResolvedValueOnce({ count: 1, memories: [record({ id: 'a' })] });
+    render(<Shell />);
+    await waitFor(() => expect(getMap).toHaveBeenCalledTimes(1));
+    await act(() => refreshServerStats());
+
+    vi.mocked(api.listMemories).mockResolvedValue({ count: 1, memories: [record({ id: 'other' })] });
+    vi.mocked(api.stats).mockResolvedValue({ total, byType: {}, bySource: {} });
+    act(change);
+    await act(() => refreshServerStats());
+
+    await waitFor(() => expect(useMemoryStore.getState().records.map((r) => r.id)).toContain('other'));
+    await waitFor(() => expect(getMap.mock.calls.length).toBeGreaterThanOrEqual(3));
     vi.mocked(api.stats).mockResolvedValue({ total: 0, byType: {}, bySource: {} });
   });
 

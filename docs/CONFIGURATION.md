@@ -391,7 +391,7 @@ The model reads at most 512 tokens of a memory, roughly the first 2000 character
 
 ### `ENGRAM_EMBEDDING_MODEL`
 
-Set this variable for directly launched MCP, REST and one-shot CLI sync. For `engram start`, set the CLI’s `embeddingModel`. An explicit model takes effect at startup. Run `re_embed` to convert existing vectors. With automatic selection, new databases use the multilingual model above. Existing stores prefer the most common labelled model among live embeddings, or `Xenova/all-MiniLM-L6-v2` for a store with only unlabelled vectors. Unlabelled and other-model vectors stay out of vector search until repaired.
+Set this variable for directly launched MCP, REST and one-shot CLI sync. For `engram start`, set the CLI’s `embeddingModel`. An explicit model takes effect at startup. Run `re_embed` to convert existing vectors. With automatic selection, new databases use the multilingual model above. Existing stores prefer the most common labelled model among live embeddings, or `Xenova/all-MiniLM-L6-v2` for a store with only unlabelled vectors. In `isolated` mode only the project’s own memories count; a project without any follows the rest of the store. Unlabelled and other-model vectors stay out of vector search until repaired.
 
 ### Supported models
 
@@ -468,6 +468,8 @@ Certain memories are shielded from decay and archival:
 | `ai-client-source` | Source is `claude-code`, `ollama` or `rest-api` |
 
 Protection rules are evaluated during each sweep. Protected memories skip the decay calculation entirely. Memories tagged `pending-distill` are also protected, even with custom protection rules.
+
+Up to 0.20, `store_memory` stored every text without a type as an event, and events fade. Opening such a database tags its live events `protected` once, except raw sessions and the sources that are shielded anyway. Real events of that time stay too: remove the tag to let one fade.
 
 ### Auto-consolidation
 

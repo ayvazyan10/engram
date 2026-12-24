@@ -4,7 +4,7 @@ Base URL: `http://localhost:4901`
 
 Interactive Swagger UI: `http://localhost:4901/docs`
 
-REST bodies are JSON except for the recall event stream and responses with no body. The server uses Fastify’s default 1 MiB request-body limit. Each REST `GET` also accepts `HEAD` for headers only.
+REST bodies are JSON except for the recall event stream and responses with no body. In a body, `null` in an optional field means "not given", so an edit or a settings update leaves that field alone; `namespace: null` is the exception and means global where a memory is stored. An empty `namespace` counts as not given everywhere. The server uses Fastify’s default 1 MiB request-body limit. Each REST `GET` also accepts `HEAD` for headers only.
 
 ---
 
@@ -539,7 +539,7 @@ Add one tag to many memories.
 | `ids` | string[] (max 1000) | yes | Memory IDs |
 | `tag` | string (min 1) | yes | Tag to add |
 
-Memories that already carry the tag, do not exist, or fall outside the configured namespace are skipped rather than failing the request.
+Memories that already carry the tag, are archived, do not exist, or fall outside the configured namespace are skipped rather than failing the request.
 
 **Response `200`**
 ```json

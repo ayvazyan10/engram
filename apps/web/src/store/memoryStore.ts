@@ -62,6 +62,9 @@ interface MemoryState {
    * through the list does not refetch them and the cold load fetches once.
    */
   storeChanges: number;
+  /** Memories this page saw join the store, less those it saw leave. What the
+   *  census counts beyond them came from elsewhere, such as an AI over MCP. */
+  joined: number;
   /** The global project scope. The shell reloads the list and SearchBar
    *  refreshes an active search when it changes; leaving a route keeps it. */
   projectFilter: ProjectFilter;
@@ -96,6 +99,7 @@ export const useMemoryStore = create<MemoryState>((set) => ({
   highlightedIds: new Set(),
   hiddenIds: new Set(),
   storeChanges: 0,
+  joined: 0,
   projectFilter: undefined,
 
   setProjectFilter: (filter) => set({ projectFilter: filter }),
@@ -134,12 +138,13 @@ export const useMemoryStore = create<MemoryState>((set) => ({
       // not join a list filtered to one project.
       const filter = state.projectFilter;
       if (filter !== undefined && (record.namespace ?? null) !== filter) {
-        return { storeChanges: state.storeChanges + 1 };
+        return { storeChanges: state.storeChanges + 1, joined: state.joined + 1 };
       }
       return {
         records: [record, ...state.records],
         loadedCount: state.loadedCount + 1,
         storeChanges: state.storeChanges + 1,
+        joined: state.joined + 1,
       };
     }),
   removeRecord: (id) =>
@@ -149,6 +154,7 @@ export const useMemoryStore = create<MemoryState>((set) => ({
       weakerResults: state.weakerResults.filter((r) => r.id !== id),
       loadedCount: Math.max(0, state.loadedCount - 1),
       storeChanges: state.storeChanges + 1,
+      joined: state.joined - 1,
     })),
   updateRecordTags: (id, tags) =>
     set((state) => ({

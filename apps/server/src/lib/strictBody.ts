@@ -1,6 +1,24 @@
 import type { preValidationHookHandler } from 'fastify';
 
 /**
+ * Clients that send every field write `null` or an empty namespace for "not
+ * given". Fastify's ajv coerces such a null into a value (importance 0, tags
+ * [""], source ""), and no project is named "", so a memory stored there is
+ * never found again. Dropped before validation, so the defaults apply. Only
+ * `namespace: null` has a meaning: global.
+ */
+export function dropNotGiven(body: unknown): void {
+  if (typeof body !== 'object' || body === null) return;
+  const fields = body as Record<string, unknown>;
+  for (const key of Object.keys(fields)) {
+    if (key === 'namespace' ? fields[key] === '' : fields[key] === null) delete fields[key];
+  }
+}
+
+/** For the routes without `strictObjectBody`, which does the same. */
+export const dropNotGivenFields: preValidationHookHandler = async (req) => dropNotGiven(req.body);
+
+/**
  * Reject unknown keys and mistyped containers BEFORE schema validation.
  *
  * `additionalProperties: false` alone does not do this here. Fastify's ajv
@@ -41,6 +59,7 @@ export function strictObjectBody(
         message: `Unknown propert${unknown.length === 1 ? 'y' : 'ies'}: ${unknown.join(', ')}. Allowed: ${allowed.join(', ')}.`,
       });
     }
+    dropNotGiven(body);
 
     for (const field of arrayFields) {
       const value = (body as Record<string, unknown>)[field];
@@ -86,6 +105,7 @@ export function strictQueryString(allowed: readonly string[]): preValidationHook
         message: `Unknown query parameter${unknown.length === 1 ? '' : 's'}: ${unknown.join(', ')}. Allowed: ${allowed.join(', ')}.`,
       });
     }
+    dropNotGiven(query);
 
     return undefined;
   };

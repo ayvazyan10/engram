@@ -75,8 +75,8 @@ describe.each(['/api/search', '/api/recall'])('POST %s project filters', (url) =
     if (body.results) expect(memories.every((memory: { namespace: string | null }) => memory.namespace === null)).toBe(true);
   });
 
-  it.each(['/code/api', ''])('rejects namespace=%j combined with global=true', async (namespace) => {
-    const response = await app.inject({ method: 'POST', url, payload: { query: 'query', namespace, global: true } });
+  it('rejects a namespace combined with global=true', async () => {
+    const response = await app.inject({ method: 'POST', url, payload: { query: 'query', namespace: '/code/api', global: true } });
     expect(response.statusCode).toBe(400);
     expect(response.json()).toMatchObject({ error: 'Bad Request', message: 'namespace and global cannot be used together.' });
   });
@@ -186,7 +186,7 @@ describe('POST /api/recall/explain', () => {
     { unknown: true }, { types: 'semantic' }, { types: ['unknown'] }, { types: [1] },
     { sources: 'source' }, { sources: [1] }, { namespace: null }, { namespace: 1 },
     { global: false }, { global: 'true' }, { namespace: '/code/api', global: true },
-    { namespace: '', global: true }, { crossNamespace: 'true' }, { includeGlobal: 'true' },
+    { crossNamespace: 'true' }, { includeGlobal: 'true' },
   ])('rejects malformed bodies %j', async (invalid) => {
     const payload = Object.keys(invalid).length === 0 ? {} : { query: 'query', ...invalid };
     const response = await app.inject({ method: 'POST', url, payload });

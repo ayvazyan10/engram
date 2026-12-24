@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { contentDates, visibleConnection, getDb, getDeviceId, schema, upsertConnection } from '@engram-ai-memory/core';
 import { and, eq, getTableColumns, inArray, isNull, or } from 'drizzle-orm';
 import { brain, notifySyncWrite } from '../index.js';
-import { strictQueryString } from '../lib/strictBody.js';
+import { dropNotGivenFields, strictQueryString } from '../lib/strictBody.js';
 
 export const graphRoutes: FastifyPluginAsync = async (app) => {
   // GET /api/graph/:id — get connections for a memory node
@@ -119,6 +119,7 @@ export const graphRoutes: FastifyPluginAsync = async (app) => {
       bidirectional?: boolean;
     };
   }>('/connections', {
+    preValidation: dropNotGivenFields,
     schema: {
       tags: ['graph'],
       summary: 'Create a connection between two memories',

@@ -43,6 +43,8 @@ export interface DatabaseConnection {
    * `device_id` and silently exchanging nothing.
    */
   path: string;
+  /** The brains that use this connection. The last one to shut down closes it. */
+  users: Set<object>;
   /** Close the connection */
   close: () => void;
   /** Force WAL checkpoint so reads see external writes */
@@ -63,6 +65,8 @@ export interface DatabaseConnection {
 
 // Singleton
 let _connection: DatabaseConnection | null = null;
+/** The file whose last brain was shut down, until a database is opened again. */
+let _releasedPath: string | null = null;
 
 /**
  * A path only counts as configured when it is not blank.
@@ -149,8 +153,14 @@ export function getDatabase(configOrPath?: AdapterConfig | string): DatabaseConn
   }
 
   const resolved = resolveConfig(config);
+  // Work that was still running when its brain shut down names no file. It must
+  // fail instead of going on in the default database.
+  if (!config && _releasedPath && !sameFile(resolved.sqlitePath, _releasedPath)) {
+    throw new Error(`The database ${_releasedPath} is closed: its brain was shut down.`);
+  }
 
   _connection = createSqliteConnection(resolved.sqlitePath);
+  _releasedPath = null;
 
   return _connection;
 }
@@ -161,6 +171,17 @@ export function getDatabase(configOrPath?: AdapterConfig | string): DatabaseConn
 export function closeDatabase(): void {
   _connection?.close();
   _connection = null;
+  _releasedPath = null;
+}
+
+/** Close the connection unless another brain of this process still uses it. */
+export function releaseDatabase(user: object): void {
+  if (!_connection) return;
+  _connection.users.delete(user);
+  if (_connection.users.size > 0) return;
+  const { path } = _connection;
+  closeDatabase();
+  _releasedPath = path;
 }
 
 /**
@@ -220,6 +241,7 @@ function createSqliteConnection(dbPath: string): DatabaseConnection {
   return {
     db,
     path: dbPath,
+    users: new Set(),
     close: () => {
       sqlite.close();
     },
@@ -564,6 +586,35 @@ function runSqliteMigrations(sqlite: SqliteHandle): void {
         UPDATE sync_state SET last_push_at = NULL;
       `);
       sqlite.prepare('INSERT INTO local_meta (key, value) VALUES (?, ?)').run(timestampBackfillKey, '1');
+    }
+
+    // Up to 0.20 store_memory called every text without a type an event, and
+    // events fade. Nothing tells those facts from real events, so all of them
+    // stay, once. Raw sessions and the sources that decay spares are left alone.
+    const untypedEventsKey = 'untyped_events_protected_v1';
+    if (!sqlite.prepare('SELECT 1 FROM local_meta WHERE key = ?').get(untypedEventsKey)) {
+      // One millisecond later, so that it wins over the same row in a sync
+      // database but over no edit made elsewhere. See editedAt in sync/conflict.ts.
+      const tagged = sqlite.prepare(`
+        UPDATE memories SET tags = json_insert(tags, '$[#]', 'protected'), device_id = NULL,
+          updated_at = coalesce(strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds'), updated_at)
+        WHERE type = 'episodic' AND archived_at IS NULL AND json_valid(tags)
+          AND coalesce(source, '') NOT IN ('claude-code', 'ollama', 'rest-api')
+          AND NOT EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(tags) THEN tags ELSE '[]' END)
+            WHERE value IN ('pinned', 'protected', 'session-summary', 'auto-stored', 'pending-distill'))
+        RETURNING updated_at AS updatedAt
+      `).all() as { updatedAt: string }[];
+      if (tagged.length > 0) {
+        // The next push looks back this far, as after a decay sweep.
+        const earliest = tagged.reduce((min, { updatedAt }) => (updatedAt < min ? updatedAt : min), tagged[0]!.updatedAt);
+        sqlite.prepare(`
+          INSERT INTO local_meta (key, value)
+          SELECT 'sync_decay:' || id, json_array(?, random()) FROM sync_state WHERE id IS NOT NULL
+          ON CONFLICT(key) DO UPDATE SET value = json_array(
+            min(json_extract(local_meta.value, '$[0]'), json_extract(excluded.value, '$[0]')), random())
+        `).run(earliest);
+      }
+      sqlite.prepare('INSERT INTO local_meta (key, value) VALUES (?, ?)').run(untypedEventsKey, '1');
     }
 
     runMemoryFtsMigration(sqlite);

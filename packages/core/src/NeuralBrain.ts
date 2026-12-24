@@ -17,7 +17,7 @@ import { setImmediate as nextTurn } from 'timers/promises';
 import { and, desc, eq, gt, gte, inArray, isNull, like, lt, ne, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
-import { assertSyncText, closeDb, deleteAssembliesForMemories, getDatabaseConnection, getDb, schema, walCheckpoint } from './db/index.js';
+import { assertSyncText, cutText, deleteAssembliesForMemories, releaseDatabase, getDatabaseConnection, getDb, schema, walCheckpoint } from './db/index.js';
 import { resolveDbPath } from './db/adapter.js';
 import type { Memory, MemoryType, NewMemory, NewMemoryConnection, NewSession, RelationshipType } from './db/schema.js';
 import {
@@ -74,7 +74,7 @@ function extractConcept(content: string): string | null {
   if (text.length < 5 || !/[a-zA-Zа-яА-ЯёЁ]{3,}/.test(text)) return null;
   // Take first sentence or up to 60 chars
   const firstSentence = text.split(/[.!?\n]/)[0]?.trim() ?? text;
-  const label = firstSentence.slice(0, 60).trim();
+  const label = cutText(firstSentence, 60).trim();
   // Truncate to ~5 words
   const words = label.split(/\s+/).slice(0, 5).join(' ');
   return words.length >= 3 ? words : null;
@@ -89,15 +89,17 @@ function sameText(a: string, b: string): boolean {
   return plain(a) === plain(b);
 }
 
-/** A vector may be written only while its embedding inputs still match. */
-function unchangedEmbeddingInputs(memory: Memory): SQL {
-  return and(
-    eq(schema.memories.type, memory.type),
-    eq(schema.memories.content, memory.content),
-    sql`${schema.memories.concept} IS ${memory.concept}`,
-    sql`${schema.memories.triggerPattern} IS ${memory.triggerPattern}`,
-    sql`${schema.memories.actionPattern} IS ${memory.actionPattern}`,
-  )!;
+/**
+ * A vector may be written only while its embedding inputs still match. Compared
+ * as read, under the write lock: SQLite returns half an emoji as other
+ * characters, so a text bound to a query can differ from the row it came from.
+ */
+function writeIfSameText<T>(memory: Memory, live: SQL | undefined, write: () => T): T | undefined {
+  return getDb().transaction((tx) => {
+    const current = tx.select().from(schema.memories).where(live).get();
+    return current && (['type', 'content', 'concept', 'triggerPattern', 'actionPattern'] as const)
+      .every((field) => current[field] === memory[field]) ? write() : undefined;
+  }, { behavior: 'immediate' });
 }
 
 export type NamespaceMode = 'none' | 'filter' | 'isolated';
@@ -468,14 +470,20 @@ export class NeuralBrain {
     return MODEL_DIMENSIONS[model];
   }
 
-  /** Prefer the live store's majority tracked model, or the legacy model for untracked rows. */
+  /**
+   * Prefer the live store's majority tracked model, or the legacy model for untracked rows.
+   * An isolated project without memories starts on the model of the other projects, or the
+   * dashboard and every client that is not bound to it could not find what it stores.
+   */
   private async detectStoredEmbeddingModel(): Promise<string | undefined> {
-    const modelCounts = await getDb()
+    const count = (conditions: SQL[]) => getDb()
       .select({ model: schema.memories.embeddingModel, count: sql<number>`count(*)` })
       .from(schema.memories)
-      .where(and(...this.liveConditions(), sql`${schema.memories.embedding} IS NOT NULL`))
+      .where(and(...conditions, sql`${schema.memories.embedding} IS NOT NULL`))
       .groupBy(schema.memories.embeddingModel)
       .orderBy(desc(sql`count(*)`), schema.memories.embeddingModel);
+    const own = await count(this.liveConditions());
+    const modelCounts = own.length > 0 ? own : await count([isNull(schema.memories.archivedAt)]);
     return modelCounts.find((row) => row.model !== null)?.model
       ?? (modelCounts.length > 0 ? LEGACY_MODEL_ID : undefined);
   }
@@ -582,7 +590,8 @@ export class NeuralBrain {
     if (this.initialized) return;
     const initStart = Date.now();
 
-    const db = getDb(this.config.dbPath);
+    const db = this.openDb();
+    getDatabaseConnection().users.add(this);
     if (!readEnvString(process.env, 'ENGRAM_EMBEDDING_MODEL')) {
       const storedModel = await this.detectStoredEmbeddingModel();
       if (storedModel && storedModel !== getEmbeddingModelId()) {
@@ -1029,6 +1038,7 @@ export class NeuralBrain {
     const concept = input.concept ?? extractConcept(input.content);
     const model = precomputed?.model ?? getEmbeddingModelId();
     const embedding = precomputed?.vector ?? await embed(memoryEmbeddingText({ ...input, type, concept }));
+    this.assertInitialized();
     this.vectorSearch.assertModel(model);
     const embeddingBuf = packFP16(embedding);
     // No awaits before the transaction: a slow embed must not backdate the
@@ -1351,10 +1361,14 @@ export class NeuralBrain {
   ): AsyncGenerator<RecallChunk | RecallStreamComplete> {
     this.assertInitialized();
     await this.syncIndexFromStore();
-    yield* this.assembler.recallStream(query, {
+    for await (const chunk of this.assembler.recallStream(query, {
       ...options,
       crossNamespace: this.resolveCrossNamespace(options?.crossNamespace),
-    });
+    })) {
+      yield chunk;
+      // The reader may take its time, and the last step writes.
+      if (chunk.phase !== 'complete') this.assertInitialized();
+    }
   }
 
   /**
@@ -1367,6 +1381,7 @@ export class NeuralBrain {
 
     const model = getEmbeddingModelId();
     const queryVec = await embed(query);
+    this.assertInitialized();
     this.vectorSearch.assertModel(model);
     const crossNamespace = this.resolveCrossNamespace(options.crossNamespace);
     const topK = options.topK ?? 10;
@@ -1495,7 +1510,9 @@ export class NeuralBrain {
       if (concept !== undefined) updates.concept = concept;
       if (summary !== undefined) updates.summary = summary;
       if (content !== undefined && content !== existing.content) {
-        if (concept === undefined && existing.concept === extractConcept(existing.content)) {
+        // Up to 0.21 an automatic label could end in half an emoji, which SQLite returns as U+FFFD.
+        if (concept === undefined
+          && (existing.concept?.replace(/\s*\uFFFD+$/, '') ?? null) === extractConcept(existing.content)) {
           updates.concept = extractConcept(content);
         }
         if (summary === undefined) updates.summary = null;
@@ -1509,14 +1526,15 @@ export class NeuralBrain {
       const text = memoryEmbeddingText({ ...existing, ...updates });
       const model = getEmbeddingModelId();
       const newVector = text !== memoryEmbeddingText(existing) ? await embed(text) : null;
+      this.assertInitialized();
       if (newVector) {
         updates.embedding = packFP16(newVector);
         updates.embeddingDim = newVector.length;
         updates.embeddingModel = model;
       }
-      const memory = db.update(schema.memories).set({
+      const memory = writeIfSameText(existing, live, () => db.update(schema.memories).set({
         ...updates, updatedAt: editedAt(schema.memories.updatedAt, sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`), deviceId: deviceIdForWrite(),
-      }).where(and(live, unchangedEmbeddingInputs(existing))).returning().get();
+      }).where(live).returning().get());
       if (!memory) continue;
       if (newVector) {
         this.indexVector({
@@ -1968,7 +1986,7 @@ export class NeuralBrain {
     const all = 'decay_last_run:all';
     const key = this.namespaceMode === 'none' ? all
       : this.activeNamespace ? `decay_last_run:namespace:${this.activeNamespace}` : 'decay_last_run:null';
-    const db = getDb(this.config.dbPath);
+    const db = this.openDb();
     const policy = db.transaction((tx) => {
       const current = this.getDecayPolicy();
       const now = Date.now();
@@ -2059,7 +2077,7 @@ export class NeuralBrain {
   /** Get the current decay policy configuration. */
   getDecayPolicy(): DecayPolicyConfig {
     const current = this.decayEngine.getPolicy();
-    const stored = getDb(this.config.dbPath).select().from(schema.localMeta)
+    const stored = this.openDb().select().from(schema.localMeta)
       .where(eq(schema.localMeta.key, 'decay_policy')).get();
     if (!stored) return current;
     const persisted = JSON.parse(stored.value) as Partial<DecayPolicyConfig>;
@@ -2074,7 +2092,7 @@ export class NeuralBrain {
   updateDecayPolicy(partial: Omit<Partial<DecayPolicyConfig>, 'consolidation'> & {
     consolidation?: Partial<DecayPolicyConfig['consolidation']>;
   }): void {
-    const db = getDb(this.config.dbPath);
+    const db = this.openDb();
     const policy = db.transaction((tx) => {
       const current = this.getDecayPolicy();
       const merged = mergePolicy({ ...current, ...partial,
@@ -2310,6 +2328,7 @@ export class NeuralBrain {
 
       try {
         const embeddings = await embedBatch(contents, currentModel);
+        this.assertInitialized();
 
         for (let j = 0; j < batch.length; j++) {
           const memory = batch[j]!;
@@ -2318,7 +2337,8 @@ export class NeuralBrain {
 
           try {
             this.checkIndexClaimBeforeWrite();
-            const updated = db
+            const live = and(eq(schema.memories.id, memory.id), isNull(schema.memories.archivedAt));
+            const updated = writeIfSameText(memory, live, () => db
               .update(schema.memories)
               .set({
                 embedding: embeddingBuf,
@@ -2327,10 +2347,9 @@ export class NeuralBrain {
                 updatedAt: editedAt(schema.memories.updatedAt, new Date().toISOString()),
                 deviceId: deviceIdForWrite(),
               })
-              .where(and(eq(schema.memories.id, memory.id),
-                unchangedEmbeddingInputs(memory), isNull(schema.memories.archivedAt)))
-              .run();
-            if (updated.changes !== 1) continue;
+              .where(live)
+              .run());
+            if (updated?.changes !== 1) continue;
 
             // Update in-memory vector index
             this.indexVector({
@@ -2526,7 +2545,7 @@ export class NeuralBrain {
    * Readable before initialize(), because MCP instructions are sent first.
    */
   getPendingUpkeep(): { sessions: number; contradictions: number } {
-    const db = getDb(this.config.dbPath);
+    const db = this.openDb();
     const since = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
     const nightly = db.select().from(schema.localMeta).where(and(gt(schema.localMeta.value, since),
       this.namespaceMode === 'none' ? sql`${schema.localMeta.key} GLOB 'nightly_last_run:*'`
@@ -2662,7 +2681,7 @@ export class NeuralBrain {
     return this.webhookManager;
   }
 
-  /** Gracefully shut down — saves index to disk (if configured) and closes DB. */
+  /** Gracefully shut down — saves index to disk (if configured) and closes DB, unless another brain still uses it. */
   shutdown(): void {
     // Fire plugin onShutdown hooks (sync — we can't await in shutdown)
     void this.pluginRegistry.runHook('onShutdown', {
@@ -2678,7 +2697,7 @@ export class NeuralBrain {
         // Best-effort — don't crash on save failure
       }
     }
-    closeDb();
+    releaseDatabase(this);
     this.initialized = false;
   }
 
@@ -2807,8 +2826,15 @@ export class NeuralBrain {
     if (!this.initialized) {
       throw new Error('NeuralBrain not initialized. Call brain.initialize() first.');
     }
-    // Another brain's shutdown closes the shared connection. Reopen this brain's
-    // own file, or its next statement would open the default database.
-    getDb(this.config.dbPath);
+    // closeDb() closes the shared connection under a running brain. Reopen this
+    // brain's own file, or its next statement would open the default database.
+    this.openDb();
+    getDatabaseConnection().users.add(this);
+  }
+
+  /** This brain's file. Named even when it is the default one: see getDatabase. */
+  private openDb() {
+    getDatabaseConnection({ sqlitePath: this.config.dbPath });
+    return getDb();
   }
 }

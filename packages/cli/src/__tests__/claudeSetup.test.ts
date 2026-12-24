@@ -583,7 +583,7 @@ jq -n --rawfile stdin "$CALLS.stdin" --arg cwd "$PWD" --arg argv "$*" '{$stdin, 
 
   it.each([true, false])('injects prompt places with memories=%s', (withMemory) => {
     const text = 'Code map, places for this prompt:\n- lib/repo.ts';
-    const row = { id: '12345678-full', score: 0.9, type: 'semantic', content: 'Decision.', createdAt: '2026-11-21' };
+    const row = { id: '12345678-full', score: 0.9, type: 'semantic', content: 'Decision.', createdAt: '2026-11-21', contentUpdatedAt: '2026-12-24' };
     fs.writeFileSync(calls + '.project', JSON.stringify({ results: withMemory ? [row] : [] }));
     fs.writeFileSync(calls + '.shared', '{"results":[]}');
     fs.writeFileSync(calls + '.hint', JSON.stringify({ text }));
@@ -591,6 +591,7 @@ jq -n --rawfile stdin "$CALLS.stdin" --arg cwd "$PWD" --arg argv "$*" '{$stdin, 
     const output = JSON.parse(result.stdout).hookSpecificOutput;
     expect(output.hookEventName).toBe('UserPromptSubmit');
     expect(output.additionalContext).toEqual(withMemory ? expect.stringContaining('Decision.\n\n' + text) : text);
+    if (withMemory) expect(output.additionalContext).toContain('[12345678 · 2026-12-24 · ');
     expect(bodies().at(-1).memoryIds).toEqual(withMemory ? [row.id] : []);
   });
 

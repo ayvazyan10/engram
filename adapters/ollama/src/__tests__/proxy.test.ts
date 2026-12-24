@@ -703,6 +703,33 @@ describe('OpenAI-compatible upstream', () => {
   });
 });
 
+describe('remembering a long answer', () => {
+  it('does not cut the stored text through an emoji (A2-03)', async () => {
+    const memories: string[] = [];
+    const engram = await startHttp((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (c: Buffer) => chunks.push(c));
+      req.on('end', () => {
+        const body = JSON.parse(Buffer.concat(chunks).toString()) as { content?: string };
+        if (body.content) memories.push(body.content);
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end('{"context":""}');
+      });
+    });
+    const upstream = await startHttp((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ message: { role: 'assistant', content: `${'a'.repeat(999)}😀 and more` }, done: true }));
+      });
+    });
+    const proxy = await startProxy({ OLLAMA_TARGET: upstream, ENGRAM_API: engram });
+    await post(proxy.port, '/api/chat', JSON.stringify({ messages: [{ role: 'user', content: 'hello' }] }));
+    await waitUntil(() => memories.length > 0);
+    expect(memories[0]).toBe(`User: hello\nAssistant: ${'a'.repeat(999)}`);
+  });
+});
+
 describe('remembering a retried exchange', () => {
   it('stores the delivered response, never the retry instruction', async () => {
     const memories: string[] = [];

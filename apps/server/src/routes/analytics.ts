@@ -5,7 +5,7 @@ import type { SQL } from 'drizzle-orm';
 import { brain, notifySyncWrite } from '../index.js';
 import { isMemoryNotFound } from '../lib/notFound.js';
 import { configuredScope } from '../lib/scope.js';
-import { strictObjectBody, strictQueryString } from '../lib/strictBody.js';
+import { dropNotGivenFields, strictObjectBody, strictQueryString } from '../lib/strictBody.js';
 import {
   buildWindow,
   clampDays,
@@ -283,6 +283,7 @@ export const analyticsRoutes: FastifyPluginAsync = async (app) => {
     Params: { id: string };
     Body: { content?: string; importance?: number; tags?: string[]; concept?: string };
   }>('/memory/:id', {
+    preValidation: dropNotGivenFields,
     schema: {
       tags: ['memory'],
       summary: 'Inline edit a memory (content, importance, tags, concept)',
@@ -342,22 +343,31 @@ export const analyticsRoutes: FastifyPluginAsync = async (app) => {
       const { ids, tag } = req.body;
       let modified = 0;
 
-      for (const id of ids) {
-        const [mem] = await db
-          .select()
-          .from(schema.memories)
-          .where(eq(schema.memories.id, id))
-          .limit(1);
-        if (!mem || !brain.canAccessNamespace(mem.namespace)) continue;
+      try {
+        for (const id of ids) {
+          const [mem] = await db
+            .select()
+            .from(schema.memories)
+            .where(and(eq(schema.memories.id, id), isNull(schema.memories.archivedAt)))
+            .limit(1);
+          if (!mem || !brain.canAccessNamespace(mem.namespace)) continue;
 
-        if (!(JSON.parse(mem.tags ?? '[]') as string[]).includes(tag)) {
-          // Core re-reads the tags under the write lock, so a tag another
-          // process adds in between survives.
-          await brain.addTag(id, tag);
-          modified++;
+          if (!(JSON.parse(mem.tags ?? '[]') as string[]).includes(tag)) {
+            try {
+              // Core re-reads the tags under the write lock, so a tag another
+              // process adds in between survives.
+              await brain.addTag(id, tag);
+              modified++;
+            } catch (err: unknown) {
+              // Archived by another caller since the lookup, as in bulk archive.
+              if (!isMemoryNotFound(err)) throw err;
+              req.log.warn({ err, id }, 'bulk tag skipped a memory');
+            }
+          }
         }
+      } finally {
+        if (modified > 0) notifySyncWrite();
       }
-      if (modified > 0) notifySyncWrite();
 
       return { modified, total: ids.length };
     },

@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { brain, notifySyncWrite } from '../index.js';
 import { isMemoryNotFound } from '../lib/notFound.js';
-import { strictQueryString } from '../lib/strictBody.js';
+import { dropNotGivenFields, strictQueryString } from '../lib/strictBody.js';
 
 /**
  * Run a tag mutation, turning core's "memory not found" into a 404.
@@ -90,6 +90,7 @@ export const tagRoutes: FastifyPluginAsync = async (app) => {
     Params: { id: string };
     Body: { tag: string };
   }>('/memory/:id/tags', {
+    preValidation: dropNotGivenFields,
     schema: {
       tags: ['tags'],
       summary: 'Add a tag to a memory',

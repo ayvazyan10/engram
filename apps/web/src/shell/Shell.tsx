@@ -151,18 +151,19 @@ export default function Shell() {
   }, [storeChanges]);
 
   // Direct MCP writes and archives from another tab can change the census
-  // (GET /stats) without a socket event.
-  const total = useServerStats()?.total;
-  const seen = useRef<{ total: number; changes: number } | null>(null);
+  // (GET /stats) without a socket event: whatever it counts beyond the memories
+  // this page saw join or leave. Read at each census, which counts them too.
+  const stats = useServerStats();
+  const elsewhere = useRef<number | null>(null);
   useEffect(() => {
-    const before = seen.current;
-    if (total === undefined || total === before?.total) return;
-    seen.current = { total, changes: storeChanges };
-    if (before && storeChanges === before.changes) {
+    if (!stats) return;
+    const before = elsewhere.current;
+    elsewhere.current = stats.total - useMemoryStore.getState().joined;
+    if (before !== null && before !== elsewhere.current) {
       refreshNewest();
       void loadMap(projectFilter);
     }
-  }, [total, storeChanges, refreshNewest, projectFilter]);
+  }, [stats, refreshNewest, projectFilter]);
 
   // The map, for the scope: again when a memory joins or leaves the store, so
   // an arrival lands on the map (the server places it by its neighbours).
