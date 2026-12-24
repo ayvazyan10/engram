@@ -1268,27 +1268,27 @@ export class NeuralBrain {
     const saidAt = statementDate(record as Memory);
     const saidAgain = !extracted && !['import', 'reflection'].includes(record.source ?? '')
       && Date.parse(saidAt) - Date.parse(statementDate(existing)) >= 1000;
+    // An event still to come keeps its day, unless the repetition gives one.
+    const comingUp = record.eventAt === record.createdAt && Date.parse(existing.eventAt ?? '') > Date.parse(record.createdAt!);
     this.checkIndexClaimBeforeWrite();
     const memory = db.update(schema.memories).set({
       tags: JSON.stringify([...new Set([...oldTags, ...newTags])]),
       importance: Math.max(existing.importance, record.importance ?? existing.importance),
       // Said again counts as used, or the next sweep archives it by its old age.
       lastAccessedAt: record.updatedAt,
-      ...(saidAgain ? { eventAt: record.eventAt, metadata: withContentUpdatedAt(saidAt) } : {}),
+      ...(saidAgain ? { eventAt: comingUp ? existing.eventAt : record.eventAt, metadata: withContentUpdatedAt(saidAt) } : {}),
       updatedAt: editedAt(schema.memories.updatedAt, record.updatedAt!),
       deviceId: deviceIdForWrite(),
     }).where(live).returning().get();
     if (!memory) return undefined;
+    const contradictions = this.openContradictions(memory, embedding);
     return {
       memory,
-    const contradictions = this.openContradictions(memory, embedding);
       deduplicated: true,
       contradictions: { hasContradictions: contradictions.length > 0, contradictions, candidatesChecked: 1, latencyMs: 0 },
     };
   }
 
-  /**
-   * Recall the most relevant context for a query.
   /** The conflicts of a memory nobody has settled yet. Storing its text again must name them, like those of a new text. */
   private openContradictions(memory: Memory, embedding: Float32Array): Contradiction[] {
     const { memories, memoryConnections: edge } = schema;
@@ -1305,6 +1305,8 @@ export class NeuralBrain {
       }));
   }
 
+  /**
+   * Recall the most relevant context for a query.
    * Returns a formatted string ready to inject into an AI prompt.
    */
   async recall(query: string, options?: RecallOptions): Promise<RecallResult> {
@@ -1710,6 +1712,7 @@ export class NeuralBrain {
       if (!summary || summary.length > 500) continue;
       const sources = new Map(cluster.map((m) => [m.id, m]));
       const episodeIds = [...sources.keys()];
+      const newest = (date: (m: Memory) => string) => new Date(Math.max(...cluster.map((m) => Date.parse(date(m)) || 0)));
 
       const { memory: semantic, discarded, deduplicated } = await this.store({
         content: summary,
@@ -1718,12 +1721,12 @@ export class NeuralBrain {
         importance,
         source: 'consolidation',
         namespace: cluster[0]!.namespace,
-        // As old as the newest of its events, however late they are merged.
-        eventAt: new Date(Math.max(...cluster.map((m) => Date.parse(statementDate(m)) || 0))),
+        eventAt: newest((m) => m.eventAt ?? m.createdAt),
         tags: [...new Set(['consolidated', ...cluster.flatMap((m) => JSON.parse(m.tags) as string[])])]
           // Engram's own marks on raw sessions do not describe the summary.
           .filter((tag) => !['session-summary', 'auto-stored', 'pending-distill'].includes(tag)),
-        metadata: { episodeCount: cluster.length, episodeIds },
+        // It says nothing newer than its events did, however late they are merged and whenever they take place.
+        metadata: { episodeCount: cluster.length, episodeIds, contentUpdatedAt: newest(statementDate).toISOString() },
       });
       if (discarded || semantic.source !== 'consolidation') continue;
 

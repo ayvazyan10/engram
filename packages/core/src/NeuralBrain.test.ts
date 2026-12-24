@@ -295,9 +295,9 @@ const newestOf = (a: string, b: string) => {
   return keptId;
 };
 
-it('dates and ranks a corrected fact by its correction, and finds it by that date (A2-05)', async () => {
-  const old = await storedDaysAgo(90, { content: 'The staging server listens on port 4901', type: 'semantic' });
-  const moved = await storedDaysAgo(30, { content: 'The staging server was moved to port 4902', type: 'semantic' });
+it.each(['semantic', 'procedural'] as const)('dates and ranks a corrected %s memory by its correction, and finds it by that date (A2-05)', async (type) => {
+  const old = await storedDaysAgo(90, { content: 'The staging server listens on port 4901', type });
+  const moved = await storedDaysAgo(30, { content: 'The staging server was moved to port 4902', type });
   await brain.updateMemory(old.id, { content: 'The staging server listens on port 4903' });
   // Same similarity and importance: the newer statement comes first.
   expect(await bullets('staging port')).toEqual([
@@ -414,7 +414,10 @@ it('does not count a backup or notes that are read in again as said again', asyn
 it('still recognises a reflection that was repeated before', async () => {
   const insight = { type: 'pattern' as const, insight: 'Deployments happen late in the evening', relatedMemoryIds: ['a'], confidence: 0.8 };
   const ids = [];
-  for (let i = 0; i < 3; i++) ids.push((await brain.storeReflection(insight))!.id);
+  for (const days of [9, 6, 3]) {
+    ids.push((await brain.storeReflection(insight))!.id);
+    getDb().update(schema.memories).set({ createdAt: daysAgo(days), eventAt: daysAgo(days) }).run();
+  }
   expect(new Set(ids).size).toBe(1);
 });
 
@@ -433,6 +436,75 @@ it('never counts an event that is still to come as newer than what was said late
   const plan = await storedDaysAgo(4, { content: 'The release is on Friday', eventAt: new Date(Date.now() + 9 * 86_400_000) });
   const moved = await storedDaysAgo(2, { content: 'The release is cancelled', type: 'semantic' });
   expect(newestOf(plan.id, moved.id)).toBe(moved.id);
+});
+
+it('leaves a coming event on its day when it is told again, unless a new day is given', async () => {
+  const comingUp = (days: number) => new Date(Date.now() + days * 86_400_000);
+  const plan = await storedDaysAgo(20, { content: 'The dentist appointment is at ten', eventAt: comingUp(30) });
+  const cancelled = await storedDaysAgo(10, { content: 'The dentist appointment is cancelled', type: 'semantic' });
+  const again = await brain.store({ content: plan.content });
+  expect(again).toMatchObject({ deduplicated: true, memory: { id: plan.id, eventAt: plan.eventAt } });
+  expect((await brain.search('dentist', { since: comingUp(1).toISOString() })).map((m) => m.id)).toEqual([plan.id]);
+  // It was said again, so it holds from today, but nobody corrected it.
+  expect(newestOf(plan.id, cancelled.id)).toBe(plan.id);
+  expect((await bullets('dentist')).find((line) => line.includes(plan.id.slice(0, 8)))).toContain(` · ${plan.eventAt!.slice(0, 10)}] `);
+
+  getDb().update(schema.memories).set({ metadata: '{}' }).where(eq(schema.memories.id, plan.id)).run();
+  const moved = await brain.store({ content: plan.content, eventAt: comingUp(12) });
+  expect(moved.memory).toMatchObject({ id: plan.id, eventAt: expect.stringContaining(comingUp(12).toISOString().slice(0, 10)) });
+});
+
+it('keeps the day of coming events when they are merged, and what was said since then stays newer', async () => {
+  const eventAt = new Date(Date.now() + 30 * 86_400_000);
+  for (const [i, text] of ['starts at nine', "starts at nine o'clock", 'begins at nine'].entries()) {
+    await storedDaysAgo(20 - i, { content: `The team meeting in Berlin ${text}`, eventAt });
+  }
+  const cancelled = await storedDaysAgo(5, { content: 'The team meeting in Berlin is cancelled', type: 'semantic' });
+  const [summary] = await brain.consolidate();
+  expect(summary!.eventAt).toBe(eventAt.toISOString());
+  expect(newestOf(summary!.id, cancelled.id)).toBe(cancelled.id);
+  expect((await brain.search('team meeting', { since: new Date(Date.now() + 86_400_000).toISOString() })).map((m) => m.id)).toEqual([summary!.id]);
+  expect((await bullets('team meeting')).find((line) => line.includes(summary!.id.slice(0, 8)))).toContain(` · ${eventAt.toISOString().slice(0, 10)}] `);
+});
+
+it('does not count a known fact found in an old session as said again', async () => {
+  const old = await storedDaysAgo(40, { content: 'The billing API runs on port 4901', type: 'semantic' });
+  const decision = await storedDaysAgo(20, { content: 'The billing API runs on port 4902', type: 'semantic' });
+  const { memory, deduplicated } = await brain.store({ content: old.content, type: 'semantic', eventAt: new Date(daysAgo(1)), extracted: true });
+  expect(deduplicated).toBe(true);
+  expect(memory).toMatchObject({ id: old.id, eventAt: old.eventAt, metadata: '{}' });
+  expect(newestOf(old.id, decision.id)).toBe(decision.id);
+});
+
+it('names the open conflicts of a text that is stored again', async () => {
+  brain.updateContradictionConfig({ enabled: true });
+  const old = (await brain.store({ content: 'The service listens on port 4901', type: 'semantic' })).memory;
+  const decision = (await brain.store({ content: 'The service listens on port 4902', type: 'semantic' })).memory;
+  const again = async (content: string) => (await brain.store({ content, type: 'semantic' })).contradictions;
+  const named = { hasContradictions: true, contradictions: [{ newMemoryId: old.id, existingMemoryId: decision.id, confidence: expect.any(Number), signals: [{ type: 'value_change' }] }] };
+  expect(await again(old.content)).toMatchObject(named);
+  expect(await again(decision.content)).toMatchObject({ hasContradictions: true, contradictions: [{ newMemoryId: decision.id, existingMemoryId: old.id }] });
+  // Confirmed, but still without a choice between the two.
+  await brain.completeContradictionCheck(decision.id, old.id, 'contradiction');
+  expect(await again(old.content)).toMatchObject(named);
+  await brain.resolveContradiction(decision.id, old.id, 'keep_both');
+  expect(await again(old.content)).toMatchObject({ hasContradictions: false, contradictions: [] });
+});
+
+it('takes the statement stored last when two are from the same date', async () => {
+  // Two facts of one past session: the talk began with 4901 and ended with 4902.
+  const said = { type: 'semantic' as const, eventAt: new Date(daysAgo(3)) };
+  const { memory: first } = await brain.store({ content: 'The mail relay runs on port 4901', ...said });
+  const { memory: last } = await brain.store({ content: 'The mail relay runs on port 4902', ...said });
+  const store = (id: string, seconds: number) => getDb().update(schema.memories)
+    .set({ createdAt: new Date(Date.parse(daysAgo(0)) + seconds * 1000).toISOString() }).where(eq(schema.memories.id, id)).run();
+  for (const [id, other] of [[last.id, first.id], [first.id, last.id]] as const) {
+    store(id, -1);
+    store(other, -2);
+    expect(newestOf(first.id, last.id)).toBe(id);
+  }
+  getDb().update(schema.memories).set({ createdAt: daysAgo(1) }).run();
+  expect(newestOf(first.id, last.id)).toBe([first.id, last.id].sort()[1]);
 });
 
 it('lists the memories to reflect on by the same date, a correction first', async () => {

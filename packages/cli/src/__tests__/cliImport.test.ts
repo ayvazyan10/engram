@@ -164,6 +164,25 @@ describe('import', () => {
     expect(received[0]).toMatchObject({ metadata: { contentUpdatedAt: '2026-03-01T10:00:00.000Z' } });
   });
 
+  it('sends the day a coming event was stored, so that its cancellation stays newer', async () => {
+    const plan = { createdAt: '2026-10-25T10:00:00.000Z', eventAt: '2026-12-10T10:00:00.000Z' };
+    await runImport([
+      memory({ content: 'plan', ...plan, metadata: '{"team":"shop"}' }),
+      memory({ content: 'plan without metadata', ...plan }),
+      memory({ content: 'corrected plan', ...plan, metadata: { contentUpdatedAt: '2026-11-20T10:00:00.000Z' } }),
+      memory({ content: 'past event', createdAt: plan.eventAt, eventAt: plan.createdAt, metadata: '{"team":"shop"}' }),
+      memory({ content: 'long ago', createdAt: plan.eventAt, eventAt: '1965-03-02T10:00:00.000Z' }),
+    ].join('\n'));
+
+    expect(Object.fromEntries(received.map((record) => [record.content, [record.eventAt, record.metadata]]))).toEqual({
+      plan: [plan.eventAt, { team: 'shop', contentUpdatedAt: plan.createdAt }],
+      'plan without metadata': [plan.eventAt, { contentUpdatedAt: plan.createdAt }],
+      'corrected plan': [plan.eventAt, { contentUpdatedAt: '2026-11-20T10:00:00.000Z' }],
+      'past event': [plan.createdAt, { team: 'shop' }],
+      'long ago': ['1965-03-02T10:00:00.000Z', undefined],
+    });
+  });
+
   it('counts a bad metadata string as a skip instead of crashing', async () => {
     const input = [memory({ content: 'good' }), memory({ content: 'bad', metadata: '{not json' })].join('\n');
     const result = await runImport(input);

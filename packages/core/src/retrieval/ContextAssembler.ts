@@ -160,10 +160,12 @@ export function hasRecallFilters(options: RecallOptions): boolean {
 /**
  * The date recall shows, and `since` and `until` go by. An event keeps the day
  * it happened when its text is corrected; a fact or a pattern holds from then.
+ * A summary of coming events has their day, which is later than what was said.
  */
 function shownDate(memory: Memory): string {
   const corrected = memory.type === 'episodic' ? undefined : contentUpdatedAt(memory);
-  return corrected ?? memory.eventAt ?? memory.createdAt;
+  const day = memory.eventAt ?? memory.createdAt;
+  return corrected && Date.parse(corrected) > Date.parse(day) ? corrected : day;
 }
 
 /** Shared by search, recall, and both streaming phases. */
@@ -455,8 +457,9 @@ function formatContext(memories: Memory[], items?: Map<string, RouteItem>): stri
       item.offset = sections.join('\n').length + 1;
     }
     const date = shownDate(memory).slice(0, 10);
+    // Of a coming event the date of the text is the day it was last told, not a correction of what happened.
     const corrected = contentUpdatedAt(memory)?.slice(0, 10) ?? date;
-    sections.push(`• [${memory.id.slice(0, 8)} · ${date}${corrected === date ? '' : `, corrected ${corrected}`}] ${source}${memory.summary ?? memory.content}`);
+    sections.push(`• [${memory.id.slice(0, 8)} · ${date}${corrected > date ? `, corrected ${corrected}` : ''}] ${source}${memory.summary ?? memory.content}`);
   };
 
   const episodic = memories.filter((m) => m.type === 'episodic');

@@ -1634,6 +1634,13 @@ async function waitOutRateLimit<T>(request: () => Promise<T>): Promise<T> {
   }
 }
 
+/** What a coming event says is from the day it was stored. The new store cannot know that day, so it goes along. */
+function importedMetadata({ metadata, eventAt, createdAt }: ImportMemory): unknown {
+  const kept: unknown = typeof metadata === 'string' ? JSON.parse(metadata) : metadata;
+  const [event, stored] = [new Date(String(eventAt)), new Date(String(createdAt))];
+  return event > stored ? { contentUpdatedAt: stored, ...(kept as object | undefined) } : kept;
+}
+
 async function postImport(memories: ImportMemory[], batch: boolean) {
   let processed = 0;
   let merged = 0;
@@ -1653,10 +1660,10 @@ async function postImport(memories: ImportMemory[], batch: boolean) {
         importance: m.importance, concept: m.concept ?? undefined,
         triggerPattern: m.triggerPattern ?? undefined, actionPattern: m.actionPattern ?? undefined,
         tags: typeof m.tags === 'string' ? JSON.parse(m.tags) : m.tags,
-        metadata: typeof m.metadata === 'string' ? JSON.parse(m.metadata) : m.metadata,
+        metadata: importedMetadata(m),
         sessionId: m.sessionId ?? undefined, namespace: m.namespace,
         // The date it is from: restoring a memory does not make it newer.
-        eventAt: [m.eventAt, m.createdAt].map((at) => new Date(String(at))).find((at) => at.getTime() > 0),
+        eventAt: [m.eventAt, m.createdAt].map((at) => new Date(String(at))).find((at) => !Number.isNaN(at.getTime())),
       }));
       // Stdin exports retain the single-record route: batch drops metadata/sessionId.
       if (batch) {
@@ -1684,7 +1691,7 @@ async function postImport(memories: ImportMemory[], batch: boolean) {
 
 program
   .command('import [path]')
-  .description('Import stdin JSON/NDJSON or memory files. Engram may merge matching memories. Import ignores source IDs and timestamps.')
+  .description('Import stdin JSON/NDJSON or memory files. Engram may merge matching memories. New ones get new IDs and keep the date their text is from.')
   .option('--from <format>', 'File format: markdown, chatgpt, or claude')
   .option('--dry-run', 'Preview only')
   .action(async (file: string | undefined, opts: { from?: string; dryRun?: boolean }) => {

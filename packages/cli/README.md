@@ -131,7 +131,7 @@ engram import --dry-run < backup.json
 engram import < backup.json
 ```
 
-`export` copies active memories visible to the running server. Use `-f ndjson` for newline-delimited JSON. Import assigns new IDs and timestamps to new records and does not restore the original graph or code index.
+`export` copies active memories visible to the running server. Use `-f ndjson` for newline-delimited JSON. Import assigns new IDs and creation times to new records and does not restore the original graph or code index. Each memory keeps [the date its text is from](https://github.com/ayvazyan10/engram/blob/master/docs/ARCHITECTURE.md#the-date-a-text-is-from), so a restored store still knows which one is newer.
 
 Engram can merge a matching
 memory with an existing record of the same type in the same namespace. Stdin
