@@ -51,6 +51,7 @@ export const webhookRoutes: FastifyPluginAsync = async (app) => {
           url: { type: 'string' },
           events: {
             type: 'array',
+            minItems: 1,
             items: {
               type: 'string',
               enum: ['stored', 'forgotten', 'decayed', 'consolidated', 'contradiction', 'reflected'],

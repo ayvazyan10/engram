@@ -378,6 +378,15 @@ describe('webhooks', () => {
     expect(res.statusCode).toBe(400);
   });
 
+  it('rejects a webhook without events', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/webhooks',
+      payload: { url: 'https://hooks.example.com/engram', events: [] },
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
   it('returns 400 (not 500) for an SSRF-rejected webhook URL', async () => {
     const res = await app.inject({
       method: 'POST',
