@@ -19,7 +19,7 @@ export function registerMemoryTools(context: ToolContext): void {
  * text begins with it, and its project where memories of several are returned.
  */
 export function nameFields(
-  brain: ToolContext['brain'], memory: Pick<Memory, 'content' | 'concept' | 'triggerPattern' | 'actionPattern' | 'namespace'>,
+  brain: ToolContext['brain'], memory: Pick<Memory, 'content' | 'concept' | 'triggerPattern' | 'actionPattern' | 'namespace' | 'source' | 'createdAt'>,
   crossNamespace?: boolean,
 ): { concept?: string | undefined; namespace?: string | null } {
   return {

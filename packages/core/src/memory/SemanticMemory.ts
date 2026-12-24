@@ -10,6 +10,7 @@ import { upsertConnections } from '../graph/connectionStore.js';
 import { withContentUpdatedAt } from '../lifecycle/contradictionResolution.js';
 import type { MemoryIndexSink } from './MemoryIndexSink.js';
 import { namespaceScope } from './namespaceScope.js';
+import { conceptAfterEdit } from './statement.js';
 
 export interface StoreSemanticInput {
   concept: string;
@@ -211,7 +212,9 @@ export class SemanticMemory {
       }
       corrected = existing.content !== updates.content;
 
-      const embeddable = memoryEmbeddingText({ type: 'semantic', concept: existing.concept, content: updates.content });
+      const concept = conceptAfterEdit(existing.concept, existing.content, updates.content);
+      if (concept !== existing.concept) updateData.concept = concept;
+      const embeddable = memoryEmbeddingText({ type: 'semantic', concept, content: updates.content });
 
       const embeddingModel = getEmbeddingModelId();
       const embedding = await embed(embeddable);
@@ -222,7 +225,7 @@ export class SemanticMemory {
         embeddingModel,
         vector: embedding,
         namespace: existing.namespace ?? null,
-        concept: existing.concept ?? null,
+        concept,
       };
     }
     if (updates.confidence !== undefined) updateData.confidence = updates.confidence;

@@ -21,7 +21,7 @@ export function readDismissals(): string[] {
 
 export function memoryLite(memory: Memory, findings = scanSecrets(memory)) {
   return {
-    id: memory.id, type: memory.type, importance: memory.importance, ...contentDates(memory),
+    id: memory.id, type: memory.type, importance: memory.importance, source: memory.source, ...contentDates(memory),
     content: redactField(memory.content, findings.filter((f) => f.field === 'content')),
     concept: memory.concept === null ? null : redactField(memory.concept, findings.filter((f) => f.field === 'concept')),
     summary: memory.summary === null ? null : redactField(memory.summary, findings.filter((f) => f.field === 'summary')),

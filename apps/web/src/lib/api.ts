@@ -184,6 +184,7 @@ export interface ReviewMemory {
   concept: string | null;
   summary: string | null;
   importance: number;
+  source?: string | null;
   createdAt: string;
   /** See `textDate`. */
   contentUpdatedAt?: string;

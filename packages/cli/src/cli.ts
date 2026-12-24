@@ -1357,7 +1357,7 @@ program
   .option('-t, --type <type>', 'Filter by type')
   .option('--json', 'Output as JSON')
   .action(async (query: string, opts) => {
-    const result = await api<{ count: number; results: Array<{ id: string; type: string; content: string; concept: string | null; namespace: string | null; importance: number; source: string | null }> }>('POST', '/api/search', {
+    const result = await api<{ count: number; results: Array<{ id: string; type: string; content: string; concept: string | null; namespace: string | null; importance: number; source: string | null; createdAt: string }> }>('POST', '/api/search', {
       query, topK: opts.top, threshold: opts.threshold, types: opts.type ? [opts.type] : undefined,
     });
     if (opts.json) { console.log(JSON.stringify(result.results, null, 2)); return; }

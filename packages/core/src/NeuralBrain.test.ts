@@ -626,6 +626,36 @@ it('recalls a named memory with its name, once (A2-02, B2-10)', async () => {
   expect(memories.find((m) => m.content.startsWith('May be'))).toMatchObject({ concept: 'web-1' });
 });
 
+it('tells no label of a text that a memory no longer has, and no name of one event for a merged summary', async () => {
+  const add = (id: string, values: Partial<typeof schema.memories.$inferInsert>) => getDb().insert(schema.memories).values({
+    id, type: 'semantic', content: '', embedding: packFP16(vector()), embeddingDim: 384, embeddingModel: getEmbeddingModelId(), updatedAt: day(0), createdAt: daysAgo(1), ...values,
+  }).run();
+  // As 0.12.1 left a corrected memory, and as 0.21.0 merged three named events.
+  add('corrected', { concept: 'API runs on port 3000', content: 'API runs on port 4000.', createdAt: '2026-11-01T10:00:00.000Z' });
+  add('merged', { concept: 'web-1', content: 'Backup done\nBackup failed', source: 'consolidation' });
+  await brain.syncIndexFromStore();
+  expect((await bullets('API')).map((line) => line.split('] ').at(-1)).sort()).toEqual(['API runs on port 4000.', 'Backup done']);
+  // Said again, the corrected one is known, and no row was changed.
+  expect(await brain.store({ type: 'semantic', content: 'API runs on port 4000' })).toMatchObject({ deduplicated: true, memory: { id: 'corrected', concept: 'API runs on port 3000' } });
+});
+
+it('gives a corrected text its new label in every way to update a memory', async () => {
+  const label = async (concept: string | undefined, update: (id: string, content: string) => Promise<unknown>) => {
+    const { memory: { id } } = await brain.store({ type: 'semantic', content: 'Backups are kept for 30 days', concept });
+    await update(id, 'Backups are kept for 7 days');
+    const row = getDb().select().from(schema.memories).where(eq(schema.memories.id, id)).get()!;
+    expect(brain.getGraph().getNode(id)?.concept).toBe(row.concept);
+    await brain.forget(id);
+    return row.concept;
+  };
+  for (const update of [
+    (id: string, content: string) => brain.updateMemory(id, { content }), (id: string, content: string) => brain.semantic.update(id, { content }),
+  ]) {
+    expect(await label(undefined, update)).toBe('Backups are kept for 7');
+    expect(await label('web-1', update)).toBe('web-1');
+  }
+});
+
 it('hands a possible conflict out with the names of both sides (A2-02)', async () => {
   brain.updateContradictionConfig({ enabled: true });
   await brain.store({ type: 'semantic', concept: 'web-1', content: 'The API listens on port 4901.' });

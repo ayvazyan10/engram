@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { CodeMap, defaultCodeMapPath, getDb, schema } from '@engram-ai-memory/core';
+import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { cleanupTestDb } from '../test-helpers/cleanupTestDb.js';
 
@@ -563,10 +564,12 @@ describe('code hints', () => {
     const line = `Code map: computeTotal is at ${engine}:1-1, 4 callers: local (${engine}:2), alpha (${panel}:2), beta (${panel}:3), +1 more: code_map who_calls computeTotal`;
     expect(await search("rg -n -g '*.ts' '\\bcomputeTotal\\b' . | head", 'one')).toBe(line + '\n  memory 12345678: Round the result.');
     expect(await search('git grep -n computeTotal', 'one')).toBeNull();
+    getDb().update(schema.memories).set({ concept: 'Orders' }).where(eq(schema.memories.id, '12345678-live')).run();
+    expect(await search('git grep -n computeTotal', 'named')).toBe(line + '\n  memory 12345678: Orders: Round the result.');
     db.removeMemoryRefs('12345678-live');
     expect(await search('^function computeTotal\\(', 'two')).toBe(line);
     expect(db.db.prepare('SELECT op, client, query FROM usage_log').all()).toEqual(
-      Array(2).fill({ op: 'hint', client: 'hook:search', query: '' }));
+      Array(3).fill({ op: 'hint', client: 'hook:search', query: '' }));
   });
 
   it('puts production callers first and calls a match by name alone only possible', async () => {
