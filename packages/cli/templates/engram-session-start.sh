@@ -11,12 +11,22 @@ if [ ! -f "$hooks_dir/engram-memory-mirror.sh" ] || [ ! -f "$hooks_dir/engram-co
 fi
 DEFAULT_API='__API_BASE__'
 ENGRAM_API="${ENGRAM_API:-$DEFAULT_API}"
+# A proxy named in the environment must not see requests to the local server.
+no_proxy="${no_proxy:-$NO_PROXY}"
+[ "$no_proxy" = "*" ] || export no_proxy="${no_proxy:+$no_proxy,}localhost,127.0.0.1,::1"
 # Any HTTP status proves the server is there. A slow reply after connecting does too.
+# The route needs the API key, so it also tells whether this session has it.
 notice=''
-peer=$(curl -s --connect-timeout 1 --max-time 1 -o /dev/null -w '%{remote_ip}' "${ENGRAM_API}/api/health" </dev/null)
+reply=$(curl -s --connect-timeout 1 --max-time 1 -o /dev/null -w '%{http_code} %{remote_ip}' \
+  -H @/dev/fd/3 "${ENGRAM_API}/api/decay/policy" 3<<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}" </dev/null)
 case $? in
+  0)
+    if [ "${reply%% *}" = 401 ]; then
+      notice="The Engram server at $ENGRAM_API refuses this session: ENGRAM_API_KEY is missing or wrong in its environment. Automatic recall hints and session saving are off. Memory tools still work. Tell the user once to set ENGRAM_API_KEY where Claude Code is started."
+    fi
+    ;;
   6|7|28)
-    if [ -z "$peer" ]; then
+    if [ -z "${reply#* }" ]; then
       notice="The Engram server at $ENGRAM_API is not running. Automatic recall hints are off. Memory tools still work. Tell the user once to start it with \`engram start\` or the usual service."
     fi
     ;;

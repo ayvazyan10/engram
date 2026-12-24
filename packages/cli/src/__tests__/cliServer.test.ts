@@ -1,0 +1,188 @@
+/**
+ * `engram start`, `stop`, `update`, `doctor` and `configure` against a stand-in checkout: a small git
+ * repository with a fake server script, and pnpm and npm as stubs on PATH.
+ */
+
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { spawn, spawnSync } from 'child_process';
+import fs from 'fs';
+import net from 'net';
+import type { AddressInfo } from 'net';
+import os from 'os';
+import path from 'path';
+
+const CLI = path.join(__dirname, '..', 'cli.ts');
+const TSX = path.join(__dirname, '..', '..', 'node_modules', '.bin', 'tsx');
+
+let home: string;
+let repo: string;
+let bin: string;
+let port: number;
+let started: number[];
+
+const FAKE_SERVER = `
+const key = process.env.ENGRAM_API_KEY;
+require('node:fs').appendFileSync(process.env.PIDS, process.pid + '\\n');
+setTimeout(() => require('node:http').createServer((req, res) => {
+  const refused = req.url === '/api/decay/policy' && key && req.headers.authorization !== 'Bearer ' + key;
+  res.writeHead(refused ? 401 : 200).end('{}');
+}).listen(Number(process.env.PORT), process.env.HOST), Number(process.env.START_DELAY ?? 0));
+`;
+
+function engram(args: string[], env: NodeJS.ProcessEnv = {}): Promise<{ status: number | null; output: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(TSX, [CLI, ...args], {
+      env: { ...process.env, HOME: home, USERPROFILE: home, ENGRAM_HOME: path.join(home, '.engram'), ENGRAM_API_KEY: '',
+        ENGRAM_GLOBAL_RULES: '0', PATH: `${bin}:${process.env.PATH}`, PIDS: path.join(home, 'pids'), ...env },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    if (args.includes('--foreground')) started.push(child.pid!);
+    let output = '';
+    child.stdout.on('data', (chunk) => { output += String(chunk); });
+    child.stderr.on('data', (chunk) => { output += String(chunk); });
+    child.on('error', reject);
+    child.on('exit', (status) => resolve({ status, output }));
+  });
+}
+
+const serverPid = (): number => Number(fs.readFileSync(path.join(home, '.engram', 'server.pid'), 'utf8'));
+const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
+beforeEach(async () => {
+  started = [];
+  home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'engram-server-')));
+  repo = path.join(home, 'repo');
+  bin = path.join(home, 'bin');
+  for (const dir of ['packages/core', 'packages/cli', 'packages/mcp', 'apps/server', 'apps/web']) {
+    fs.mkdirSync(path.join(repo, dir), { recursive: true });
+    fs.writeFileSync(path.join(repo, dir, 'package.json'), JSON.stringify({ name: `@engram-ai-memory/${path.basename(dir)}` }));
+  }
+  fs.writeFileSync(path.join(repo, 'package.json'), '{"name":"engram"}');
+  fs.writeFileSync(path.join(repo, 'pnpm-workspace.yaml'), '');
+  fs.mkdirSync(path.join(repo, 'apps/server/dist'));
+  fs.writeFileSync(path.join(repo, 'apps/server/dist/index.js'), FAKE_SERVER);
+  const git = (...args: string[]): void => {
+    const result = spawnSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', ...args], { cwd: repo, encoding: 'utf8' });
+    if (result.status !== 0) throw new Error(result.stderr);
+  };
+  git('init', '-q');
+  git('add', '.');
+  git('commit', '-qm', 'one');
+  git('init', '-q', '--bare', path.join(home, 'remote.git'));
+  git('remote', 'add', 'origin', path.join(home, 'remote.git'));
+  git('push', '-q', '-u', 'origin', 'HEAD');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'pnpm'), `#!/bin/bash\necho "$1 NODE_ENV=$NODE_ENV" >> "${home}/pnpm.log"\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'npm'), '#!/bin/bash\nexit 0\n', { mode: 0o755 });
+  const probe = net.createServer();
+  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
+  port = (probe.address() as AddressInfo).port;
+  await new Promise((resolve) => probe.close(resolve));
+  fs.mkdirSync(path.join(home, '.engram'));
+  fs.writeFileSync(path.join(home, '.engram', 'config.json'), JSON.stringify({ host: '127.0.0.1', port, repoPath: repo }));
+});
+
+afterEach(() => {
+  const servers = fs.existsSync(path.join(home, 'pids'))
+    ? fs.readFileSync(path.join(home, 'pids'), 'utf8').trim().split('\n').map(Number) : [];
+  for (const pid of [...servers, ...started]) if (alive(pid)) process.kill(pid, 'SIGKILL');
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+describe('update', () => {
+  it('leaves a protected server running when this shell lacks its API key', async () => {
+    expect((await engram(['start'], { ENGRAM_API_KEY: 'secret' })).status).toBe(0);
+    const before = serverPid();
+
+    const result = await engram(['update']);
+
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('needs an API key');
+    expect(serverPid()).toBe(before);
+    expect((await fetch(`http://127.0.0.1:${port}/api/decay/policy`)).status).toBe(401);
+  });
+
+  it('restarts a protected server with the key of this shell', async () => {
+    expect((await engram(['start'], { ENGRAM_API_KEY: 'secret' })).status).toBe(0);
+    const before = serverPid();
+
+    const result = await engram(['update'], { ENGRAM_API_KEY: 'secret' });
+
+    expect(result.status, result.output).toBe(0);
+    expect(serverPid()).not.toBe(before);
+    expect((await fetch(`http://127.0.0.1:${port}/api/decay/policy`)).status).toBe(401);
+  });
+
+  it('refuses a config.json it cannot read and builds without NODE_ENV', async () => {
+    const result = await engram(['update'], { NODE_ENV: 'production' });
+    expect(result.status, result.output).toBe(0);
+    expect(fs.readFileSync(path.join(home, 'pnpm.log'), 'utf8')).toBe('install NODE_ENV=\nturbo NODE_ENV=\n');
+
+    const entry = '{"mcpServers":{"engram":{"env":{"ENGRAM_DB_PATH":"/data/own.db"}}}}';
+    fs.writeFileSync(path.join(home, '.claude.json'), entry);
+    fs.writeFileSync(path.join(home, '.engram', 'config.json'), '{"dbPath":"/data/own.db",}');
+    const refused = await engram(['update']);
+    expect(refused.status).toBe(1);
+    expect(refused.output).toContain('Cannot update');
+    expect(fs.readFileSync(path.join(home, '.claude.json'), 'utf8')).toBe(entry);
+  });
+});
+
+describe('start and stop', () => {
+  it('stops the server without lsof', async () => {
+    fs.writeFileSync(path.join(bin, 'lsof'), '#!/bin/bash\nexit 127\n', { mode: 0o755 });
+    expect((await engram(['start'])).status).toBe(0);
+    const pid = serverPid();
+
+    const result = await engram(['stop']);
+
+    expect(result.status, result.output).toBe(0);
+    expect(alive(pid)).toBe(false);
+  });
+
+  it('leaves a server running that is still starting, and can stop it', async () => {
+    const result = await engram(['start'], { START_DELAY: '60000' });
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('still starting');
+    const pid = serverPid();
+    expect(alive(pid)).toBe(true);
+
+    expect((await engram(['stop'])).status).toBe(0);
+    expect(alive(pid)).toBe(false);
+  });
+
+  it('reports a killed foreground server as a failure', async () => {
+    const wrapper = engram(['start', '--foreground']);
+    await expect.poll(() => fs.existsSync(path.join(home, 'pids')), { timeout: 10_000 }).toBe(true);
+    process.kill(serverPid(), 'SIGKILL');
+
+    expect((await wrapper).status).toBe(1);
+  });
+});
+
+describe('doctor and configure', () => {
+  it('has nothing to complain about after an npx setup', async () => {
+    fs.writeFileSync(path.join(bin, 'npx'), '#!/bin/bash\necho 10\n', { mode: 0o755 });
+    fs.mkdirSync(path.join(home, '.claude'));
+    fs.rmSync(repo, { recursive: true });
+    expect((await engram(['setup', '--npx', '--source', 'claude-code'])).status).toBe(0);
+    const result = await engram(['doctor']);
+    expect(result.status, result.output).toBe(0);
+    expect(result.output).toContain('All checks passed');
+
+    // Hooks come from a local setup only: then a missing checkout is a fault.
+    fs.writeFileSync(path.join(home, '.claude', 'settings.json'),
+      JSON.stringify({ hooks: { SessionEnd: [{ hooks: [{ command: '/x/engram-session-end.sh' }] }] } }));
+    expect((await engram(['doctor'])).output).toContain('The checkout is not built');
+  });
+
+  it('writes through a linked config.json', async () => {
+    const file = path.join(home, '.engram', 'config.json');
+    const dotfile = path.join(home, 'dotfiles.json');
+    fs.renameSync(file, dotfile);
+    fs.symlinkSync(dotfile, file);
+    expect((await engram(['configure', 'set', 'deviceName', 'laptop'])).status).toBe(0);
+    expect(fs.lstatSync(file).isSymbolicLink()).toBe(true);
+    expect(JSON.parse(fs.readFileSync(dotfile, 'utf8')).deviceName).toBe('laptop');
+  });
+});

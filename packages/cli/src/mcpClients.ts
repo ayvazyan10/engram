@@ -22,6 +22,7 @@
 import fs from 'node:fs';
 import { globalRulesPath } from '@engram-ai-memory/core/global-rules';
 import path from 'path';
+import { claudeUserJson } from './claudeSetup.js';
 import type { EngramConfig } from './engramConfig.ts';
 
 /** The file setup used to write. Kept only so `doctor` can call it out. */
@@ -100,8 +101,7 @@ export function globalRulesFiles(home: string, source = ''): string[] {
     const file = globalRulesPath(client.id, home);
     if (!file) return [];
     const config = path.join(home, ...client.relativePath);
-    const dir = client.id === 'claude-code' ? path.join(home, '.claude') : path.dirname(config);
-    const rulesDir = client.id === 'codex' ? path.dirname(file) : dir;
+    const rulesDir = client.id === 'codex' || client.id === 'claude-code' ? path.dirname(file) : path.dirname(config);
     const selectedForRules = client.id === selected && client.id !== 'windsurf';
     if (!selectedForRules && !fs.existsSync(rulesDir) && !fs.existsSync(config)) return [];
     return [file];
@@ -130,7 +130,7 @@ export function resolveMcpClient(source: string, home: string): McpClientTarget 
     kind: 'file',
     id: client.id,
     label: client.label,
-    path: path.join(home, ...client.relativePath),
+    path: client.id === 'claude-code' ? claudeUserJson(home) : path.join(home, ...client.relativePath),
     key: client.format === 'opencode' ? 'mcp' : 'mcpServers',
     format: client.format ?? 'json',
     activation: client.activation,
@@ -248,6 +248,9 @@ export function upsertCodexMcp(contents: string, server: McpServerConfig): strin
     ['env', `{ ${env.join(', ')} }`],
   ]);
   const engram = statements.filter((s) => s.table[0] === 'mcp_servers' && s.table[1] === 'engram');
+  if (engram.some((s) => !s.header && s.table.length === 2 && s.path[0] === 'url')) {
+    throw new Error('Cannot update Codex config: [mcp_servers.engram] points to a remote server (url). Remove that table before running setup.');
+  }
   const root = engram.find((s) => s.header && s.table.length === 2);
   const envTable = engram.find((s) => s.header && s.table.length === 3 && s.table[2] === 'env');
   const dottedEnv = engram.some((s) => !s.header && s.table.length === 2 && s.path.length === 2 && s.path[0] === 'env');

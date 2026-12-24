@@ -296,7 +296,8 @@ describe('nightly run', () => {
     expect(entry).toContain('project="busy" sessions=2->0 pairs=3->0 exit=0');
     expect(entry).toContain('12345678 abcdef12 conflict');
     expect(getDb(config.dbPath).select().from(schema.localMeta).all().filter((row) => row.key.startsWith('nightly')))
-      .toEqual(['busy', 'small'].map((name) => ({ key: `nightly_last_run:namespace:${name}`, value: expect.any(String) })));
+      // Nothing left the queue of 'small', so connected AIs are still asked to clear it.
+      .toEqual([{ key: 'nightly_last_run:namespace:busy', value: expect.any(String) }]);
     expect(spawn).toHaveBeenCalledTimes(2);
     expect(JSON.parse(vi.mocked(spawn).mock.calls[1]![1][6]!).mcpServers.engram.env.ENGRAM_NAMESPACE).toBe('small');
     expect(entry).toMatch(/\n {2}\S+ agent=claude-code project="small" sessions=1->1 pairs=0->0 exit=0\n {4}Second project$/);

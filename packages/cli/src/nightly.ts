@@ -331,8 +331,10 @@ async function run(config: EngramConfig, log: string): Promise<void> {
         }
       }
       const after = queues(db, config, before);
-      if (result.status === 'exit=0') {
+      const cleared = after.sessions < before.sessions || after.pairs < before.pairs;
+      if (result.status === 'exit=0' && (cleared || !waiting)) {
         // Connected AIs are not asked to clear a project the nightly run just served.
+        // An agent whose Engram tools did not load ends well too, but serves nothing.
         const key = before.namespace === null ? 'nightly_last_run:all' : `nightly_last_run:namespace:${before.namespace}`;
         const value = new Date().toISOString();
         db.insert(schema.localMeta).values({ key, value })

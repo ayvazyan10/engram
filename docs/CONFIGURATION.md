@@ -50,7 +50,7 @@ engram import --dry-run < ~/.engram/engram-export.json
 engram import < ~/.engram/engram-export.json
 ```
 
-`-f ndjson` is also available. `engram import` reads JSON/NDJSON backups from stdin. It ignores original IDs and timestamps and reports new and merged records separately. For file imports use `engram import --from <format> <path>` with `markdown`, `chatgpt` or `claude`. `--dry-run` previews without writing.
+`-f ndjson` is also available. The export holds every memory the server can read, in `filter` mode the global ones too. If memories are archived meanwhile, it starts over. `engram import` reads JSON/NDJSON backups from stdin. It ignores original IDs and timestamps, stores the oldest memory first so the order survives, and reports new and merged records separately. A large import waits when the server's rate limit is reached, so it can take minutes. For file imports use `engram import --from <format> <path>` with `markdown`, `chatgpt` or `claude`. `--dry-run` previews without writing.
 
 Isolated mode also stores its vector cache in a namespace-specific file by appending a short namespace hash to `ENGRAM_INDEX_PATH`. This prevents one isolated process from loading another namespace's cached vectors.
 
@@ -113,13 +113,14 @@ Put this entry in `~/.claude.json` for user scope. `~/.claude/settings.json` hol
 | `ENGRAM_RECALL_MIN_SIM` | `0.55` | Minimum similarity for the Claude Code prompt hook, from 0 to 1. Invalid values skip recall. |
 | `ENGRAM_RECALL_MAX_GAP` | `0.05` | Maximum gap from the best qualifying match, from 0 to 1. Invalid values skip recall. |
 | `ENGRAM_API` | Configured server URL | Overrides the REST base URL for the SessionStart check, prompt recall, code hints, memory mirroring and session capture. |
+| `CLAUDE_CONFIG_DIR` | `~/.claude` | Claude Code's own setting for its config folder. When it is set, setup, update and doctor use its `settings.json`, `.claude.json` and `CLAUDE.md`. |
 | `CODEX_HOME` | `~/.codex` | Directory for the managed Codex `AGENTS.md` rules. CLI setup writes the MCP entry to `~/.codex/config.toml`. |
 
 The CLI reads `dbPath` and `indexPath` from `${ENGRAM_HOME}/config.json` and exports them to the server it starts. Its one-shot cloud commands also use the configured database directly. `engram map` prefers a nonempty `ENGRAM_DB_PATH` over `dbPath` and uses `ENGRAM_NAMESPACE` or the Git project independently of the CLI’s `namespace` setting.
 
 `engram setup` and `engram update` manage a marked block in supported clients' global instruction files by default. Pass `--no-global-rules` to skip the CLI write. MCP startup also refreshes the rules for its configured `ENGRAM_SOURCE`. Set `ENGRAM_GLOBAL_RULES=0` to disable rule writes by both the CLI and MCP server. Setup records this setting when given the flag. See [client paths and setup options](INTEGRATIONS.md#setup).
 
-After rebuilding, `engram update` restarts a running server unless you pass `--no-restart`. On Linux it checks the server’s cgroup and verifies that the systemd service’s `MainPID` is the server or the `engram start --foreground` that started it. A match uses `systemctl --user restart <unit>` for a user service or `systemctl restart <unit>` for a system service. Engram waits for `/api/health`. If the restart fails, it reports the command to retry and leaves the service in control. Without a verified match it uses the usual stop and start sequence.
+After rebuilding, `engram update` restarts a running server unless you pass `--no-restart`. On Linux it checks the server’s cgroup and verifies that the systemd service’s `MainPID` is the server or the `engram start --foreground` that started it. A match uses `systemctl --user restart <unit>` for a user service or `systemctl restart <unit>` for a system service. Engram waits for `/api/health`. If the restart fails, it reports the command to retry and leaves the service in control. Without a verified match it uses the usual stop and start sequence. The new server gets the environment of the shell that runs the update. If the running server needs an `ENGRAM_API_KEY` that this shell does not have, the update leaves it running and says so.
 
 Local setup for Claude Code installs [five scripts across four events](INTEGRATIONS.md#auto-store-conversations-optional). SessionStart reads SQLite directly and checks the API with a one-second connection timeout. If it cannot connect, it asks Claude to tell you once that automatic recall hints are off. Memory tools still work. The other four scripts use `jq` and `curl`. Prompt recall, mirroring and code hints require the running REST API. UserPromptSubmit injects up to three distinct memories that meet both thresholds. PostToolUse mirrors project memory Markdown edits and runs a second script for Grep and eligible Bash searches. SessionEnd keeps up to 6000 characters of assistant text per session, including on `/clear`, and skips `resume`. Only curl exit 7 at the installation’s default API triggers a direct local write. A timeout or a different `ENGRAM_API` skips the fallback. Setup with `--npx` installs no hooks. The plugin provides three hooks.
 
@@ -219,7 +220,7 @@ Nodes omit `id` and `lang` and include `stale` only when true. Directory outline
 | `ENGRAM_API` | `http://localhost:4901` | Engram REST API base URL |
 | `ENGRAM_API_KEY` | *(none)* | Sent as `X-API-Key` to the Engram REST API when set |
 | `ENGRAM_MAX_TOKENS` | `1500` | Max tokens to inject per request, 1–32000. Invalid input warns and uses the default. |
-| `ENGRAM_MAX_BODY_BYTES` | `10485760` (10 MiB) | Positive integer ceiling on a buffered request body. Over the limit the proxy answers `413 Payload Too Large` and destroys the socket rather than draining a body it has already refused |
+| `ENGRAM_MAX_BODY_BYTES` | `10485760` (10 MiB) | Positive integer ceiling on a buffered chat or generate request body. Other paths, such as model uploads, are passed through at any size. Over the limit the proxy answers `413 Payload Too Large` and destroys the socket rather than draining a body it has already refused |
 | `ENGRAM_TOOL_RETRY` | `true` | Retry a missed tool call on an eligible buffered chat request. Only the exact string `false` disables it. A failed retry preserves the first reply. |
 | `ENGRAM_UPSTREAM_TIMEOUT_MS` | `300000` | Upstream timeout in whole milliseconds, 1–2147483647. Invalid input warns and uses the default. |
 

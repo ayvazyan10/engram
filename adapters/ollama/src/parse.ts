@@ -44,8 +44,8 @@ export function parseOllamaResponse(body: string): ParsedResponse {
 
 /** Parse an OpenAI-compatible /v1/chat/completions response (SSE or plain JSON). */
 export function parseOpenAIResponse(body: string): ParsedResponse {
-  // Streaming SSE: lines starting with "data: "
-  const sseLines = body.split('\n').filter((l) => l.startsWith('data: ') && l !== 'data: [DONE]');
+  // Streaming SSE: lines starting with "data:". The space after it is optional.
+  const sseLines = body.split('\n').filter((l) => l.startsWith('data:') && l.slice(5).trim() !== '[DONE]');
 
   if (sseLines.length > 0) {
     let text = '';
@@ -54,7 +54,7 @@ export function parseOpenAIResponse(body: string): ParsedResponse {
 
     for (const line of sseLines) {
       try {
-        const chunk = JSON.parse(line.slice(6)) as {
+        const chunk = JSON.parse(line.slice(5)) as {
           choices?: Array<{
             delta?: { content?: string; tool_calls?: unknown[] };
             finish_reason?: string | null;

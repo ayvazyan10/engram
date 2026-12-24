@@ -110,3 +110,9 @@ describe('parseOpenAIResponse', () => {
     });
   });
 });
+
+it('reads SSE lines without a space after "data:"', () => {
+  const body = ['data:{"choices":[{"delta":{"content":"Hel"}}]}', 'data:{"choices":[{"delta":{"content":"lo"},"finish_reason":"stop"}]}',
+    'data:[DONE]'].join('\n\n');
+  expect(parseOpenAIResponse(body)).toEqual({ text: 'Hello', hasToolCalls: false, finishReason: 'stop' });
+});

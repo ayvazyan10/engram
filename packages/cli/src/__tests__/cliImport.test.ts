@@ -22,7 +22,9 @@ let home: string;
 let server: http.Server;
 let received: Array<Record<string, unknown>>;
 let requests: Array<{ method: string | undefined; url: string | undefined; size: number }>;
+let requestBytes: number[];
 let responseStatus: number;
+let refuseNext: number;
 
 const runImport = (input: string, args: string[] = []): Promise<{ status: number | null; stdout: string; stderr: string }> =>
   new Promise((resolve, reject) => {
@@ -44,16 +46,25 @@ const memory = (data: Record<string, unknown>): string => JSON.stringify({ type:
 beforeEach(async () => {
   received = [];
   requests = [];
+  requestBytes = [];
   responseStatus = 201;
+  refuseNext = 0;
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'engram-import-'));
   server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (chunk: Buffer) => chunks.push(chunk));
     req.on('end', () => {
+      if (refuseNext > 0 && received.length === 1) {
+        refuseNext--;
+        res.writeHead(429, { 'Retry-After': '1' });
+        res.end('{}');
+        return;
+      }
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
       const records = req.url === '/api/memory/batch' ? body.memories as Array<Record<string, unknown>> : [body];
       received.push(...records);
       requests.push({ method: req.method, url: req.url, size: records.length });
+      requestBytes.push(Buffer.concat(chunks).length);
       res.writeHead(responseStatus, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ count: records.length }));
     });
@@ -94,6 +105,23 @@ describe('import', () => {
       { method: 'POST', url: '/api/memory', size: 1 },
       { method: 'POST', url: '/api/memory', size: 1 },
     ]);
+  });
+
+  it('waits out the rate limit instead of skipping the rest', async () => {
+    refuseNext = 2;
+    const result = await runImport(JSON.stringify({ memories: [{ content: 'a' }, { content: 'b' }, { content: 'c' }] }));
+
+    expect(result.status).toBe(0);
+    expect(received.map((record) => record.content)).toEqual(['a', 'b', 'c']);
+    expect(result.stdout.match(/Rate limit reached\. Continuing in 1s/g)).toHaveLength(2);
+    expect(result.stdout).toContain('Imported: 3  Skipped: 0');
+  });
+
+  it.each(['JSON', 'NDJSON'])('stores a newest-first %s export oldest first', async (format) => {
+    const memories = ['2026-03-01', '2026-02-01', '2026-01-01'].map((day) => ({ content: day, createdAt: `${day}T10:00:00.000Z` }));
+    await runImport(format === 'JSON' ? JSON.stringify({ memories }) : memories.map(memory).join('\n'));
+
+    expect(received.map((record) => record.content)).toEqual(['2026-01-01', '2026-02-01', '2026-03-01']);
   });
 
   it.each([
@@ -243,6 +271,40 @@ describe('import --from', () => {
     expect(result.stdout).toContain('Found 2 memories to import');
     expect(result.stdout).toContain('Dry run — no changes.');
     expect(requests).toEqual([]);
+  });
+
+  it('keeps every request under the size the server accepts', async () => {
+    const file = fixture('facts.txt', Array.from({ length: 400 }, (_, i) => `${i} ${'é'.repeat(2000)}`).join('\n'));
+    const result = await runImport('', ['--from', 'claude', file]);
+
+    expect(result.status).toBe(0);
+    expect(received).toHaveLength(400);
+    expect(requests.length).toBeGreaterThan(1);
+    expect(Math.max(...requestBytes)).toBeLessThan(1024 * 1024);
+  });
+
+  it('keeps code blocks whole and stores a heading that is a rule', async () => {
+    const deploy = 'Run as deploy:\n\n```bash\n# build first\npnpm build\n- not a bullet\n```\nTell the team.';
+    const file = fixture('CLAUDE.md', ['- First\n\n  ~~~\n- in code\n  ~~~', '# Project', '## Always use pnpm, never npm',
+      '## Deploy', deploy, '# Never push on Friday'].join('\n'));
+    const result = await runImport('', ['--from', 'markdown', file]);
+
+    expect(result.status).toBe(0);
+    expect(received.map(({ content, concept }) => ({ content, concept }))).toEqual([
+      { content: 'First\n\n  ~~~\n- in code\n  ~~~' },
+      { content: 'Always use pnpm, never npm' },
+      { content: deploy, concept: 'Deploy' },
+      { content: 'Never push on Friday' },
+    ]);
+  });
+
+  it('takes a quoted name with a Windows path as it is', async () => {
+    fixture('memory/a.md', '---\nname: "C:\\Users notes"\n---\nBody');
+    fixture('memory/b.md', '- Another note');
+    const result = await runImport('', ['--from', 'markdown', path.join(home, 'fixtures', 'memory')]);
+
+    expect(result.status).toBe(0);
+    expect(received).toMatchObject([{ content: 'Body', concept: 'C:\\Users notes' }, { content: 'Another note' }]);
   });
 
   it('splits requests at the batch route limit', async () => {

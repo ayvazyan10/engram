@@ -166,16 +166,21 @@ export function streamRequest(
  * `transfer-encoding` / `upgrade` alongside the `content-length` recomputed
  * from the body we actually hold is the duplicated-framing shape documented in
  * headers.ts, and it reached the upstream on every non-chat path.
+ *
+ * Without `body` the client's body is piped through, however large it is:
+ * `ollama create` uploads model files. Node has already checked its framing.
  */
 export function passthrough(
   target: UpstreamTarget,
   req: http.IncomingMessage,
   res: http.ServerResponse,
-  body: Buffer
+  body?: Buffer
 ): void {
+  const chunked = body === undefined && req.headers['transfer-encoding'] !== undefined;
   const options = requestOptions(target, req.url, req.method, {
     ...buildForwardHeaders(req.headers),
-    'content-length': body.length.toString(),
+    ...(chunked ? { 'transfer-encoding': 'chunked' }
+      : { 'content-length': body?.length.toString() ?? req.headers['content-length'] ?? '0' }),
   });
 
   const failClient = () => {
@@ -203,6 +208,6 @@ export function passthrough(
     if (!res.writableEnded) proxyReq.destroy();
   });
 
-  proxyReq.write(body);
-  proxyReq.end();
+  if (body) proxyReq.end(body);
+  else req.pipe(proxyReq);
 }

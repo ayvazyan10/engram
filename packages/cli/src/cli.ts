@@ -19,7 +19,7 @@ import {
   pidAlive, isPortOpen, awaitServerHealthy, verifyServer, portListenerPid, serverUrl, staleServerPids,
   systemdServiceForPid, restartSystemdServer,
 } from './serverControl.js';
-import { CLAUDE_DIR, CLAUDE_SETTINGS, CLAUDE_HOOKS, atomicWriteConfig, configObject, readJson, claudeHookCommands } from './claudeSetup.js';
+import { CLAUDE_DIR, CLAUDE_SETTINGS, CLAUDE_HOOKS, atomicWriteConfig, configObject, readJson, claudeHookCommands, hasClaudeHooks } from './claudeSetup.js';
 import { syncRepo, nonInteractiveEnv } from './gitUpdate.js';
 import { currentGlobalPrefix, globalInstallCommand } from './globalInstall.js';
 import {
@@ -33,7 +33,7 @@ import {
 } from './mcpClients.js';
 import {
   shortHead, checkPrerequisites, requireEngramWorkspace, recordBuild, currentBuildStatus, configureMcpClient, setupClaudeCode, refreshClaudeHooks,
-  CLAUDE_PATHS, hasMcpClientConfig, claudePluginEnabled, restHookDependencyIssue, writeGlobalRules,
+  CLAUDE_PATHS, hasMcpClientConfig, claudePluginEnabled, restHookDependencyIssue, warnPluginLeftovers, writeGlobalRules,
 } from './setupSteps.js';
 import {
   choosePassphraseSource, passphraseWarning, readHiddenLine, encryptionInstructions, PASSPHRASE_ENV,
@@ -101,7 +101,9 @@ function loadConfig(forWrite = false): EngramConfig {
 
 function saveConfig(config: EngramConfig): void {
   fs.mkdirSync(ENGRAM_HOME, { recursive: true, mode: 0o700 });
-  atomicWriteConfig(CONFIG_PATH, JSON.stringify(config, null, 2) + '\n', 0o600);
+  // A dotfiles manager may have linked the file: write where the link points.
+  const file = fs.existsSync(CONFIG_PATH) ? fs.realpathSync(CONFIG_PATH) : CONFIG_PATH;
+  atomicWriteConfig(file, JSON.stringify(config, null, 2) + '\n', 0o600);
 }
 
 function getApiBase(config = loadConfig()): string {
@@ -153,9 +155,36 @@ async function api<T>(method: string, path: string, body?: unknown): Promise<T> 
     },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(`API ${res.status}: ${path}`);
+  if (!res.ok) {
+    throw Object.assign(new Error(`API ${res.status}: ${path}`), {
+      // Seconds until the rate limit resets. The import waits for it.
+      retryAfter: res.status === 429 ? Number(res.headers.get('retry-after')) || 60 : undefined,
+    });
+  }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
+}
+
+/** Does the running server demand an API key this shell does not have? */
+async function rejectsOurKey(config: EngramConfig): Promise<boolean> {
+  const key = process.env['ENGRAM_API_KEY'];
+  try {
+    const res = await fetch(`${getApiBase(config)}/api/decay/policy`, {
+      headers: key ? { Authorization: `Bearer ${key}` } : {},
+      signal: AbortSignal.timeout(10_000),
+    });
+    return res.status === 401;
+  } catch {
+    return false; // Not answering at all: a restart is what it needs.
+  }
+}
+
+/**
+ * NODE_ENV=production makes pnpm leave out the build tools. An undefined value
+ * is not passed on, and the dashboard build picks production by itself.
+ */
+function buildEnv(): NodeJS.ProcessEnv {
+  return { ...process.env, NODE_NO_WARNINGS: '1', NODE_ENV: undefined };
 }
 
 // ─── Claude Code auto-memory ───────────────────────────────────────────────────
@@ -256,7 +285,7 @@ program
       }
 
       requireEngramWorkspace(config.repoPath);
-      const execEnv = { ...process.env, NODE_NO_WARNINGS: '1' };
+      const execEnv = buildEnv();
 
       step('Installing dependencies...');
       try {
@@ -341,6 +370,8 @@ program
     console.log();
   });
 
+const STILL_STARTING = 'It was left running: a first start can take minutes while it downloads the embedding model. Check: engram status';
+
 // ─── start ───────────────────────────────────────────────────────────────────
 
 program
@@ -406,7 +437,8 @@ program
         }
       }
       const release = (): void => releasePidFileIfOwnedBy(child.pid);
-      child.on('exit', (code) => { release(); process.exit(code ?? 0); });
+      // Killed by a signal: no code. A supervisor must see that as a failure.
+      child.on('exit', (code) => { release(); process.exit(code ?? 1); });
       // A supervisor can signal just the wrapper. Keep the pidfile until the child exits.
       for (const signal of ['SIGINT', 'SIGTERM'] as const) {
         process.on(signal, () => child.kill(signal));
@@ -444,13 +476,16 @@ program
       console.log(`  Swagger:   ${C}${getApiBase(config)}/docs${X}`);
       console.log(`  Logs:      ${D}${LOG_PATH}${X}`);
     } else {
-      // Remove the pidfile only if it still points at OUR child, so we cannot
-      // delete a pidfile another start already replaced.
-      releasePidFileIfOwnedBy(child.pid);
-      if (!result.exited && child.pid) { try { process.kill(child.pid, 'SIGTERM'); } catch {} }
-      fail(result.exited
-        ? `Server exited during startup${result.exitCode !== null ? ` (exit code ${result.exitCode})` : ''} — the port may already be in use. Check logs:`
-        : `Server did not become healthy on :${config.port}. Check logs:`);
+      if (result.exited) {
+        // Remove the pidfile only if it still points at OUR child, so we cannot
+        // delete a pidfile another start already replaced.
+        releasePidFileIfOwnedBy(child.pid);
+        fail(`Server exited during startup${result.exitCode !== null ? ` (exit code ${result.exitCode})` : ''} — the port may already be in use. Check logs:`);
+      } else {
+        warn(`Engram (PID ${child.pid}) is still starting and does not answer on :${config.port} yet.`);
+        console.log(`  ${STILL_STARTING}`);
+        console.log('  Its log:');
+      }
       console.log(`  ${D}cat ${LOG_PATH}${X}`);
       process.exit(1);
     }
@@ -462,11 +497,13 @@ program
  * Signal the server and wait for it to actually go, verifying first that the
  * pidfile still points at OUR process. Shared by `stop` and `update --restart`.
  */
-async function stopRunningServer(pid: number, host: string, port: number): Promise<boolean> {
+async function stopRunningServer(pid: number, port: number): Promise<boolean> {
   const outcome = await stopProcess(pid, port, {
     alive: pidAlive,
-    portOwner: portListenerPid,
-    portOpen: () => isPortOpen(host, port),
+    // isServerRunning() has recognised the process by its command line. So it can
+    // be stopped without lsof, and while it still starts and does not listen yet.
+    portOwner: (p) => portListenerPid(p) ?? pid,
+    portOpen: () => Promise.resolve(true),
     kill: (target, signal) => process.kill(target, signal),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   });
@@ -489,7 +526,7 @@ program
 
     // Exit code follows reality: the old command printed "Server stopped" and
     // exited 0 the instant it had sent a signal, whether or not anything died.
-    if (!await stopRunningServer(pid!, config.host, config.port)) process.exit(1);
+    if (!await stopRunningServer(pid!, config.port)) process.exit(1);
   });
 
 // ─── doctor ──────────────────────────────────────────────────────────────────
@@ -505,6 +542,10 @@ program
     if (parseInt(nodeVer.split('.')[0]!, 10) >= 22) { ok(`Node.js ${nodeVer}`); }
     else { fail(`Node.js ${nodeVer} — requires 22+`); issues++; }
 
+    const config = loadConfig();
+    const hasConfig = fs.existsSync(CONFIG_PATH);
+    // The plugin and `setup --npx` work without a checkout, a server and local hooks.
+    let npxOnly = hasConfig && !fs.existsSync(config.repoPath);
     let pluginEnabled = false;
     if (fs.existsSync(CLAUDE_DIR)) {
       try {
@@ -512,7 +553,10 @@ program
         pluginEnabled = claudePluginEnabled(settings);
         if (pluginEnabled) {
           ok('Claude Code MCP and hooks provided by the enabled Engram plugin.');
-        } else {
+          npxOnly ||= !hasConfig && !fs.existsSync(config.repoPath);
+          if (warnPluginLeftovers(CLAUDE_PATHS)) { npxOnly = false; issues++; }
+        } else if (!npxOnly || hasClaudeHooks(CLAUDE_SETTINGS)) {
+          npxOnly = false; // Hooks of a local setup: its checkout must be there.
           for (const h of CLAUDE_HOOKS) {
             const registeredPath = claudeHookCommands(settings, h.event, h.matcher).find((command) => path.basename(command) === h.file);
             if (registeredPath && fs.existsSync(registeredPath)) ok(`Claude Code hook: ${h.event} (${h.file})`);
@@ -527,17 +571,14 @@ program
       }
     }
 
-    const config = loadConfig();
-    const hasConfig = fs.existsSync(CONFIG_PATH);
-    const pluginOnly = pluginEnabled && !hasConfig && !fs.existsSync(config.repoPath);
-    const tool = pluginOnly ? 'npx' : 'pnpm';
+    const tool = npxOnly ? 'npx' : 'pnpm';
     try { ok(`${tool} ${execSync(`${tool} --version`, { encoding: 'utf8' }).trim()}`); }
     catch { fail(`${tool} not found`); issues++; }
 
-    if (!pluginOnly) {
-      if (hasConfig) { ok(`Config: ${CONFIG_PATH}`); }
-      else { fail('Config not found — run: engram setup'); issues++; }
+    if (hasConfig) { ok(`Config: ${CONFIG_PATH}`); }
+    else if (!npxOnly) { fail('Config not found — run: engram setup'); issues++; }
 
+    if (!npxOnly) {
       const build = currentBuildStatus(config.repoPath, BUILD_STAMP_PATH);
       if (build.current) { ok(`Build current: ${config.repoPath}`); }
       else {
@@ -560,7 +601,7 @@ program
         const data = await res.json() as { status: string; uptime: number };
         ok(`API healthy: ${data.status} (uptime: ${Math.round(data.uptime)}s)`);
       } catch { fail(`Server running but API not responding on :${config.port}`); issues++; }
-    } else if (!pluginOnly) { warn('Server not running — start with: engram start'); }
+    } else if (!npxOnly) { warn('Server not running — start with: engram start'); }
 
     // Report the client config files that are actually loaded. ~/.mcp.json was
     // reported as "MCP: configured" for a year and is read by nothing — Claude
@@ -582,10 +623,10 @@ program
     }
 
     const legacyGlobalMcp = path.join(os.homedir(), LEGACY_GLOBAL_MCP_FILE);
-    const legacyClaudeSettings = path.join(os.homedir(), '.claude', 'settings.json');
+    const legacyClaudeSettings = CLAUDE_SETTINGS;
     for (const { file, message } of [
       { file: legacyGlobalMcp, message: `Legacy: ${legacyGlobalMcp} holds an engram entry, but no MCP client reads that file — it can be removed` },
-      { file: legacyClaudeSettings, message: 'Legacy: engram found in ~/.claude/settings.json — Claude Code reads MCP servers from ~/.claude.json' },
+      { file: legacyClaudeSettings, message: `Legacy: engram found in ${CLAUDE_SETTINGS} — Claude Code reads MCP servers from ${CLAUDE_PATHS.userJson}` },
     ]) {
       try {
         if (configObject(readJson(file).mcpServers, 'mcpServers').engram) warn(message);
@@ -970,7 +1011,9 @@ program
     for (const client of clients) {
       const filename = AI_CLIENT_FILES[client];
       if (!filename) { warn(`Unknown client: ${client}. Valid: ${Object.keys(AI_CLIENT_FILES).join(', ')}, all`); continue; }
-      const filepath = path.join(cwd, filename);
+      // Cline also reads a folder of rule files under the same name.
+      const isFolder = fs.statSync(path.join(cwd, filename), { throwIfNoEntry: false })?.isDirectory();
+      const filepath = isFolder ? path.join(cwd, filename, 'engram.md') : path.join(cwd, filename);
 
       if (fs.existsSync(filepath)) {
         const existing = fs.readFileSync(filepath, 'utf8');
@@ -1025,7 +1068,7 @@ program
   .action(async (opts) => {
     console.log(`\n${B}  ⬡  Engram Update${X}\n`);
 
-    const config = loadConfig();
+    const config = loadConfig(true);
     const repoPath = config.repoPath;
     const globalRules = opts.globalRules !== false && process.env['ENGRAM_GLOBAL_RULES'] !== '0';
 
@@ -1078,7 +1121,7 @@ program
       ok('Repository updated');
     }
 
-    const execEnv = { ...process.env, NODE_NO_WARNINGS: '1' };
+    const execEnv = buildEnv();
 
     step('Installing dependencies...');
     try {
@@ -1122,7 +1165,10 @@ program
         // still holding the port met its own replacement on the way out — and a
         // stale pidfile got an unrelated process signalled.
         const service = systemdServiceForPid(pid!);
-        const stopped = !service && await stopRunningServer(pid!, config.host, config.port);
+        // The new server gets this shell's environment. Without the key the old
+        // one was started with, everybody who can reach the port could read it.
+        const keyMissing = !service && await rejectsOurKey(config);
+        const stopped = !service && !keyMissing && await stopRunningServer(pid!, config.port);
         if (service) {
           try {
             restartedPid = await restartSystemdServer(service, config.host, config.port);
@@ -1130,6 +1176,9 @@ program
           } catch (err) {
             degraded.push(err instanceof Error ? err.message : String(err));
           }
+        } else if (keyMissing) {
+          degraded.push('the server still runs the previous build: it needs an API key that ENGRAM_API_KEY does not hold here.\n'
+            + '      Where the key is set, run: engram stop, then engram start');
         } else if (!stopped) {
           // Starting a second server against the same database and port while
           // the first is still alive is worse than not restarting at all.
@@ -1178,13 +1227,14 @@ program
             restartedPid = child.pid;
             ok(`Server restarted (PID ${child.pid})`);
           } else {
-            releasePidFileIfOwnedBy(child.pid);
-            if (!result.exited && child.pid) { try { process.kill(child.pid, 'SIGTERM'); } catch {} }
+            if (result.exited) releasePidFileIfOwnedBy(child.pid);
             warn(result.exited
               ? `Server exited during restart${result.exitCode !== null ? ` (exit code ${result.exitCode})` : ''}. Check logs:`
-              : 'Server may not have restarted cleanly. Check logs:');
+              : `The server (PID ${child.pid}) is still starting. ${STILL_STARTING} Its log:`);
             console.log(`  ${D}cat ${LOG_PATH}${X}`);
-            degraded.push('the server did not come back up — Engram is not answering');
+            degraded.push(result.exited
+              ? 'the server did not come back up — Engram is not answering'
+              : 'the server is still starting — Engram is not answering yet');
           }
         }
       } else {
@@ -1222,11 +1272,20 @@ program
 
 // ─── store ───────────────────────────────────────────────────────────────────
 
+/** parseFloat reads "high" as NaN and "0,8" as 0. Both ended up stored as 0. */
+function zeroToOne(value: string): number {
+  const parsed = Number(value);
+  if (!value.trim() || !(parsed >= 0 && parsed <= 1)) {
+    throw new InvalidArgumentError('Expected a number between 0 and 1, for example 0.8.');
+  }
+  return parsed;
+}
+
 program
   .command('store <content>')
   .description('Store a new memory')
   .option('-t, --type <type>', 'Memory type: episodic, semantic, procedural', 'episodic')
-  .option('-i, --importance <n>', 'Importance score 0.0–1.0', parseFloat)
+  .option('-i, --importance <n>', 'Importance score 0.0–1.0', zeroToOne)
   .option('-s, --source <source>', 'Source identifier', 'cli')
   .option('-c, --concept <concept>', 'Concept label')
   .option('--tags <tags>', 'Comma-separated tags')
@@ -1260,7 +1319,7 @@ program
   .command('search <query>')
   .description('Semantic vector search')
   .option('-k, --top <n>', 'Number of results', (value) => positiveInteger(value, 50), 10)
-  .option('--threshold <n>', 'Minimum similarity', parseFloat, 0.45)
+  .option('--threshold <n>', 'Minimum similarity', zeroToOne, 0.45)
   .option('-t, --type <type>', 'Filter by type')
   .option('--json', 'Output as JSON')
   .action(async (query: string, opts) => {
@@ -1307,6 +1366,7 @@ interface BrainStats {
   graphNodes: number;
   graphEdges: number;
   namespace: string | null;
+  namespaceMode?: string;
   mixedEmbeddingModels?: {
     counts: { model: string | null; count: number }[];
     remediation: string;
@@ -1370,14 +1430,33 @@ program
     // The list route caps `limit` at 200 (ajv rejects anything larger with a
     // 400), so page through the whole store instead of asking for it in one go.
     const PAGE_SIZE = 200;
-    const memories: unknown[] = [];
-    for (let offset = 0; ; offset += PAGE_SIZE) {
-      const page = await api<{ count: number; memories: unknown[] }>(
-        'GET',
-        `/api/memory?limit=${PAGE_SIZE}&offset=${offset}`,
-      );
-      memories.push(...page.memories);
-      if (page.memories.length < PAGE_SIZE) break;
+    let memories: unknown[] = [];
+    for (let attempt = 1; ; attempt++) {
+      const found = new Map<string, unknown>();
+      const before = await api<BrainStats>('GET', '/api/stats');
+      // A server in filter mode reads its project and the global memories, but
+      // lists the global ones only on request.
+      const scopes = before.namespaceMode === 'filter' && before.namespace ? ['', '&global=true'] : [''];
+      for (const scope of scopes) {
+        for (let offset = 0; ; offset += PAGE_SIZE) {
+          const page = await api<{ memories: Array<{ id: string }> }>(
+            'GET',
+            `/api/memory?limit=${PAGE_SIZE}&offset=${offset}${scope}`,
+          );
+          for (const memory of page.memories) found.set(memory.id, memory);
+          if (page.memories.length < PAGE_SIZE) break;
+        }
+      }
+      memories = [...found.values()];
+      // A memory archived between two pages moves the rest up, and one of them
+      // slips past the page boundary. The counts before and after show it.
+      const { total } = await api<BrainStats>('GET', '/api/stats');
+      if (before.total === total && memories.length >= total) break;
+      if (attempt === 5) {
+        console.error(`  ! The store kept changing: exported ${memories.length} of ${total} memories. Run the export again when it is quiet.`);
+        process.exitCode = 1;
+        break;
+      }
     }
 
     if (opts.format === 'ndjson') {
@@ -1422,6 +1501,9 @@ function parseStdinImport(input: string): ImportData {
       }
     }
   }
+  // An export lists the newest first. Store the oldest first: the server gives
+  // each record a new timestamp, and "latest" and keep_newest rely on their order.
+  memories.sort((a, b) => String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? '')));
   return { memories, parseFailures };
 }
 
@@ -1456,14 +1538,35 @@ function markdownBullets(input: string): string[] {
     .filter(Boolean);
 }
 
+function unquoteYaml(value: string): string {
+  try { return String(JSON.parse(value)); } catch { return value.replace(/^"(.*)"$/, '$1'); } // "C:\work"
+}
+
+/** Marks a line inside a code block: a private-use character no note contains. */
+const IN_CODE = '\uE000';
+
+/** So a shell comment in a code block is not read as a heading, nor a dash as a bullet. */
+function markCodeLines(input: string): string {
+  let fence = '';
+  return input.split('\n').map((line) => {
+    const marker = /^\s*(`{3,}(?!.*`)|~{3,})/.exec(line)?.[1] ?? '';
+    if (!fence) {
+      fence = marker;
+      return line;
+    }
+    if (marker.startsWith(fence) && line.trim() === marker) fence = '';
+    return IN_CODE + line;
+  }).join('\n');
+}
+
 function parseMarkdown(input: string, basename: string): ImportMemory[] {
   const record = (content: string, concept?: string): ImportMemory => ({
-    content, type: 'semantic', tags: ['import:markdown', basename], ...(concept ? { concept } : {}),
+    content: content.replaceAll(IN_CODE, ''), type: 'semantic', tags: ['import:markdown', basename], ...(concept ? { concept } : {}),
   });
   const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/.exec(input);
   if (frontmatter) {
     const rawName = /^name:[ \t]*(.+)$/m.exec(frontmatter[1] ?? '')?.[1]?.trim();
-    const name = rawName?.startsWith('"') ? String(JSON.parse(rawName))
+    const name = rawName?.startsWith('"') ? unquoteYaml(rawName)
       : rawName?.replace(/^'(.*)'$/, '$1').replace(/''/g, "'");
     const body = (frontmatter[2] ?? '').trim();
     return body ? [record(body, name)] : [];
@@ -1473,12 +1576,16 @@ function parseMarkdown(input: string, basename: string): ImportMemory[] {
   if (basename.toUpperCase() === 'MEMORY.MD' && indexLines.length > 0
     && indexLines.every((line) => /^- \[[^\]]+\]\([^)]*\.md\)(?:\s+[—–-].*)?$/.test(line))) return [];
   // Capturing the heading leaves alternating heading/body entries after the preamble.
-  const sections = input.split(/^#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*\r?$/m);
+  const sections = markCodeLines(input).split(/^(#{1,6}[ \t]+.+?)(?:[ \t]+#+)?[ \t]*\r?$/m);
   const preamble = markdownBullets(sections[0] ?? '').map((content) => record(content));
+  const level = (heading = ''): number => /^#*/.exec(heading)![0].length;
   return [...preamble, ...sections.flatMap((section, index) => {
     if (index === 0 || index % 2 === 0) return [];
+    const heading = section.slice(level(section)).trim();
     const content = sections[index + 1]?.trim();
-    return content ? [record(content, section.trim())] : [];
+    if (content) return [record(content, heading)];
+    // Without a body it is a rule of its own, or the title of the deeper headings below it.
+    return level(sections[index + 2]) > level(section) ? [] : [record(heading)];
   })];
 }
 
@@ -1512,14 +1619,33 @@ async function readImport(format: string | undefined, file: string | undefined):
   return parseStdinImport(input);
 }
 
+/** Repeat a request the server's rate limit refused. Nothing was stored then. */
+async function waitOutRateLimit<T>(request: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await request();
+    } catch (err) {
+      const { retryAfter } = err as { retryAfter?: number };
+      if (!retryAfter || attempt === 5) throw err;
+      console.log(`  Rate limit reached. Continuing in ${retryAfter}s...`);
+      await new Promise((resolve) => setTimeout(resolve, retryAfter * 1000));
+    }
+  }
+}
+
 async function postImport(memories: ImportMemory[], batch: boolean) {
   let processed = 0;
   let merged = 0;
   let skipped = 0;
   let firstError: string | undefined;
-  const size = batch ? 1000 : 1; // The batch route accepts at most 1000 records.
-  for (let offset = 0; offset < memories.length; offset += size) {
-    const group = memories.slice(offset, offset + size);
+  // The batch route accepts at most 1000 records, and the server at most 1 MiB per request.
+  const size = batch ? 1000 : 1;
+  for (let offset = 0, end = 0; offset < memories.length; offset = end) {
+    for (let bytes = 0; end < memories.length && end - offset < size; end++) {
+      bytes += Buffer.byteLength(JSON.stringify(memories[end]));
+      if (bytes > 900_000 && end > offset) break;
+    }
+    const group = memories.slice(offset, end);
     try {
       const records = group.map((m) => ({
         content: m.content, type: m.type ?? 'episodic', source: m.source ?? 'import',
@@ -1531,10 +1657,10 @@ async function postImport(memories: ImportMemory[], batch: boolean) {
       }));
       // Stdin exports retain the single-record route: batch drops metadata/sessionId.
       if (batch) {
-        const { count } = await api<{ count: number }>('POST', '/api/memory/batch', { memories: records });
+        const { count } = await waitOutRateLimit(() => api<{ count: number }>('POST', '/api/memory/batch', { memories: records }));
         processed += count;
       } else {
-        const { deduplicated } = await api<{ deduplicated?: boolean }>('POST', '/api/memory', records[0]);
+        const { deduplicated } = await waitOutRateLimit(() => api<{ deduplicated?: boolean }>('POST', '/api/memory', records[0]));
         processed++;
         if (deduplicated) merged++;
       }

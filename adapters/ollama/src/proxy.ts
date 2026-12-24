@@ -349,13 +349,18 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
   }
   const url = req.url ?? '/';
 
+  if (!isChatPath(url)) {
+    passthrough(target, req, res);
+    return;
+  }
+
   const read = await readLimitedBody(req, MAX_BODY_BYTES);
   if (!read.ok) {
     if (read.reason === 'too-large') rejectTooLarge(req, res);
     return; // interrupted — there is no client left to answer
   }
 
-  if (!isChatPath(url) || read.body.length === 0) {
+  if (read.body.length === 0) {
     passthrough(target, req, res, read.body);
     return;
   }

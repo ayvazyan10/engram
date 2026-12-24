@@ -19,7 +19,7 @@ import { spawnSync } from 'child_process';
 import { buildStatus, serializeBuildStamp } from './buildState.js';
 import { serverUrl } from './serverControl.js';
 import {
-  CLAUDE_DIR, CLAUDE_SETTINGS, CLAUDE_JSON, CLAUDE_HOOKS,
+  CLAUDE_DIR, CLAUDE_SETTINGS, CLAUDE_JSON, CLAUDE_HOOKS, claudeConfigDir, claudeUserJson,
   readJson, readConfigText, configObject, updateJsonConfig, writeConfigFile, installHookScript, registerHook, hasClaudeHooks,
 } from './claudeSetup.js';
 import { resolveMcpClient, manualSnippet, supportedClientList, mcpServerConfig, upsertCodexMcp, hasCodexMcp, globalRulesFiles } from './mcpClients.js';
@@ -142,16 +142,32 @@ function mergeMcpEnv(existing: Record<string, unknown>, configured: Record<strin
 }
 
 function writeJsonMcpConfig(file: string, key: string, server: Record<string, unknown>): string | null {
-  return updateJsonConfig(file, (current) => {
-    const servers = configObject(current[key], key);
-    const existing = configObject(servers.engram, `${key}.engram`);
-    const env = mergeMcpEnv(configObject(existing.env, `${key}.engram.env`), configObject(server.env, 'MCP env'));
+  const changes: string[] = [];
+  const backup = updateJsonConfig(file, (config) => {
+    const servers = configObject(config[key], key);
+    const current = configObject(servers.engram, `${key}.engram`);
+    // An entry for a remote server: its address would win over our command, or break the client.
+    const { type: _type, url: _url, serverUrl: _serverUrl, headers: _headers, ...local } = current;
+    const existing = current.url === undefined && current.serverUrl === undefined ? current : local;
+    const oldEnv = configObject(existing.env, `${key}.engram.env`);
+    const env = mergeMcpEnv(oldEnv, configObject(server.env, 'MCP env'));
+    for (const name of ['ENGRAM_DB_PATH', 'ENGRAM_NAMESPACE_MODE', 'ENGRAM_NAMESPACE']) {
+      if (oldEnv[name] !== undefined && oldEnv[name] !== env[name]) {
+        changes.push(`${name}: ${String(oldEnv[name])} -> ${String(env[name] ?? '(not set)')}`);
+      }
+    }
     return {
-      ...current, [key]: { ...servers, engram: {
+      ...config, [key]: { ...servers, engram: {
         ...existing, ...server, env,
       } },
     };
   });
+  if (changes.length > 0) {
+    warn(`The Engram entry in ${file} had other values. It now uses those from config.json:`);
+    detail(changes);
+    console.log('  To use other values: engram configure set <dbPath|namespaceMode|namespace> <value>, then engram update');
+  }
+  return backup;
 }
 
 /** Write each client's native entry, sharing the backup and no-op writer. */
@@ -202,11 +218,25 @@ export function claudePluginEnabled(settings: Record<string, unknown>): boolean 
   return configObject(settings.enabledPlugins, 'enabledPlugins')['engram@engram'] === true;
 }
 
+/** What an earlier setup left behind: next to the plugin it stores every session twice. */
+export function warnPluginLeftovers(paths: Pick<ClaudePaths, 'settings' | 'userJson'>): boolean {
+  const hooks = hasClaudeHooks(paths.settings);
+  const entry = Boolean(configObject(readJson(paths.userJson).mcpServers, 'mcpServers').engram);
+  if (!hooks && !entry) return false;
+  warn(`An earlier \`engram setup\` is still active next to the plugin${hooks ? ', so sessions and memory files are stored twice' : ''}. Remove:`);
+  detail([
+    ...(hooks ? [`the hooks that run engram-*.sh in ${paths.settings}`] : []),
+    ...(entry ? [`mcpServers.engram in ${paths.userJson}, or run: claude mcp remove engram -s user`] : []),
+  ]);
+  return true;
+}
+
 /** Both Claude setup paths must leave MCP and hooks to an enabled plugin. */
-function shouldConfigureClaudeCode(settings: string, skipped: string[]): boolean {
+function shouldConfigureClaudeCode(paths: Pick<ClaudePaths, 'settings' | 'userJson'>, skipped: string[]): boolean {
   try {
-    if (claudePluginEnabled(readJson(settings))) {
+    if (claudePluginEnabled(readJson(paths.settings))) {
       ok('Engram plugin is active — setup leaves Claude Code MCP and hooks to it.');
+      warnPluginLeftovers(paths);
       return false;
     }
   } catch (err) {
@@ -236,7 +266,9 @@ export function configureMcpClient(
   const target = resolveMcpClient(source, home);
 
   if (target.id === 'claude-code'
-    && !shouldConfigureClaudeCode(path.join(home, '.claude', 'settings.json'), skipped)) return;
+    && !shouldConfigureClaudeCode({
+      settings: path.join(claudeConfigDir(home), 'settings.json'), userJson: claudeUserJson(home),
+    }, skipped)) return;
 
   if (target.kind === 'manual') {
     warn(`No MCP config file is known for --source ${source} — nothing was registered.`);
@@ -289,15 +321,15 @@ export function setupClaudeCode(
   withMcp = true,
 ): void {
   if (!fs.existsSync(paths.dir)) {
-    warn('Claude Code not detected (~/.claude absent) — skipping auto-memory');
+    warn(`Claude Code not detected (${paths.dir} absent) — skipping auto-memory`);
     return;
   }
-  if (!shouldConfigureClaudeCode(paths.settings, skipped)) return;
+  if (!shouldConfigureClaudeCode(paths, skipped)) return;
   const mcpEnv = { ...(engramServer.env ?? mcpServerConfig(config, 'claude-code').env), ENGRAM_SOURCE: 'claude-code' };
   if (withMcp) {
     try {
       reportBackup(writeJsonMcpConfig(paths.userJson, 'mcpServers', { ...engramServer, env: mcpEnv }));
-      ok('MCP registered at user scope (~/.claude.json) — loads in every session');
+      ok(`MCP registered at user scope (${paths.userJson}) — loads in every session`);
     } catch (err) {
       reportConfigRefusal(err, 'Claude Code user-scope MCP', skipped);
       return;
@@ -351,11 +383,11 @@ export function refreshClaudeHooks(
     const withHooks = hasClaudeHooks(paths.settings);
     const servers = configObject(readJson(paths.userJson).mcpServers, 'mcpServers');
     if (!withHooks && !servers.engram) return;
-    if (!shouldConfigureClaudeCode(paths.settings, skipped)) return;
+    if (!shouldConfigureClaudeCode(paths, skipped)) return;
     const server = mcpServerConfig(config, 'claude-code', false, globalRules);
     if (servers.engram) {
       reportBackup(writeJsonMcpConfig(paths.userJson, 'mcpServers', server));
-      ok('Claude Code MCP refreshed (~/.claude.json)');
+      ok(`Claude Code MCP refreshed (${paths.userJson})`);
     }
     if (withHooks) installClaudeHooks(config, hooksDir, paths, skipped, server.env);
   } catch (err) {
