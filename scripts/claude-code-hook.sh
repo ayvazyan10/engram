@@ -22,8 +22,9 @@ TRANSCRIPT_PATH=$(echo "$INPUT" | jq -r '.transcript_path // empty')
 [ -z "$TRANSCRIPT_PATH" ] && exit 0
 [ ! -f "$TRANSCRIPT_PATH" ] && exit 0
 
-SUMMARY=$(jq -r '
-  select(.type == "assistant")
+# Line by line: a line cut off by a crash must not cost the rest of the session.
+SUMMARY=$(jq -Rr '
+  fromjson? | objects | select(.type == "assistant")
   | .message.content
   | if type == "array" then map(select(.type == "text") | .text) | join(" ") else . end
 ' "$TRANSCRIPT_PATH" 2>/dev/null | jq -Rrs '.[-6000:] | gsub("\n"; " ")')
@@ -52,7 +53,38 @@ ENGRAM_NAMESPACE_MODE="${ENGRAM_NAMESPACE_MODE:-$(config_value namespaceMode)}"
 [ -n "$ENGRAM_NAMESPACE" ] && export ENGRAM_NAMESPACE
 [ -n "$ENGRAM_NAMESPACE_MODE" ] && export ENGRAM_NAMESPACE_MODE
 
-npx -y -p @engram-ai-memory/mcp engram-store-session "Session summary: ${SUMMARY}" ||
+# npx prefers a package found in the current folder, and a project can bring its
+# own copy. So run it from the home folder, after naming the project as the MCP
+# server does. Keep this block in step with packages/cli/templates.
+if [ "${ENGRAM_NAMESPACE_MODE:-project}" = project ] && [ -z "$ENGRAM_NAMESPACE" ]; then
+  CWD=$(pwd -L)
+  PROJECT=""
+  git_cmd=(git)
+  if command -v timeout >/dev/null 2>&1; then git_cmd=(timeout 3 git); fi
+  if common_dir=$("${git_cmd[@]}" -C "$CWD" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) &&
+      [[ "$common_dir" = /* || "$common_dir" = [A-Za-z]:/* ]]; then
+    if [[ $("${git_cmd[@]}" --git-dir "$common_dir" rev-parse --is-bare-repository 2>/dev/null) = true ]]; then
+      PROJECT="$common_dir"
+    elif [[ "$common_dir" = */.git ]]; then
+      PROJECT="${common_dir%/.git}"
+    fi
+  fi
+  if [ -z "$PROJECT" ]; then
+    PROJECT=$("${git_cmd[@]}" -C "$CWD" rev-parse --show-toplevel 2>/dev/null) || PROJECT=""
+  fi
+  if [ -z "$PROJECT" ]; then
+    case "$CWD" in /|"$HOME") PROJECT="" ;; *) PROJECT="$CWD" ;; esac
+    # Git Bash on Windows: name the folder as the MCP server does.
+    if [ -n "$PROJECT" ] && command -v cygpath >/dev/null 2>&1; then
+      PROJECT=$(cygpath -w "$PROJECT")
+      if [[ "$PROJECT" = ?:\\ ]]; then PROJECT=""; fi
+    fi
+  fi
+  export ENGRAM_NAMESPACE_MODE=filter ENGRAM_NAMESPACE="$PROJECT"
+fi
+
+# On stdin: any local user can read command lines with ps.
+printf 'Session summary: %s' "$SUMMARY" | (cd "$HOME" && npx -y -p @engram-ai-memory/mcp engram-store-session) ||
   echo "[engram-store-session] command failed (exit $?)" >&2
 
 exit 0

@@ -418,10 +418,32 @@ if [ -f "$response" ]; then cat "$response"; else printf '{}'; fi
   }
 
   it('keeps the same last 6000 characters in the standalone hook', () => {
-    fs.writeFileSync(path.join(dir, 'npx'), '#!/bin/bash\nprintf "%s" "${!#}" > "$CALLS"\n', { mode: 0o755 });
-    const script = path.join(__dirname, '../../../../scripts/claude-code-hook.sh');
-    expect(execute(script, sessionInput(), false, '', { HOME: dir }).status).toBe(0);
-    expect(fs.readFileSync(calls, 'utf8')).toBe('Session summary: ' + 'x'.repeat(5995) + 'tail ');
+    expect(standalone(sessionInput()).stdin).toBe('Session summary: ' + 'x'.repeat(5995) + 'tail ');
+  });
+
+  function standalone(input: string, env: NodeJS.ProcessEnv = {}) {
+    const home = path.join(dir, 'home');
+    const project = path.join(dir, 'project');
+    fs.mkdirSync(home, { recursive: true });
+    fs.mkdirSync(project, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'npx'), `#!/bin/bash
+jq -Rs --arg cwd "$PWD" --arg argv "$*" '{stdin:., $cwd, $argv, mode:env.ENGRAM_NAMESPACE_MODE, namespace:env.ENGRAM_NAMESPACE}' > "$CALLS"
+`, { mode: 0o755 });
+    const script = path.join(dir, 'in-project.sh');
+    fs.writeFileSync(script, `cd "${project}" && . "${path.join(__dirname, '../../../../scripts/claude-code-hook.sh')}"`);
+    expect(execute(script, input, false, '', { HOME: home, ENGRAM_NAMESPACE: '', ENGRAM_NAMESPACE_MODE: '', ...env }).status).toBe(0);
+    return JSON.parse(fs.readFileSync(calls, 'utf8'));
+  }
+
+  it('runs the standalone writer from the home folder, with the text off argv and the project kept', () => {
+    const project = path.join(fs.realpathSync(dir), 'project');
+    const call = standalone(sessionInput());
+    expect(call).toMatchObject({ cwd: path.join(fs.realpathSync(dir), 'home'), mode: 'filter', namespace: project });
+    expect(call.argv).not.toContain('xxxx');
+    expect(standalone(sessionInput(), { ENGRAM_NAMESPACE: 'mine', ENGRAM_NAMESPACE_MODE: 'isolated' }))
+      .toMatchObject({ mode: 'isolated', namespace: 'mine' });
+    expect(spawnSync('git', ['init', '-q', path.join(dir)], { stdio: 'ignore', timeout: 3000 }).status).toBe(0);
+    expect(standalone(sessionInput())).toMatchObject({ mode: 'filter', namespace: fs.realpathSync(dir) });
   });
 
   it.each([
