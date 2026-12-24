@@ -17,7 +17,7 @@ import { setImmediate as nextTurn } from 'timers/promises';
 import { and, desc, eq, gt, gte, inArray, isNull, like, lt, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
-import { assertSyncText, closeDb, deleteAssembliesForMemories, getDatabaseConnection, getDb, schema, walCheckpoint } from './db/index.js';
+import { assertSyncText, deleteAssembliesForMemories, releaseDatabase, getDatabaseConnection, getDb, schema, walCheckpoint } from './db/index.js';
 import { resolveDbPath } from './db/adapter.js';
 import type { Memory, MemoryType, NewMemory, NewMemoryConnection, NewSession, RelationshipType } from './db/schema.js';
 import {
@@ -465,9 +465,13 @@ export class NeuralBrain {
     return MODEL_DIMENSIONS[model];
   }
 
-  /** Prefer the live store's majority tracked model, or the legacy model for untracked rows. */
+  /**
+   * Prefer the live store's majority tracked model, or the legacy model for untracked rows.
+   * An isolated project without memories starts on the model of the other projects, or the
+   * dashboard and every client that is not bound to it could not find what it stores.
+   */
   private async detectStoredEmbeddingModel(): Promise<string | undefined> {
-    const modelCounts = await getDb()
+    const count = (conditions: SQL[]) => getDb()
       .select({ model: schema.memories.embeddingModel, count: sql<number>`count(*)` })
       .from(schema.memories)
       .where(and(...this.liveConditions(), sql`${schema.memories.embedding} IS NOT NULL`))
@@ -579,7 +583,8 @@ export class NeuralBrain {
     if (this.initialized) return;
     const initStart = Date.now();
 
-    const db = getDb(this.config.dbPath);
+    const db = this.openDb();
+    getDatabaseConnection().users.add(this);
     if (!readEnvString(process.env, 'ENGRAM_EMBEDDING_MODEL')) {
       const storedModel = await this.detectStoredEmbeddingModel();
       if (storedModel && storedModel !== getEmbeddingModelId()) {
@@ -1030,6 +1035,7 @@ export class NeuralBrain {
     const embeddingBuf = packFP16(embedding);
     // No awaits before the transaction: a slow embed must not backdate the
     // memory and its auto-link edges behind another process's sync cursor.
+    this.assertInitialized();
     const now = new Date().toISOString();
     const record: NewMemory = {
       id: uuidv4(),
@@ -1328,10 +1334,14 @@ export class NeuralBrain {
   ): AsyncGenerator<RecallChunk | RecallStreamComplete> {
     this.assertInitialized();
     await this.syncIndexFromStore();
-    yield* this.assembler.recallStream(query, {
+    for await (const chunk of this.assembler.recallStream(query, {
       ...options,
       crossNamespace: this.resolveCrossNamespace(options?.crossNamespace),
-    });
+    })) {
+      yield chunk;
+      // The reader may take its time, and the last step writes.
+      if (chunk.phase !== 'complete') this.assertInitialized();
+    }
   }
 
   /**
@@ -1348,6 +1358,7 @@ export class NeuralBrain {
     const crossNamespace = this.resolveCrossNamespace(options.crossNamespace);
     const topK = options.topK ?? 10;
     if (!(topK >= 1)) return [];
+    this.assertInitialized();
     const exactNamespace = options.global ? null : options.namespace;
     if (exactNamespace !== undefined && !crossNamespace && !this.canAccessNamespace(exactNamespace)) return [];
     const includeGlobal = exactNamespace === undefined && this.namespaceMode === 'filter';
@@ -1492,6 +1503,7 @@ export class NeuralBrain {
         updates.embeddingModel = model;
       }
       const memory = db.update(schema.memories).set({
+      this.assertInitialized();
         ...updates, updatedAt: editedAt(schema.memories.updatedAt, sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`), deviceId: deviceIdForWrite(),
       }).where(and(live, unchangedEmbeddingInputs(existing))).returning().get();
       if (!memory) continue;
@@ -1944,7 +1956,7 @@ export class NeuralBrain {
     const all = 'decay_last_run:all';
     const key = this.namespaceMode === 'none' ? all
       : this.activeNamespace ? `decay_last_run:namespace:${this.activeNamespace}` : 'decay_last_run:null';
-    const db = getDb(this.config.dbPath);
+    const db = this.openDb();
     const policy = db.transaction((tx) => {
       const current = this.getDecayPolicy();
       const now = Date.now();
@@ -2035,7 +2047,7 @@ export class NeuralBrain {
   /** Get the current decay policy configuration. */
   getDecayPolicy(): DecayPolicyConfig {
     const current = this.decayEngine.getPolicy();
-    const stored = getDb(this.config.dbPath).select().from(schema.localMeta)
+    const stored = this.openDb().select().from(schema.localMeta)
       .where(eq(schema.localMeta.key, 'decay_policy')).get();
     if (!stored) return current;
     const persisted = JSON.parse(stored.value) as Partial<DecayPolicyConfig>;
@@ -2050,7 +2062,7 @@ export class NeuralBrain {
   updateDecayPolicy(partial: Omit<Partial<DecayPolicyConfig>, 'consolidation'> & {
     consolidation?: Partial<DecayPolicyConfig['consolidation']>;
   }): void {
-    const db = getDb(this.config.dbPath);
+    const db = this.openDb();
     const policy = db.transaction((tx) => {
       const current = this.getDecayPolicy();
       const merged = mergePolicy({ ...current, ...partial,
@@ -2292,6 +2304,7 @@ export class NeuralBrain {
           const newEmbedding = embeddings[j]!;
           const embeddingBuf = packFP16(newEmbedding);
 
+        this.assertInitialized();
           try {
             this.checkIndexClaimBeforeWrite();
             const updated = db
@@ -2502,7 +2515,7 @@ export class NeuralBrain {
    * Readable before initialize(), because MCP instructions are sent first.
    */
   getPendingUpkeep(): { sessions: number; contradictions: number } {
-    const db = getDb(this.config.dbPath);
+    const db = this.openDb();
     const since = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
     const nightly = db.select().from(schema.localMeta).where(and(gt(schema.localMeta.value, since),
       this.namespaceMode === 'none' ? sql`${schema.localMeta.key} GLOB 'nightly_last_run:*'`
@@ -2638,7 +2651,7 @@ export class NeuralBrain {
     return this.webhookManager;
   }
 
-  /** Gracefully shut down — saves index to disk (if configured) and closes DB. */
+  /** Gracefully shut down — saves index to disk (if configured) and closes DB, unless another brain still uses it. */
   shutdown(): void {
     // Fire plugin onShutdown hooks (sync — we can't await in shutdown)
     void this.pluginRegistry.runHook('onShutdown', {
@@ -2654,7 +2667,7 @@ export class NeuralBrain {
         // Best-effort — don't crash on save failure
       }
     }
-    closeDb();
+    releaseDatabase(this);
     this.initialized = false;
   }
 
@@ -2783,8 +2796,15 @@ export class NeuralBrain {
     if (!this.initialized) {
       throw new Error('NeuralBrain not initialized. Call brain.initialize() first.');
     }
-    // Another brain's shutdown closes the shared connection. Reopen this brain's
-    // own file, or its next statement would open the default database.
-    getDb(this.config.dbPath);
+    // closeDb() closes the shared connection under a running brain. Reopen this
+    // brain's own file, or its next statement would open the default database.
+    this.openDb();
+    getDatabaseConnection().users.add(this);
+  }
+
+  /** This brain's file. Named even when it is the default one: see getDatabase. */
+  private openDb() {
+    getDatabaseConnection({ sqlitePath: this.config.dbPath });
+    return getDb();
   }
 }

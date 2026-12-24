@@ -6,7 +6,7 @@
  * only supported primary backend.
  */
 
-import { getDatabase, closeDatabase, getDialect, schema } from './adapter.js';
+import { getDatabase, closeDatabase, releaseDatabase, getDialect, schema } from './adapter.js';
 import type { DatabaseDialect, AdapterConfig, DatabaseConnection } from './adapter.js';
 
 export type { Memory, NewMemory, MemoryType, RelationshipType, MemoryConnection, NewMemoryConnection, Session, NewSession, ContextAssembly, NewContextAssembly, Webhook, NewWebhook } from './schema.js';
@@ -91,5 +91,5 @@ export function getDataVersion(): number | null {
   }
 }
 
-export { schema, getDatabase, closeDatabase, getDialect };
+export { schema, getDatabase, closeDatabase, releaseDatabase, getDialect };
 export type { DatabaseDialect, AdapterConfig, DatabaseConnection };

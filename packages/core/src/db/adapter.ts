@@ -43,6 +43,8 @@ export interface DatabaseConnection {
    * `device_id` and silently exchanging nothing.
    */
   path: string;
+  /** The brains that use this connection. The last one to shut down closes it. */
+  users: Set<object>;
   /** Close the connection */
   close: () => void;
   /** Force WAL checkpoint so reads see external writes */
@@ -63,6 +65,8 @@ export interface DatabaseConnection {
 
 // Singleton
 let _connection: DatabaseConnection | null = null;
+/** The file whose last brain was shut down, until a database is opened again. */
+let _releasedPath: string | null = null;
 
 /**
  * A path only counts as configured when it is not blank.
@@ -149,8 +153,14 @@ export function getDatabase(configOrPath?: AdapterConfig | string): DatabaseConn
   }
 
   const resolved = resolveConfig(config);
+  // Work that was still running when its brain shut down names no file. It must
+  // fail instead of going on in the default database.
+  if (!config && _releasedPath && !sameFile(resolved.sqlitePath, _releasedPath)) {
+    throw new Error(`The database ${_releasedPath} is closed: its brain was shut down.`);
+  }
 
   _connection = createSqliteConnection(resolved.sqlitePath);
+  _releasedPath = null;
 
   return _connection;
 }
@@ -161,6 +171,17 @@ export function getDatabase(configOrPath?: AdapterConfig | string): DatabaseConn
 export function closeDatabase(): void {
   _connection?.close();
   _connection = null;
+  _releasedPath = null;
+}
+
+/** Close the connection unless another brain of this process still uses it. */
+export function releaseDatabase(user: object): void {
+  if (!_connection) return;
+  _connection.users.delete(user);
+  if (_connection.users.size > 0) return;
+  const { path } = _connection;
+  closeDatabase();
+  _releasedPath = path;
 }
 
 /**
@@ -220,6 +241,7 @@ function createSqliteConnection(dbPath: string): DatabaseConnection {
   return {
     db,
     path: dbPath,
+    users: new Set(),
     close: () => {
       sqlite.close();
     },

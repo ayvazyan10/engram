@@ -5,9 +5,18 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { NeuralBrain } from '../../NeuralBrain.ts';
 import { closeDb, getDatabaseConnection, getDb, schema } from '../index.ts';
 
+const gate = vi.hoisted(() => ({ wait: undefined as Promise<void> | undefined }));
+
 vi.mock('../../embedding/Embedder.ts', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../embedding/Embedder.ts')>(),
-  embed: async () => new Float32Array(384).fill(1),
+  embed: async () => {
+    await gate.wait;
+    return new Float32Array(384).fill(1);
+  },
+  embedBatch: async (texts: string[]) => {
+    await gate.wait;
+    return texts.map(() => new Float32Array(384).fill(1));
+  },
 }));
 
 let home: string;
@@ -53,4 +62,78 @@ it.each(['dbPath', 'ENGRAM_INDEX_PATH'])('expands ~/ for the index file given th
   brain.shutdown();
   expect(fs.existsSync(path.join(home, 'test.db.index'))).toBe(true);
   expect(fs.existsSync('~')).toBe(false);
+});
+
+/** Holds back every embedding until it is released, so that something can happen in between. */
+function holdEmbedding(): () => void {
+  let release!: () => void;
+  gate.wait = new Promise<void>((resolve) => { release = () => { gate.wait = undefined; resolve(); }; });
+  return release;
+}
+
+it('keeps the shared database open for a second brain when the first one shuts down', async () => {
+  const dbPath = path.join(home, 'shared.db');
+  const a = new NeuralBrain({ dbPath, namespaceMode: 'isolated', namespace: 'a' });
+  const b = new NeuralBrain({ dbPath, namespaceMode: 'isolated', namespace: 'b' });
+  await a.initialize();
+  await b.initialize();
+  const { memory } = await b.store({ content: 'Project b ships on Friday.', type: 'semantic' });
+
+  for (const run of [
+    () => b.search('when does project b ship?').then((hits) => hits.length),
+    () => b.recall('when does project b ship?').then((result) => result.memories.length),
+    () => b.updateMemory(memory.id, { content: 'Project b ships on Monday.' }).then(() => 1),
+    () => b.semantic.store({ content: 'Project b has two editors.', concept: 'Editors' }).then(() => 1),
+  ]) {
+    await a.initialize();
+    const release = holdEmbedding();
+    const running = run();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    a.shutdown();
+    release();
+    expect(await running).toBe(1);
+  }
+  expect((await b.stats()).total).toBe(2);
+  expect(fs.existsSync(path.join(home, '.engram'))).toBe(false);
+  b.shutdown();
+});
+
+it('fails a call that is still running when its brain shuts down, without opening another database', async () => {
+  const brain = new NeuralBrain({ dbPath: path.join(home, 'own.db') });
+  await brain.initialize();
+  const { memory } = await brain.store({ content: 'The customer number of Anna is 4711.', type: 'semantic' });
+  for (const run of [
+    () => brain.search('customer number'),
+    () => brain.recall('customer number'),
+    () => brain.explainRecall('customer number'),
+    () => brain.store({ content: 'The customer number of Bert is 4712.' }),
+    () => brain.updateMemory(memory.id, { content: 'The customer number of Anna is 4713.' }),
+    () => brain.reEmbed(false),
+    () => brain.semantic.store({ content: 'Bert pays by card.', concept: 'Payment' }),
+  ]) {
+    await brain.initialize();
+    const release = holdEmbedding();
+    const running = run().then(() => 'answered', () => 'refused');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    brain.shutdown();
+    release();
+    expect(await running).toBe('refused');
+    expect(fs.existsSync(path.join(home, '.engram'))).toBe(false);
+  }
+  // A read that is stopped in the middle of its stream does not reopen anything either.
+  await brain.initialize();
+  const stream = brain.recallStream('customer number');
+  expect((await stream.next()).value).toMatchObject({ phase: 'vector' });
+  brain.shutdown();
+  await expect(stream.next()).rejects.toThrow();
+  expect(() => getDb()).toThrow(/closed/);
+
+  // The next brain, on this or on the default file, starts as usual.
+  await brain.initialize();
+  expect((await brain.stats()).total).toBe(1);
+  brain.shutdown();
+  const other = new NeuralBrain();
+  await other.initialize();
+  expect(getDatabaseConnection().path).toBe(path.join(home, '.engram', 'engram.db'));
+  other.shutdown();
 });
