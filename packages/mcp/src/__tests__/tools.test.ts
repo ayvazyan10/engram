@@ -42,12 +42,9 @@ async function call(name: string, args: Record<string, unknown> = {}): Promise<s
  * rejection. Accept either, but require a failure.
  */
 async function expectToolError(name: string, args: Record<string, unknown>): Promise<void> {
-  try {
-    const result = await client.callTool({ name, arguments: args });
-    expect((result as { isError?: boolean }).isError, `${name} should report an error`).toBe(true);
-  } catch (err) {
-    expect(err).toBeTruthy();
-  }
+  const isError = await client.callTool({ name, arguments: args })
+    .then((result) => (result as { isError?: boolean }).isError, () => true);
+  expect(isError, `${name} should report an error`).toBe(true);
 }
 
 beforeAll(async () => {
