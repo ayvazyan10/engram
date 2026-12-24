@@ -174,11 +174,12 @@ describe('decay and consolidation exclusivity', () => {
     let release!: () => void;
     const result = { scannedCount: 0, archivedCount: 0, archivedIds: [], decayedCount: 0,
       protectedCount: 0, consolidatedCount: 0, newSemanticIds: [], durationMs: 0 };
-    const sweep = vi.spyOn(brain, 'runDecaySweep').mockImplementation(() =>
+    const sweep = vi.spyOn(brain, 'runDecaySweepIfDue').mockImplementation(() =>
       new Promise(resolve => { release = () => resolve(result); }));
     try {
       expect((await putPolicy({ decayIntervalMs: 1000 })).statusCode).toBe(200);
-      await vi.advanceTimersByTimeAsync(1000);
+      // Checks at half the interval; the brain itself knows whether a sweep is due.
+      await vi.advanceTimersByTimeAsync(500);
       expect(sweep).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(2000);
       expect(sweep).toHaveBeenCalledTimes(1);
@@ -189,7 +190,7 @@ describe('decay and consolidation exclusivity', () => {
       await vi.advanceTimersByTimeAsync(0);
       sweep.mockResolvedValue(result);
       await putPolicy({ decayIntervalMs: 2500 });
-      await vi.advanceTimersByTimeAsync(2499);
+      await vi.advanceTimersByTimeAsync(1249);
       expect(sweep).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(1);
       expect(sweep).toHaveBeenCalledTimes(2);

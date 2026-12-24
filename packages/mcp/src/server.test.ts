@@ -104,7 +104,7 @@ afterAll(async () => {
   vi.unstubAllEnvs();
 });
 
-async function store(): Promise<{ id: string; deduplicated: boolean }> {
+async function store(): Promise<{ id: string; deduplicated: boolean; message: string }> {
   const result = await client.callTool({
     name: 'store_memory', arguments: { content: 'The service uses TypeScript', type: 'semantic' },
   });
@@ -117,6 +117,8 @@ it('includes deduplicated in store_memory response text', async () => {
   const second = await store();
   expect(first.deduplicated).toBe(false);
   expect(second).toMatchObject({ id: first.id, deduplicated: true });
+  expect(first.message).toBe('Memory stored successfully');
+  expect(second.message).toMatch(/^Not stored again/);
 });
 
 it('advertises update_memory as a write tool and respects explicit user instructions', async () => {
