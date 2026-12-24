@@ -571,7 +571,7 @@ describeWithPg('SyncEngine — multi-device convergence (Phase 2)', () => {
     const b = device();
     await emptyServer();
     try {
-      insertMemory({ id: 'mem-shared', deviceId: activateDevice(a), content: 'old text', updatedAt: LONG_AGO });
+      insertMemory({ id: 'mem-shared', deviceId: activateDevice(a), content: 'old text', createdAt: LONG_AGO, updatedAt: LONG_AGO });
       await syncAsDevice(a, { syncUrl: lostUrl });
       await syncAsDevice(b, { syncUrl: lostUrl });
       const deviceIdB = activateDevice(b);
