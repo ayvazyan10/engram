@@ -63,26 +63,24 @@ TRANSCRIPT=$(printf '%s' "$INPUT" | jq -er '.transcript_path | if type == "strin
 
 { [ -z "$TRANSCRIPT" ] || [ ! -f "$TRANSCRIPT" ]; } && exit 0
 
-# Concatenate the assistant's text messages, keep the tail (most recent).
-# Line by line: a line cut off by a crash must not cost the whole session.
-SUMMARY=$(jq -Rr '
-  fromjson? | objects | select(.type == "assistant" and .message.role == "assistant")
+# The assistant's text messages, of which the tail (most recent) is kept, as the request body.
+# Line by line: a line cut off by a crash must not cost the whole session. One jq does it all and
+# reads the file itself: raw text on stdin (-R) loses characters at every 4096th byte.
+BODY=$(jq -nc --rawfile transcript "$TRANSCRIPT" --arg ns "$PROJECT" --arg session "${SESSION_ID:-unknown}" '
+  [$transcript | split("\n")[] | fromjson? | objects | select(.type == "assistant" and .message.role == "assistant")
   | .message.content
   | if type == "array" then map(select(.type == "text") | .text
       | if type == "string" then . else error("invalid assistant text") end) | join(" ")
-    elif type == "string" then . else error("invalid assistant content") end
-' "$TRANSCRIPT" | jq -Rrs '.[-6000:] | gsub("\n"; " ")') || exit 0
-
-[ "${#SUMMARY}" -lt 20 ] && exit 0
-
-# jq builds the body, including the namespace selected by the configured mode.
-BODY=$(printf '%s' "Claude Code session ${SESSION_ID:-unknown}: ${SUMMARY}" | jq -Rsc --arg ns "$PROJECT" '
-  {content:., type:"episodic", source:"claude-code", importance:0.3,
-   tags:["session","session-summary","auto-stored","pending-distill"]}
+    elif type == "string" then . else error("invalid assistant content") end | . + "\n"]
+  | add // "" | split("\u0000") | join("") | .[-6000:] | gsub("\n"; " ") | select(length >= 20)
+  | {content:"Claude Code session \($session): \(.)", type:"episodic", source:"claude-code", importance:0.3,
+     tags:["session","session-summary","auto-stored","pending-distill"]}
   + if $ns == "" then {} else {namespace:$ns} end') || exit 0
+[ -n "$BODY" ] || exit 0
+
 # Text and key go through stdin: any local user can read command lines with ps. They go as
 # curl options, because the curl of Git Bash on Windows cannot open /dev/fd/3.
-STATUS=$(jq -Rr '"data-binary = \(@json)",
+STATUS=$(jq -r '"data-binary = \(tojson | @json)",
     (env.ENGRAM_API_KEY // "" | select(. != "") | "header = \("Authorization: Bearer " + . | @json)")' <<<"$BODY" |
   curl -fsS --max-time 5 -o /dev/null -w '%{http_code}' -X POST "${ENGRAM_API}/api/memory" \
     -H "Content-Type: application/json" -K -)

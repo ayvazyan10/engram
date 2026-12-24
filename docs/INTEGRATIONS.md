@@ -383,11 +383,11 @@ In `project` mode the namespace follows the common Git repository or the current
 
 Prompt recall strips `<system-reminder>` blocks. It skips prompts under 12 characters, slash commands, shell passthrough, recognized agent and task wrappers, and prompts of up to five words without a technical marker. In a mapped project it can show code locations even if no memory qualifies. Search hints can show up to three callers per name and recommend `who_calls` for more. With a session ID the server suppresses repeated prompt locations or search names in its in-memory cache. Only indexed projects request that Claude Code load `code_map` up front.
 
-Prompt recall, mirroring and code hints require the running API. These scripts and SessionEnd use `jq` and `curl` and send `ENGRAM_API_KEY` if set. All five scripts use `ENGRAM_API` when set, otherwise the configured API address. They add `localhost`, `127.0.0.1`, `::1` and the configured server address to `no_proxy`, so a proxy from your environment never receives requests meant for that server. See [local logs and network activity](CONFIGURATION.md#cli-packagescli). `engram update` refreshes the existing Claude MCP entry and installed hooks.
+Prompt recall, mirroring and code hints require the running API. These scripts and SessionEnd use `jq` 1.6 or newer and `curl` and send `ENGRAM_API_KEY` if set. All five scripts use `ENGRAM_API` when set, otherwise the configured API address. They add `localhost`, `127.0.0.1`, `::1` and the configured server address to `no_proxy`, so a proxy from your environment never receives requests meant for that server. See [local logs and network activity](CONFIGURATION.md#cli-packagescli). `engram update` refreshes the existing Claude MCP entry and installed hooks.
 
 To remove the mirror manually, delete its `engram-memory-mirror.sh` command from the `PostToolUse` hooks in `~/.claude/settings.json`. A subsequent update reinstalls it if other Engram hooks are still registered. If an older updater omitted the mirror script, the updated SessionStart script invokes the rebuilt CLI’s `refresh-local-integrations` command.
 
-To install the standalone session-summary hook manually, run these commands from the repository root. The script needs `jq` and `npx`.
+To install the standalone session-summary hook manually, run these commands from the repository root. The script needs `jq` 1.6 or newer and `npx`.
 
 ```bash
 # Copy the hook script from the repo

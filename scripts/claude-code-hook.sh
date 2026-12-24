@@ -23,11 +23,13 @@ TRANSCRIPT_PATH=$(echo "$INPUT" | jq -r '.transcript_path // empty')
 [ ! -f "$TRANSCRIPT_PATH" ] && exit 0
 
 # Line by line: a line cut off by a crash must not cost the rest of the session.
-SUMMARY=$(jq -Rr '
-  fromjson? | objects | select(.type == "assistant")
-  | .message.content
-  | if type == "array" then map(select(.type == "text") | .text) | join(" ") else . end
-' "$TRANSCRIPT_PATH" 2>/dev/null | jq -Rrs '.[-6000:] | gsub("\n"; " ")')
+# As a file: raw text on stdin (jq -R) loses characters at every 4096th byte.
+SUMMARY=$(jq -nr --rawfile transcript "$TRANSCRIPT_PATH" '
+  [$transcript | split("\n")[] | fromjson? | objects | select(.type == "assistant")
+  | (.message.content
+    | if type == "array" then map(select(.type == "text") | .text) | join(" ") else . end
+    | if type == "string" then . + "\n" else empty end)?]
+  | add // "" | .[-6000:] | gsub("\n"; " ")' 2>/dev/null) || exit 0
 
 [ ${#SUMMARY} -lt 20 ] && exit 0
 

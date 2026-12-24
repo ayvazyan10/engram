@@ -432,7 +432,8 @@ if [ -f "$response" ]; then cat "$response"; else printf '{}'; fi
     fs.mkdirSync(home, { recursive: true });
     fs.mkdirSync(project, { recursive: true });
     fs.writeFileSync(path.join(dir, 'npx'), `#!/bin/bash
-jq -Rs --arg cwd "$PWD" --arg argv "$*" '{stdin:., $cwd, $argv, mode:env.ENGRAM_NAMESPACE_MODE, namespace:env.ENGRAM_NAMESPACE}' > "$CALLS"
+cat > "$CALLS.stdin"
+jq -n --rawfile stdin "$CALLS.stdin" --arg cwd "$PWD" --arg argv "$*" '{$stdin, $cwd, $argv, mode:env.ENGRAM_NAMESPACE_MODE, namespace:env.ENGRAM_NAMESPACE}' > "$CALLS"
 `, { mode: 0o755 });
     const script = path.join(dir, 'in-project.sh');
     fs.writeFileSync(script, `cd "${project}" && . "${path.join(__dirname, '../../../../scripts/claude-code-hook.sh')}"`);
@@ -693,6 +694,20 @@ esac
     expect(context).toMatch(/The vault code is 4711\.\n\nCode map: vault\.ts$/);
     expect(fs.readFileSync(calls + '.jq', 'utf8')).not.toMatch(/4711|vault\.ts/);
   });
+
+  it.each([['installed', 'мы решили перенести счета в новую очередь '], ['standalone', 'մենք որոշեցինք տեղափոխել հաշիվները '],
+    ['installed', '請求書を新しいキューに移す 🎉 ']])('keeps every character of a long session (%s hook, %s)', (hook, words) => {
+    const text = words.repeat(400);
+    const transcript = path.join(dir, 'transcript');
+    fs.writeFileSync(transcript, JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: text } }) + '\n');
+    const input = JSON.stringify({ cwd: dir, session_id: 'test', transcript_path: transcript });
+    const expected = [...text, ' '].slice(-6000).join('');
+    if (hook === 'standalone') return expect(standalone(input).stdin).toBe('Session summary: ' + expected);
+    const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-session-end.sh', 'http://example', dir);
+    execute(script, input);
+    expect(bodies()[0].content).toBe('Claude Code session test: ' + expected);
+  });
+
 
   it('logs a short phatic prompt without searching', () => {
     const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-recall.sh', 'http://example');

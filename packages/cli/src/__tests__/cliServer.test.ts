@@ -293,6 +293,14 @@ describe('doctor and configure', () => {
     expect(result.output).toContain('5 issue(s) found');
   });
 
+  it('says when jq is too old for the hooks', async () => {
+    fs.mkdirSync(path.join(home, '.claude'));
+    expect((await engram(['doctor'])).output).not.toContain('Install jq');
+    fs.writeFileSync(path.join(bin, 'jq'), '#!/bin/bash\n[ "$1" = --version ] && exec echo jq-1.5\necho "jq: Unknown arguments" >&2; exit 2\n', { mode: 0o755 });
+    expect((await engram(['doctor'])).output).toContain('Install jq 1.6 or newer to enable');
+  });
+
+
   it('writes through a linked config.json', async () => {
     const file = path.join(home, '.engram', 'config.json');
     const dotfile = path.join(home, 'dotfiles.json');

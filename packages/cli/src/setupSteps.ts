@@ -15,6 +15,7 @@
 import fs from 'fs';
 import { withGlobalRules } from '@engram-ai-memory/core/global-rules';
 import path from 'path';
+import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'child_process';
 import { buildStatus, serializeBuildStamp } from './buildState.js';
 import { serverUrl } from './serverControl.js';
@@ -351,8 +352,10 @@ export function setupClaudeCode(
 }
 
 export function restHookDependencyIssue(): string | undefined {
-  const missing = ['jq', 'curl'].filter((cmd) =>
-    spawnSync(cmd, ['--version'], { stdio: 'ignore', timeout: 2000 }).status !== 0);
+  // The hooks read files with --rawfile, which jq has since 1.6.
+  const file = fileURLToPath(new URL('../package.json', import.meta.url));
+  const missing = [['jq 1.6 or newer', 'jq', '-n', '--rawfile', 'file', file, '1'], ['curl', 'curl', '--version']]
+    .filter(([, cmd, ...args]) => spawnSync(cmd!, args, { stdio: 'ignore', timeout: 2000 }).status !== 0).map(([name]) => name);
   return missing.length ? `Install ${missing.join(' and ')} to enable prompt recall, memory mirroring and session-end capture.` : undefined;
 }
 
