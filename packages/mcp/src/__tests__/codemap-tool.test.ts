@@ -20,7 +20,7 @@ import path from 'path';
 import os from 'os';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { codeMapOffer, codeMapInstruction, getCodeMap, refreshCodeMap } from '../codemap-tool.js';
+import { codeMapOffer, codeMapInstruction, getCodeMap, refreshCodeMap, repoPath } from '../codemap-tool.js';
 import { cleanupTestDb } from '../test-helpers/cleanupTestDb.js';
 
 vi.mock('node:child_process', async (original) => ({
@@ -250,6 +250,31 @@ describe('indexed repository', () => {
     })).text) as { id: string; codeRefsError?: string };
     expect(outside.codeRefsError).toMatch(/must name files of this project/);
     await call('forget', { ids: [outside.id] });
+  });
+
+  it('knows a file of the project by its path in a linked worktree (B2-03)', async () => {
+    const root = path.join(fs.realpathSync(tmpDir), 'worktree-project');
+    const git = (...args: string[]) => execFileSync('git', ['-C', root, '-c', 'user.name=x', '-c', 'user.email=x@example.invalid', ...args], { stdio: 'ignore' });
+    fs.mkdirSync(path.join(root, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'src/auth.ts'), 'export function validateToken() {}\n');
+    git('init'); git('add', '-A'); git('commit', '-m', 'x');
+    const inside = path.join(root, '.claude/worktrees/fix');
+    const beside = path.join(fs.realpathSync(tmpDir), 'worktree-beside');
+    git('worktree', 'add', '-b', 'one', inside); git('worktree', 'add', '-b', 'two', beside);
+    const foreign = path.join(root, 'vendor/other');
+    fs.mkdirSync(foreign, { recursive: true });
+    execFileSync('git', ['init', foreign], { stdio: 'ignore' });
+    // The project's namespace is its folder, or a name the user chose.
+    for (const namespace of [root, 'worktree-name']) {
+      await getCodeMap().index({ root, namespace });
+      for (const checkout of [root, inside, beside]) {
+        expect(repoPath(namespace, path.join(checkout, 'src/auth.ts'))).toBe('src/auth.ts');
+        expect(repoPath(namespace, path.join(checkout, 'src/new/file.ts'))).toBe('src/new/file.ts');
+        expect(repoPath(namespace, checkout)).toBe('.');
+      }
+      expect(repoPath(namespace, path.join(foreign, 'src/auth.ts'))).toBe('vendor/other/src/auth.ts');
+      expect(repoPath(namespace, '/etc/hosts')).toMatch(/^\.\.\//);
+    }
   });
 
   it('outline returns the project without a path and a file with one', async () => {

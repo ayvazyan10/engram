@@ -2101,7 +2101,7 @@ Set `ENGRAM_CODEMAP=1` in the MCP server environment. Fresh CLI setup enables it
 
 Use only the documented keys. Depths and limits are integers. All operations accept `memory_limit` (0–10, default 3). Results include `memories` with previews of up to 160 characters and `moreMemories` when additional matches remain. Set `memory_limit` to 0 to skip the lookup. For symbol queries, matching symbol references precede file-level matches. Within each group explicit links come first, then memories with a newer text.
 
-Paths may also be absolute or start with `./`. `truncated: true` means that more nodes depend on the target than the answer lists. An unknown target comes with a `message` saying that it is not in the code map.
+Paths may also be absolute or start with `./`. An absolute path into a linked worktree of the project means the same file in the indexed checkout. `truncated: true` means that more nodes depend on the target than the answer lists. An unknown target comes with a `message` saying that it is not in the code map.
 
 With the same flag, `store_memory` accepts up to 20 `code_refs`, each with a nonempty repository-relative `path` and optional `symbol`. A path outside the project is reported in `codeRefsError`. For example, link a decision to the function it concerns.
 

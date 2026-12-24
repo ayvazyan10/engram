@@ -122,11 +122,29 @@ function slim(n: CodeNodeRef, omitPath = false) {
   };
 }
 
-/** A path as the map stores it: relative to the project root. A symbol name comes back unchanged. */
+/** The checkout a path lies in, and the main folder of its repository. They differ in a linked worktree. */
+function checkoutOf(file: string): { top: string; repo: string } | undefined {
+  for (let top = file; ; top = path.dirname(top)) {
+    const git = path.join(top, '.git');
+    if (fs.existsSync(git)) {
+      const linked = fs.statSync(git).isFile() && /^gitdir: (.+)[/\\]worktrees[/\\][^/\\]+$/.exec(fs.readFileSync(git, 'utf8').trim())?.[1];
+      if (!linked) return { top, repo: top };
+      const common = path.resolve(top, linked);
+      return { top, repo: path.basename(common) === '.git' ? path.dirname(common) : common };
+    }
+    if (top === path.dirname(top)) return undefined;
+  }
+}
+
+/** A path as the map stores it: relative to the project root, also from a linked worktree. A symbol name comes back unchanged. */
 export function repoPath(namespace: string, name: string): string {
   if (path.isAbsolute(name)) {
     const root = CodeMap.projectCounts(mapPath(), namespace)?.root ?? namespace;
-    return path.relative(root, name).split(path.sep).join('/') || '.';
+    const mapped = checkoutOf(root);
+    const given = checkoutOf(name);
+    const file = mapped && given?.repo === mapped.repo
+      ? path.join(mapped.top, path.relative(given.top, name)) : name;
+    return path.relative(root, file).split(path.sep).join('/') || '.';
   }
   return /^\.\.?\//.test(name) ? path.posix.normalize(name) : name;
 }
