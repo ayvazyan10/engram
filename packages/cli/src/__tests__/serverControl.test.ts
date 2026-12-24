@@ -16,6 +16,7 @@ import {
   awaitServerHealthy,
   verifyServer,
   restartObstacle,
+  staleServerPids,
 } from '../serverControl.js';
 
 /** Listen on an ephemeral port and resolve with the port + a closer. */
@@ -277,6 +278,30 @@ describe('restartObstacle where the system does not show the environment of a pr
   it('takes silence for no answer, not for "no key needed"', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('fetch failed')));
     expect(await restartObstacle(null, {}, config)).toMatch(/does not answer on :4980.*may need an API key/);
+  });
+});
+
+describe.runIf(process.platform === 'linux' || process.platform === 'darwin')('staleServerPids', () => {
+  it('finds the servers that are older than their build, and only those', async () => {
+    const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "engram stale's ")));
+    try {
+      const script = path.join(repo, 'packages/mcp/dist/server.js');
+      fs.mkdirSync(path.dirname(script), { recursive: true });
+      fs.mkdirSync(path.join(repo, 'apps/server/dist'), { recursive: true });
+      for (const file of [script, path.join(repo, 'apps/server/dist/index.js')]) fs.writeFileSync(file, 'setInterval(() => {}, 1000)');
+      const server = track(spawn('node', ['--no-warnings', script, '--stdio']));
+      const other = track(spawn('node', [path.join(repo, 'apps/server/dist/index.js')]));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const built = (ms: number) => fs.utimesSync(script, new Date(Date.now() + ms), new Date(Date.now() + ms));
+      built(-60_000);
+      expect(staleServerPids(repo)).toEqual([]);
+      built(60_000);
+      expect(staleServerPids(repo)).toEqual([server.pid]);
+      expect(staleServerPids(repo, server.pid)).toEqual([]);
+      expect(other.exitCode).toBeNull();
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
   });
 });
 

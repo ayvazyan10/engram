@@ -281,6 +281,7 @@ describe('start and stop', () => {
     expect(status.output).toContain(`(PID ${pid})`);
     const updated = await engram(['update']);
     expect(updated.status, updated.output).toBe(0);
+    expect(updated.output).not.toContain('Could not check');
     expect(alive(pid)).toBe(false);
     const next = serverPid();
     const stopped = await engram(['stop']);

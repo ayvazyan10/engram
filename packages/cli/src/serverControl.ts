@@ -11,13 +11,29 @@ import fs, { statSync } from 'fs';
 import childProcess, { execFileSync } from 'child_process';
 import type { ChildProcess } from 'child_process';
 
+/** What `ps -eo pid=,etime=,args=` prints, read from /proc: small containers have no ps. */
+function linuxProcesses(): string {
+  const uptime = Number(fs.readFileSync('/proc/uptime', 'utf8').split(' ')[0]);
+  return fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name)).flatMap((pid) => {
+    try {
+      const args = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ').trimEnd();
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+      // The 22nd field: when it started, in hundredths of a second since the computer did.
+      const seconds = Math.max(0, uptime - Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]) / 100);
+      return [`${pid} ${Math.floor(seconds / 60)}:${Math.floor(seconds % 60)} ${args}`];
+    } catch {
+      return []; // It ended meanwhile.
+    }
+  }).join('\n');
+}
+
 /** Direct node invocations of the checkout's entrypoints that predate their build. */
 export function staleServerPids(repoPath: string, restartedPid?: number): number[] {
   if (process.platform !== 'linux' && process.platform !== 'darwin') return [];
   const scripts = ['packages/mcp/dist/server.js', 'apps/server/dist/index.js'].map(
     script => path.resolve(repoPath, script),
   );
-  const output = execFileSync('ps', ['-eo', 'pid=,etime=,args=', '-ww'], {
+  const output = process.platform === 'linux' ? linuxProcesses() : execFileSync('ps', ['-eo', 'pid=,etime=,args=', '-ww'], {
     encoding: 'utf8', timeout: 1500, maxBuffer: 16 * 1024 * 1024,
   });
   const now = Date.now();
