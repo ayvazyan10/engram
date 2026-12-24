@@ -325,7 +325,7 @@ Store a new memory. The brain automatically:
 - **Auto-extracts** a concept label if none provided
 - **Contradiction detection** — returns heuristic candidates for verification
 
-The Claude Code PostToolUse hook posts semantic memories with source `claude-code`, the `memory-file` and `memory-file:<basename>` tags, and the file path relative to `~/.claude/projects/` (or `$CLAUDE_CONFIG_DIR/projects/`) in `metadata.claudeMemoryFile`. Saving the same file in the same namespace replaces its content and returns the existing memory ID with `deduplicated: true`.
+The Claude Code PostToolUse hook posts semantic memories with source `claude-code`, the `memory-file` and `memory-file:<basename>` tags, and the file path relative to `~/.claude/projects/` in `metadata.claudeMemoryFile`. For another account folder (`CLAUDE_CONFIG_DIR`) that is the whole path, so two accounts never share a record. Saving the same file in the same namespace replaces its content and returns the existing memory ID with `deduplicated: true`.
 
 **Request body**
 

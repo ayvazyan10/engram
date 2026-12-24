@@ -200,5 +200,24 @@ describe('the programs of the plugin hooks', () => {
     expect((await rows()).map((row) => row.namespace)).toEqual([project, null, project]);
   });
 
+  it('keep the memory files of two Claude accounts apart', async () => {
+    const env = { ENGRAM_NAMESPACE: 'test' };
+    program('store-memory-file.js', home, write('.claude', 'Private: short answers.'), env);
+    const second = { ...env, CLAUDE_CONFIG_DIR: path.join(home, 'accounts/work') + '/' };
+    const work = write('accounts/work', 'Work: invoices go to the blue queue.');
+    program('store-memory-file.js', home, work, second);
+    program('store-memory-file.js', home, write('accounts/work', 'Work: invoices go to the red queue.'), second);
+    // The ordinary folder keeps its key, also when it is named explicitly.
+    program('store-memory-file.js', home, write('.claude', 'Private: long answers.'), { ...env, CLAUDE_CONFIG_DIR: path.join(home, '.claude') });
+    expect(await rows()).toEqual([
+      { namespace: 'test', content: 'Private: long answers.', key: '-work/memory/deploy.md' },
+      { namespace: 'test', content: 'Work: invoices go to the red queue.', key: work },
+    ]);
+  });
 
+  it.each([['accounts/work', ''], ['client/projects/app', 'accounts/work']])(
+    'leave a file in %s alone with CLAUDE_CONFIG_DIR=%s', (folder, configDir) => {
+      program('store-memory-file.js', home, write(folder, 'No memory of Claude Code.'), { CLAUDE_CONFIG_DIR: configDir && path.join(home, configDir) });
+      expect(fs.existsSync(path.join(home, 'memory.db'))).toBe(false);
+    });
 });

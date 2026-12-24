@@ -34,13 +34,17 @@ CONFIG_DIR=$CLAUDE_CONFIG_DIR
 # Windows paths arrive with backslashes.
 [[ "$FILE" = [A-Za-z]:* ]] && { FILE=${FILE//\\//}; CONFIG_DIR=${CONFIG_DIR//\\//}; }
 CONFIG_DIR=${CONFIG_DIR%/}
-if [ -n "$CONFIG_DIR" ] && [[ "$FILE" = "$CONFIG_DIR"/projects/* ]]; then
-  MEMORY_FILE=${FILE#"$CONFIG_DIR"/projects/}
+home=$HOME
+command -v cygpath >/dev/null 2>&1 && home=$(cygpath -m "$HOME")
+if [ -n "$CONFIG_DIR" ] && [ "$CONFIG_DIR" != "$home/.claude" ] && [[ "$FILE" = "$CONFIG_DIR"/projects/* ]]; then
+  # Another account than ~/.claude can have a file of the same name for the same project: keep the whole path.
+  MEMORY_FILE=$FILE
+  [[ "${FILE#"$CONFIG_DIR"/projects/}" =~ ^[^/]+/memory/[^/]*\.md$ ]] || exit 0
 else
   [[ "$FILE" = */.claude/projects/* ]] || exit 0
   MEMORY_FILE=${FILE##*/.claude/projects/}
+  [[ "$MEMORY_FILE" =~ ^[^/]+/memory/[^/]*\.md$ ]] || exit 0
 fi
-[[ "$MEMORY_FILE" =~ ^[^/]+/memory/[^/]*\.md$ ]] || exit 0
 BASENAME=${FILE##*/}
 [ "$BASENAME" != MEMORY.md ] && [ -f "$FILE" ] && [ ! -L "$FILE" ] || exit 0
 

@@ -907,7 +907,17 @@ esac
     execute(path.join(dir, 'in-dir.sh'), JSON.stringify({ cwd: dir, tool_input: { file_path: absolute ? real : file } }), false, '',
       { CLAUDE_CONFIG_DIR: absolute && configDir ? path.join(dir, configDir) : configDir });
     if (absolute && !configDir) expect(fs.existsSync(calls)).toBe(false);
-    else expect(bodies()[0].metadata).toEqual({ claudeMemoryFile: 'C--work/memory/deploy.md' });
+    // Another account can have a file of the same name for the same project.
+    else expect(bodies()[0].metadata).toEqual({ claudeMemoryFile: configDir ? (absolute ? real : file.replaceAll('\\', '/')) : 'C--work/memory/deploy.md' });
+  });
+
+  it('keeps the records of the ordinary account when its folder is named explicitly', () => {
+    const memory = path.join(dir, '.claude/projects/-work/memory/deploy.md');
+    fs.mkdirSync(path.dirname(memory), { recursive: true });
+    fs.writeFileSync(memory, 'Deploys go through the release branch.');
+    const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-memory-mirror.sh', 'http://example', dir);
+    execute(script, JSON.stringify({ cwd: dir, tool_input: { file_path: memory } }), false, '', { HOME: dir, CLAUDE_CONFIG_DIR: path.join(dir, '.claude/') });
+    expect(bodies()[0].metadata).toEqual({ claudeMemoryFile: '-work/memory/deploy.md' });
   });
 
   it('names a folder outside git as the MCP server does on Windows', () => {
