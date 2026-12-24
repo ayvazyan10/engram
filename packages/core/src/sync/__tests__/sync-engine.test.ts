@@ -553,6 +553,38 @@ describeWithPg('SyncEngine — multi-device convergence (Phase 2)', () => {
     }
   });
 
+  it.each([
+    ['by a newer memory alone', 0],
+    // The last push before the backup was made while the clock ran ahead.
+    ['whose last push has a time that is still to come', 2 * 3_600_000],
+  ])('notices a restored backup %s', async (_name, ahead) => {
+    const a = device();
+    insertMemory({ id: 'mem-old', deviceId: activateDevice(a), content: 'as in the backup' });
+    await syncAsDevice(a);
+    activateDevice(a);
+    getDb().update(schema.syncState).set({ lastPushAt: new Date(Date.now() + ahead).toISOString() }).run();
+    closeDatabase();
+    const backup = fs.readFileSync(a.dbPath);
+
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    activateDevice(a);
+    getDb().update(schema.memories).set({ content: 'edited after the backup', updatedAt: new Date().toISOString() }).run();
+    await syncAsDevice(a);
+    closeDatabase();
+    for (const suffix of ['-wal', '-shm']) fs.rmSync(a.dbPath + suffix, { force: true });
+    fs.writeFileSync(a.dbPath, backup);
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await syncAsDevice(a);
+      activateDevice(a);
+      expect(readMemory('mem-old')?.content).toBe('edited after the backup');
+      expect(warn).toHaveBeenCalledOnce();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('syncs while another process keeps storing related memories', async () => {
     const a = device();
     const b = device();
@@ -625,6 +657,33 @@ describeWithPg('SyncEngine — multi-device convergence (Phase 2)', () => {
     await syncAsDevice(b);
     activateDevice(b);
     expect(readMemory('mem-ahead')?.content).toBe('npm run release');
+  });
+
+  it.each(['corrected', 'forgotten'])('keeps what an earlier version %s after the clock was put right, and sends it', async (how) => {
+    const [a, b] = [device(), device()];
+    const ahead = new Date(Date.now() + 2 * 3_600_000).toISOString();
+    insertMemory({ id: 'mem-ahead', deviceId: activateDevice(a), content: 'npm run deploy:old', createdAt: ahead, updatedAt: ahead });
+    await syncAsDevice(a);
+    activateDevice(a);
+    // 0.20 and 0.21.0 stamped an edit with the time of the clock, here earlier than the memory itself.
+    const now = new Date().toISOString();
+    getDb().update(schema.memories).set({ updatedAt: now, ...(how === 'corrected' ? { content: 'npm run release' } : { archivedAt: now }) }).run();
+    getDb().update(schema.syncState).set({ lastPushAt: now }).run();
+    const expected = how === 'corrected' ? { content: 'npm run release', archivedAt: null } : { archivedAt: now };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await syncAsDevice(a);
+      activateDevice(a);
+      expect(readMemory('mem-ahead')).toMatchObject(expected);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+    // The other computer already had the old copy.
+    insertMemory({ id: 'mem-ahead', deviceId: (activateDevice(b), 'device-of-a'), content: 'npm run deploy:old', createdAt: ahead, updatedAt: ahead });
+    await syncAsDevice(b);
+    activateDevice(b);
+    expect(readMemory('mem-ahead')).toMatchObject(expected);
   });
 
   it('does not take a correction that an earlier version stamped with the older time for a restored backup', async () => {

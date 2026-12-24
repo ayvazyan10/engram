@@ -21,7 +21,7 @@
  * which live entirely outside this class.
  */
 
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { getDb, schema } from '../db/index.js';
 import type { MemoryConnection } from '../db/schema.js';
 import type { PgMemory, PgMemoryConnection, PgSession } from '../db/pg/schema.js';
@@ -34,7 +34,7 @@ import { getDeviceId, resetDeviceId } from './deviceId.js';
 import {
   computeSyncId, migrateLegacySyncState, pullCursorWithOverlap, readCursor, writeCursor,
 } from './cursor.js';
-import { shouldApplyPulledRow } from './conflict.js';
+import { editedAt, shouldApplyPulledRow } from './conflict.js';
 import { PgSyncClient } from './PgSyncClient.js';
 import { EncryptionManager } from './encryption.js';
 import {
@@ -398,13 +398,19 @@ export class SyncEngine {
    *
    * A newer row from before our last push is no such sign. This database sent
    * it, so its own older one is an edit made after a clock that ran ahead was
-   * put right, stamped by a version without `editedAt`.
+   * put right, stamped by a version without `editedAt`. A push time still to
+   * come is from such a clock itself and says nothing (see `doPush`).
    */
   private async detectRestoredBackup(): Promise<void> {
     const remote = await this.pgClient!.listOwnRevisions(this.deviceId);
-    const { id, updatedAt } = schema.memories;
+    const { id, createdAt, updatedAt, deviceId } = schema.memories;
+    // Such an edit can even be stamped earlier than the memory itself. Then it is surely
+    // the later version: stamped after the first one, it wins here and in Postgres.
+    this.db.update(schema.memories).set({ updatedAt: editedAt(createdAt, sql`${updatedAt}`) })
+      .where(and(eq(deviceId, this.deviceId), lt(updatedAt, createdAt))).run();
     const local = new Map(this.db.select({ id, updatedAt }).from(schema.memories).all().map((row) => [row.id, row.updatedAt]));
-    const lastPushAt = readCursor(this.db, this.syncId)?.lastPushAt ?? '';
+    const pushedAt = readCursor(this.db, this.syncId)?.lastPushAt ?? '';
+    const lastPushAt = pushedAt > new Date().toISOString() ? '' : pushedAt;
     if (remote.every((row) => {
       const ours = local.get(row.id);
       return ours !== undefined && (ours >= row.updatedAt || row.updatedAt <= lastPushAt);
