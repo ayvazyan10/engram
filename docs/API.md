@@ -559,6 +559,9 @@ Archive many memories at once.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `ids` | string[], 1–1000 items | yes | Memory IDs |
+| `keep` | string[] | — | For each of `ids`, in the same order, the memory kept instead of it |
+
+With `keep`, an id is archived only while the memory kept instead is still there, so the last copy of a pair is never lost. The ids left alone for that reason come back in `refused`. Another number of entries than `ids` answers `400`.
 
 `ids` must be an array of non-empty strings, and no other key is accepted — both are enforced before schema coercion, so `{"ids":"abc"}` is a `400` rather than three phantom archives.
 
@@ -574,7 +577,7 @@ Unknown or already-archived ids are counted as not archived and fire no webhook.
 { "error": "Bad Request", "message": "'ids' must be an array." }
 ```
 ```json
-{ "error": "Bad Request", "message": "Unknown property: foo. Allowed: ids." }
+{ "error": "Bad Request", "message": "Unknown property: foo. Allowed: ids, keep." }
 ```
 
 ---
@@ -637,7 +640,7 @@ Omit both project fields for all results allowed by the brain's current scope. S
 
 Assemble working memory for a query and return formatted context for the client. Recall starts with up to 20 eligible hits by default (up to 80 with filters) and expands the first 10 through two levels of the graph. The default cosine threshold is 0.3. With hybrid search enabled, keyword matches can also qualify.
 
-The [context assembler](ARCHITECTURE.md#context-assembler-contextassembler) ranks candidates by retrieval relevance, recency of the text, stored importance and access frequency. It skips duplicate text. It keeps the first hit even if it exceeds the token budget, then skips entries that do not fit. By default, recall updates access statistics and records the context assembly.
+The [context assembler](ARCHITECTURE.md#context-assembler-contextassembler) ranks candidates by retrieval relevance, recency of the text, stored importance and access frequency. It skips a memory that says the same as one before it. It keeps the first hit even if it exceeds the token budget, then skips entries that do not fit. By default, recall updates access statistics and records the context assembly.
 
 **Request body**
 
@@ -742,7 +745,7 @@ Preview the context assembled before `onRecall` plugins can modify it, with rank
 
 `items` are in score order; `rank` starts at 1. Included items have a one-based `position` in the context text (knowledge, patterns, then events; score order within each section). `offset` is the zero-based JavaScript string offset (UTF-16 code units) of the item's bullet in `context`. Both are null for omitted items. `via: 'vector'` includes hybrid retrieval hits when enabled; `graph` identifies expansion-only hits.
 
-`chars` counts the rendered summary, or content when summary is null; `tokens = ceil(chars / 4)`. `budget.usedTokens = ceil(sum of included chars / 4)`, excluding headings, citations and other formatting, exactly as recall budgets today. Recall always includes its top memory, so used tokens can exceed the requested budget. Oversized later items get `included: false, reason: 'over_budget'`; smaller lower-ranked items may still fit. With filters, recall also caps inclusion at its existing topK of 20; candidates beyond that cap are omitted without an over-budget reason. `candidates` counts all scored candidates after filters, before budget/topK selection. No matches returns empty context/items and zero used tokens/candidates.
+`chars` counts the summary, or content when summary is null, with [the name](ARCHITECTURE.md#what-a-memory-says) recall puts before it; `tokens = ceil(chars / 4)`. `budget.usedTokens = ceil(sum of included chars / 4)`, excluding headings, citations and other formatting, exactly as recall budgets today. Recall always includes its top memory, so used tokens can exceed the requested budget. Oversized later items get `included: false, reason: 'over_budget'`; smaller lower-ranked items may still fit. With filters, recall also caps inclusion at its existing topK of 20; candidates beyond that cap are omitted without an over-budget reason. `candidates` counts all scored candidates after filters, before budget/topK selection. No matches returns empty context/items and zero used tokens/candidates.
 
 **Errors:** `400` for malformed or unknown body fields, conflicting project filters, or isolated-mode cross-namespace access; `401` for missing/invalid authentication when configured; `429` when rate limited.
 
@@ -1501,6 +1504,7 @@ type MemoryLite = {
 type PairItem = {
   kind: 'pair'; a: MemoryLite; b: MemoryLite;
   edgeId: string; strength: number; sharedWordRatio: number;
+  identical: boolean; // same name and text, compared unmasked
 };
 type SingleItem = {
   kind: 'single'; memory: MemoryLite; retention: number;
@@ -1513,7 +1517,7 @@ type SingleItem = {
 ```
 
 - `contradictions`: confirmed unresolved `contradicts` edges, ordered by edge ID.
-- `duplicates`: existing live `relates_to` edges with strength >= 0.95, ordered by edge ID; no new similarity computation. `sharedWordRatio` is the intersection/union of lowercase word sets in the masked content (0 for empty sets).
+- `duplicates`: existing live `relates_to` edges with strength >= 0.95 whose memories are still that similar, ordered by edge ID. `strength` is the similarity of their current vectors, so a memory that was rewritten leaves the queue; the stored strength counts when the vectors cannot be compared. `sharedWordRatio` is the intersection/union of lowercase word sets in the masked content (0 for empty sets).
 - `fading`: not protected by the current decay policy, importance >= 0.6, and server retention < twice `archiveThreshold`; importance descending, then memory ID.
 - `secrets`: at least one finding in content, concept, or summary, ordered by memory ID. Findings use UTF-16 offsets into the **original** field, with exclusive `end` and `length = end - start`.
 
@@ -2072,15 +2076,15 @@ For `search_memory` and `recall_context`, `since` and `until` are inclusive on t
 
 | Tool | Parameters | Returns |
 |---|---|---|
-| `store_memory` | `content` nonempty string; `type?` memory type (semantic; episodic memories fade and are archived when nobody recalls them), `source?`, `concept?`, `sessionId?`, `namespace?` strings, `tags?` string[], `importance?` number 0–1 (same defaults as REST store), `global?` boolean, `code_refs?` array with `ENGRAM_CODEMAP=1` (see [MCP code map](#mcp-code-map)) | `{ id, type, importance, deduplicated, message, contradictionCandidates?, codeRefsError? }`. Global true overrides namespace; conflicting writes are refused in isolated mode. Candidates have `count` and `items` with `existingMemoryId`, `content` (first 500 characters), `createdAt`, `contentUpdatedAt?`, `confidence`, signal names and `suggestedStrategy`. A text that is stored again (`deduplicated: true`) names the conflicts that are still open. |
+| `store_memory` | `content` nonempty string; `type?` memory type (semantic; episodic memories fade and are archived when nobody recalls them), `source?`, `concept?`, `sessionId?`, `namespace?` strings, `tags?` string[], `importance?` number 0–1 (same defaults as REST store), `global?` boolean, `code_refs?` array with `ENGRAM_CODEMAP=1` (see [MCP code map](#mcp-code-map)) | `{ id, type, importance, deduplicated, message, contradictionCandidates?, codeRefsError? }`. Global true overrides namespace; conflicting writes are refused in isolated mode. Candidates have `count` and `items` with `existingMemoryId`, `concept?`, `content` (first 500 characters), `createdAt`, `contentUpdatedAt?`, `confidence`, signal names and `suggestedStrategy`. A text that is stored again (`deduplicated: true`) names the conflicts that are still open. |
 | `update_memory` | `id` string (full ID or unique prefix ≥ 8 characters), plus at least one of `content?` nonempty string, `importance?` number 0–1, `tags?` string[], `concept?` string | `{ id, content, importance, tags, concept, message }` with the replacement values and parsed tags |
-| `search_memory` | `query` string, or a memory ID or its first 8 characters to read that memory in full; `topK?` or its alias `limit?` (integer 1–50, default 10, `topK` wins), `threshold?` number 0–1 (0.45, hybrid keyword matches may score lower), `types?` memory type[], `since?`, `until?` ISO date-time strings with timezone, `tags?` string[], `crossNamespace?` boolean (false) | `{ count, results }`. Each hit has `id`, `type`, `content` (first 500 characters), `summary`, `importance`, `source`, `createdAt` and, when the text is from another date, `contentUpdatedAt`. |
-| `recall_context` | `query` string; `maxTokens?` integer 100–8000 (2000), `types?` memory type[], `sources?`, `tags?` string[], `since?`, `until?` ISO date-time strings with timezone, `crossNamespace?`, `progressive?` booleans (false) | Formatted context text, or `No relevant memories found.` Progressive mode assembles the final text from streaming recall. |
+| `search_memory` | `query` string, or a memory ID or its first 8 characters to read that memory in full; `topK?` or its alias `limit?` (integer 1–50, default 10, `topK` wins), `threshold?` number 0–1 (0.45, hybrid keyword matches may score lower), `types?` memory type[], `since?`, `until?` ISO date-time strings with timezone, `tags?` string[], `crossNamespace?` boolean (false) | `{ count, results }`. Each hit has `id`, `type`, `content` (first 500 characters), `summary`, `importance`, `source`, `createdAt` and, when the text is from another date, `contentUpdatedAt`. `concept` is [the name](ARCHITECTURE.md#what-a-memory-says) when the text does not begin with it, `namespace` the project (null: global) when several are searched. |
+| `recall_context` | `query` string; `maxTokens?` integer 100–8000 (2000), `types?` memory type[], `sources?`, `tags?` string[], `since?`, `until?` ISO date-time strings with timezone, `crossNamespace?`, `progressive?` booleans (false) | Formatted context text, or `No relevant memories found.` A named memory reads `name: text`; when several projects are read, its project follows the date. Progressive mode assembles the final text from streaming recall. |
 | `add_knowledge` | `concept`, `content` strings; `tags?` string[], `importance?` number 0–1 (0.7) | `{ id, concept, message }` for a semantic memory |
 | `forget` | `ids` string[] (full IDs or unique prefixes ≥ 8 characters), `reason?` string (reported as `not specified` if omitted) | `{ archived, notFound, reason, message }`. Valid IDs are archived once. Missing or ambiguous IDs set `isError`. |
-| `list_tags` | `tag?` string, `limit?` number 1–200 (50) | Tag cloud `{ count, tags: [{ tag, count }], message }`. With a tag: `{ tag, count, memories }` with `id`, `type`, `content` (first 200 characters), `importance`, `source`. |
+| `list_tags` | `tag?` string, `limit?` number 1–200 (50) | Tag cloud `{ count, tags: [{ tag, count }], message }`. With a tag: `{ tag, count, memories }` with `id`, `type`, `concept?`, `namespace?`, `content` (first 200 characters), `importance`, `source`. |
 | `tag_memory` | `memoryId`, `tag` strings; `action?` string (`add` by default, or `remove`) | `{ id, tags, message }` |
-| `get_contradiction_tasks` | `limit?` integer 1–100 (5) | `{ tasks }` with `source` and `target` (`id`, `content` up to 6000 characters, `truncated`, `createdAt`, `contentUpdatedAt?`, `source`), `confidence`, signal names and optional `suggestedStrategy` |
+| `get_contradiction_tasks` | `limit?` integer 1–100 (5) | `{ tasks }` with `source` and `target` (`id`, `concept?`, `namespace?` in mode `none`, `content` up to 6000 characters, `truncated`, `createdAt`, `contentUpdatedAt?`, `source`), `confidence`, signal names and optional `suggestedStrategy` |
 | `complete_contradiction_check` | `sourceId`, `targetId` nonempty strings, `verdict` string (`contradiction` or `none`), `strategy?` resolution strategy (only with `contradiction`) | `{ sourceId, targetId, verdict, resolution? }`; `resolution` has `resolved`, `keptId?`, `archivedId?` |
 | `get_distill_tasks` | `limit?` integer 1–100 (20) | Text with a JSON array of `{ id, date, namespace, content }` (up to 6000 characters each), or `No pending sessions to distill.` |
 | `complete_distill` | `id` full raw session memory ID returned by `get_distill_tasks`, `facts` array (0–100). Each fact takes nonblank `content` string, `type?` memory type (semantic), `importance?` number 0–1, `tags?` string[], `global?` boolean. | `{ id, storedIds, discardedIds, archived: true, message }`. Stores facts before archiving the pending session. An empty array archives it without facts. If a later fact fails, earlier writes may remain and the session stays pending. |

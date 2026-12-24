@@ -114,7 +114,7 @@ await brain.initialize();  // loads the vector index and knowledge graph
 await brain.store({ content, type, concept, tags, importance });
 const result = await brain.recall(query, { maxTokens: 2000 });
 const memories = await brain.search(query, { topK: 10 });
-await brain.forget(id);
+await brain.forget(id);  // forget(id, keptId) archives only while the memory kept instead is there
 const consolidated = await brain.consolidate(3, 0.6);  // episodic → semantic
 const stats = await brain.stats();
 ```
@@ -128,13 +128,13 @@ Search defaults to a cosine threshold of 0.45. Hybrid keyword matches can score 
 `brain.store()` applies these operations to a new memory:
 
 1. **Embed** — build the embedding text for the memory type and generate a vector in the active model’s dimension.
-2. **Index** — add the new vector and graph node. An eligible near-duplicate in the same namespace and type can instead merge tags and importance into the existing record.
+2. **Index** — add the new vector and graph node. A memory of the same namespace and type that [says the same](#what-a-memory-says) can instead merge tags and importance into the existing record.
 3. **Auto-link** — select up to three neighbours at similarity ≥ 0.5 and commit their bidirectional `relates_to` edges with the new memory. The contradiction detector can also nominate a pair for the connected model to verify.
 4. **Auto-concept** — if no `concept` is supplied, `extractConcept()` derives a label of up to five words when possible, before embedding.
 
 ### Memory consolidation
 
-`brain.consolidate(minClusterSize, threshold)` merges clusters of similar episodic memories into semantic summaries — like sleep consolidation in the human brain. Original episodes are archived (soft-deleted). Memories tagged `pinned`, `protected` or `pending-distill`, and clusters whose text would exceed 500 characters, stay as they are. Available via `POST /api/consolidate`.
+`brain.consolidate(minClusterSize, threshold)` merges clusters of similar episodic memories into semantic summaries — like sleep consolidation in the human brain. A summary tells the whole events in the order they happened, each with its name; of events with the same text only the last one stays, so the state told last is the one that holds. Original episodes are archived (soft-deleted). Memories tagged `pinned`, `protected` or `pending-distill`, and clusters whose text would exceed 500 characters, stay as they are. Available via `POST /api/consolidate`.
 
 ### Memory types
 
@@ -193,6 +193,14 @@ The 7-step recall pipeline:
 | Access frequency | 0.10 |
 
 Retrieval relevance uses cosine similarity by default. With hybrid search and keyword hits, Engram combines vector and FTS5/BM25 rankings using normalized reciprocal rank fusion. Recency decays as `2^(-t/7)`, where `t` is days since [the date the text is from](#the-date-a-text-is-from). Recall does not use last access.
+
+### What a memory says
+
+A memory's statement is its name and its text: "May be restarted at any time" means something else for `web-1` than for `web-2`. The name is the `concept`, and for a procedural memory its trigger and action. `memoryStatement` in core puts it before the text, unless the text begins with the concept or holds the trigger and action. That is also how a label Engram derived itself stays away.
+
+- **The same memory:** `sameStatement` compares name and text, apart from white space and a final full stop. Storing merges only such memories, and Review calls only such a pair identical.
+- **What an AI is told:** recall, the session digest and reflection prompts show the statement. Search, conflict tasks, tag lists and the code map return the name as `concept`.
+- **Several projects:** with `crossNamespace: true`, and in mode `none`, recall shows the project of each memory after its date, and search returns it as `namespace`. A global memory has none.
 
 ### The date a text is from
 

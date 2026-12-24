@@ -24,9 +24,21 @@ Versioning: [Semantic Versioning](https://semver.org/)
   - The session digest shows a handover from a computer whose clock is a little ahead.
 - Cloud sync: an edit of a memory that was written while the clock ran ahead is no longer undone at the next start, and reaches your other computers. A correction that 0.20 or 0.21.0 made after the clock was put right is kept and sent too, unless the memory was also changed while the clock ran ahead or 0.21.0 was restarted since.
 - Cloud sync: a backup from the time a clock ran ahead is recognised after it is restored, as long as its last sync has a time that is still to come.
+- One rule now says what a memory states: its name and its text. See [what a memory says](docs/ARCHITECTURE.md#what-a-memory-says).
+  - An AI is told the name of a fact it recalls. "May be restarted at any time" came back without "web-1", and two true facts about two servers looked like a conflict in which one had to go. Recall, search, conflict tasks, the session digest, reflection prompts, tag lists and the code map all give it now, as do `engram search` and the memory lists of the dashboard.
+  - The same text under another name, trigger or action is stored as its own memory. It was dropped, and the AI was told that the text already exists.
+  - Results from several projects say which project each one belongs to, and recall no longer leaves out a project because another one has the same text.
+  - A summary of old events tells whole events in the order they happened. It dropped every line that had occurred before, so three evening checks became one text with "ok" and "down" for both servers, and the last check was gone.
+- Review calls two memories identical only if they are. It said so about long notes that differ after 600 words, about texts that differ only in Markdown marks and about an old and a new password. The highlighter now finds a difference anywhere in a long note.
+- Review and "Archive older" archive a memory only while the one you keep is still there. If an AI or another device archived it meanwhile, yours stays and Review says so.
+- Near-duplicates are compared as they are now. A memory you rewrote no longer stays a duplicate of what it once resembled.
 
 ### Changed
 
+- MCP: `search_memory`, `list_tags`, `check_contradictions`, `get_contradiction_tasks`, the conflicts named by `store_memory` and code map answers carry `concept` when the text does not begin with it, and `namespace` when several projects are read. Recall shows `name: text`, and the project after the date.
+- API: `GET /api/contradictions` and the memories of a recall carry `concept` in the same way. Review pairs carry `identical`, and `strength` of a near-duplicate is its current similarity. `POST /api/memory/bulk/archive` takes `keep` and answers with `refused`.
+- The same text stored once with a name and once without gives two memories.
+- npm library: `memoryName()`, `memoryStatement()`, `sameStatement()` and `cosineSimilarity()` are exported. `forget(id, keptId)` archives only while the memory kept instead is there.
 - API and MCP: `contentUpdatedAt` comes with every dated memory whose text is not from the day it was stored: in search, recall, contradictions, Review, graph and code map answers. It counts instead of `createdAt`.
 - API and MCP: `since` and `until` find a corrected fact by the date of its correction. For events they still go by the day of the event.
 - API: `POST /api/memory` and `POST /api/memory/batch` accept `eventAt`. `engram import` sends it.

@@ -20,7 +20,7 @@ The CLI keeps `~/.engram/config.json` by default (see [CLI](#cli-packagescli)). 
 | `ENGRAM_INDEX_PATH` | `{dbPath}.index` with an explicit DB path | Vector cache file. A directly launched REST server with both paths unset uses an in-memory index. |
 | `ENGRAM_EMBEDDING_MODEL` | automatic | See [model selection](#embedder) for new and existing databases |
 | `ENGRAM_HYBRID_SEARCH` | `false` | Opt in to vector + FTS5 BM25 retrieval fused by RRF with `1` or `true`; explicit `NeuralBrain` config `hybridSearch` overrides the environment |
-| `ENGRAM_DEDUP_THRESHOLD` | `0.97` | Minimum cosine similarity for merging a repeated memory of the same type and namespace on store. Only texts that are equal apart from white space and a final full stop are merged; a corrected or reworded text is stored as its own memory. Accepts values greater than 0 and at most 1. |
+| `ENGRAM_DEDUP_THRESHOLD` | `0.97` | Minimum cosine similarity for merging a repeated memory of the same type and namespace on store. Only memories with the same [name and text](ARCHITECTURE.md#what-a-memory-says), apart from white space and a final full stop, are merged; a corrected or reworded text, or the same text under another name, is stored as its own memory. Accepts values greater than 0 and at most 1. |
 | `ENGRAM_DATABASE` | *(unset)* | Legacy backend selector. Setting it to `postgresql` aborts startup by design — see [Database](#database) |
 
 Security-related variables (`ENGRAM_API_KEY`, host and origin allowlists, rate limits, headers) have their own section: [Security](#security). Cloud-sync variables are in [Cloud Sync](#cloud-sync).
@@ -471,7 +471,7 @@ Protection rules are evaluated during each sweep. Protected memories skip the de
 
 ### Auto-consolidation
 
-After each live decay sweep, the engine can automatically consolidate clusters of old episodic memories into semantic summaries. A summary holds every different line of its sources, their tags and the date of the newest one. A cluster whose text would exceed 500 characters stays as separate memories.
+After each live decay sweep, the engine can automatically consolidate clusters of old episodic memories into semantic summaries. A summary holds the whole text of each different source in the order they happened, their tags and the date of the newest one. A cluster whose text would exceed 500 characters stays as separate memories.
 
 | Parameter | Default | Description |
 |---|---|---|
