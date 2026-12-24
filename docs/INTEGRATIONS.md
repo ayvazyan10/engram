@@ -415,6 +415,8 @@ Add to `~/.claude/settings.json`:
 
 This standalone hook uses `jq` and `engram-store-session` directly. It names the project like the MCP server does, then runs the package from your home folder, so a copy inside the project is never used. It reads `dbPath`, `namespace` and `namespaceMode` from the CLI config unless overridden by `ENGRAM_DB_PATH`, `ENGRAM_NAMESPACE` or `ENGRAM_NAMESPACE_MODE`; `ENGRAM_SOURCE` defaults to `mcp-client`. It takes the last 6000 characters of assistant text, skips summaries shorter than 20 characters and does not check the end reason. The bin stores an episodic memory at importance 0.6 tagged `session-summary`, `auto-stored` and `pending-distill`. The plugin’s SessionEnd uses the same bin and tags.
 
+All three SessionEnd hooks date the summary by the last answer in the transcript, so closing an old window or opening an old session just to look does not make its facts newer. The bin takes that time from `ENGRAM_SESSION_ENDED_AT` and uses the current time without it.
+
 ### Available MCP tools
 
 Both transports return one MCP `content` item of type `text`. Object outputs below are JSON encoded in that text. `memory_stats`, `decay_sweep`, `decay_policy`, `check_contradictions`, `resolve_contradiction`, `embedding_status`, `re_embed`, `index_status`, `webhook_subscribe`, `webhook_list` and `plugin_list` require `ENGRAM_ADMIN_TOOLS=1`.
@@ -621,7 +623,7 @@ Optional integer `limit` (1–100, default 20). Returns text with a JSON list of
 
 #### `complete_distill`
 
-Pass the full raw session memory `id` returned by `get_distill_tasks` and `facts` (array, up to 100). A conversation’s `sessionId` and the ID of a REST session are different identifiers. Each fact requires nonblank `content` (string). Optional fields are `type` (episodic, semantic or procedural, default semantic), `importance` (number 0–1), `tags` (string array) and `global` (boolean). Project facts use the source session’s namespace when set. Every fact is dated by its session, so a decision made since then stays the newer one. An empty list archives the session without retaining facts. Returns `{ id, storedIds, discardedIds, archived, message }`. If a later fact fails, earlier writes may remain and the raw session stays pending.
+Pass the full raw session memory `id` returned by `get_distill_tasks` and `facts` (array, up to 100). A conversation’s `sessionId` and the ID of a REST session are different identifiers. Each fact requires nonblank `content` (string). Optional fields are `type` (episodic, semantic or procedural, default semantic), `importance` (number 0–1), `tags` (string array) and `global` (boolean). Project facts use the source session’s namespace when set. Every fact is dated by its session, so a decision made since then stays the newer one. A fact that is known already keeps its date. An empty list archives the session without retaining facts. Returns `{ id, storedIds, discardedIds, archived, message }`. If a later fact fails, earlier writes may remain and the raw session stays pending.
 
 ---
 

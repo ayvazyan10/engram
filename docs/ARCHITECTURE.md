@@ -198,13 +198,15 @@ Retrieval relevance uses cosine similarity by default. With hybrid search and ke
 
 One rule, `statementDate` in core, says which of two memories is newer. `keep_newest` and `keep_oldest`, ranking, Review, the session digest, reflection prompts, the code map and the dates an AI is shown all use it:
 
-1. The last correction of the text, or the last time the same text was stored again (`contentUpdatedAt` in the metadata). Reading the same notes or backup in again does not count.
-2. Otherwise the date of what the text was taken from (`eventAt`) if that is before the day it was stored: the event, the session a fact was extracted from, the newest of the merged events, or the memory in a backup.
+1. The last correction of the text, or the last time the same text was stored again (`contentUpdatedAt` in the metadata). Reading the same notes or backup in again does not count, nor does a known fact that an AI finds in an old session: it may only have repeated there what recall showed it.
+2. Otherwise the date of what the text was taken from (`eventAt`) if that is before the day it was stored: the event, the session a fact was extracted from, the newest of the merged events, or the memory in a backup. A session counts from its last answer, not from the closing of its window.
 3. Otherwise the day it was stored (`createdAt`).
+
+Two facts of one session share its date. Equal dates go by the order in which the memories were stored, then by ID (`compareStatements`).
 
 Tagging, redacting, re-embedding, extracting facts from an old session, merging old events and restoring a backup do not make a memory newer. Answers that help to choose between memories (search, recall, contradictions, Review, graph and code map) carry `contentUpdatedAt` when this date is not `createdAt`.
 
-An event keeps the day it happened. Recall shows `2026-12-16, corrected 2026-12-24` for a corrected one, and `since` and `until` go by the first date.
+An event keeps the day it happened. Recall shows `2026-12-16, corrected 2026-12-24` for a corrected one, and `since` and `until` go by the first date. An event still to come keeps its day when it is told again without a date, merged with others or restored from a backup. It counts as said when it was told, so a later cancellation is the newer one.
 
 Three other questions have their own dates. Lists of what was stored when (`GET /api/memory`, Timeline, analytics) use `createdAt`, fading uses the last access, and cloud sync picks between two copies of the same memory by `updatedAt`.
 

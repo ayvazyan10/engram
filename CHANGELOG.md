@@ -12,22 +12,28 @@ Versioning: [Semantic Versioning](https://semver.org/)
 ### Fixed
 
 - One rule now says which of two memories is newer: the date the text is from. A correction makes a memory newer, and so does storing the same text again. Tagging, redacting, re-embedding, extracting facts from an old session, merging old events and restoring a backup do not. See [the date a text is from](docs/ARCHITECTURE.md#the-date-a-text-is-from).
-  - A fact extracted from Monday's session no longer replaces the decision you made on Tuesday.
+  - A fact extracted from Monday's session no longer replaces the decision you made on Tuesday, even if you close its window on Wednesday or open the session again just to look: a session counts from its last answer. The Claude Code hooks pass that time, so update the plugin too.
+  - An old fact that an AI only repeated in a session no longer becomes the newest one overnight. Storing it with `store_memory` does make it newer, and the answer then names the conflicts that are still open.
+  - Of two facts from one session, the one stored last counts as the newer one everywhere.
   - Old events merged by the nightly cleanup no longer replace a newer fact, and recall shows them under their own day.
   - "Archive older" on the Review screen and "Keep newest" in the memory sheet keep the text that was corrected last. Both show the date they go by.
   - Hiding a password in an outdated memory no longer makes it the newest one.
   - Recall dates and ranks a corrected memory by its correction, and hits in the dashboard search show that date. A handover you keep up to date stays in the session digest.
-  - After `engram import`, a restored correction is still newer than what it corrected, and events keep their day.
-  - An event that happens again is found and shown under its new date.
-- Cloud sync: an edit of a memory that was written while the clock ran ahead is no longer undone at the next start, and reaches your other computers. A correction made that way with an earlier version is kept too.
+  - After `engram import`, a restored correction is still newer than what it corrected, a cancellation newer than the plan, and events keep their day, also those before 1970.
+  - An event that happens again is found and shown under its new date. An event still to come keeps its day when it is told again or merged with others.
+  - The session digest shows a handover from a computer whose clock is a little ahead.
+- Cloud sync: an edit of a memory that was written while the clock ran ahead is no longer undone at the next start, and reaches your other computers. A correction that 0.20 or 0.21.0 made after the clock was put right is kept and sent too, unless the memory was also changed while the clock ran ahead or 0.21.0 was restarted since.
+- Cloud sync: a backup from the time a clock ran ahead is recognised after it is restored, as long as its last sync has a time that is still to come.
 
 ### Changed
 
 - API and MCP: `contentUpdatedAt` comes with every dated memory whose text is not from the day it was stored: in search, recall, contradictions, Review, graph and code map answers. It counts instead of `createdAt`.
 - API and MCP: `since` and `until` find a corrected fact by the date of its correction. For events they still go by the day of the event.
-- API: `POST /api/memory` accepts `eventAt`. `engram import` sends it.
-- Recall shows `2026-12-16, corrected 2026-12-24` for a corrected event.
-- npm library: `brain.episodic.getRecent()` and `getBySource()` go by the day of an event. `updateMemory()` takes `redaction: true` for a text that only loses a secret. `statementDate()` and `contentDates()` are exported.
+- API: `POST /api/memory` and `POST /api/memory/batch` accept `eventAt`. `engram import` sends it.
+- API and MCP: the answer to a text that is stored again names its open conflicts, like the answer to a new one.
+- Recall ranks an event by its own day, not by the day it was stored. An event told weeks later no longer counts as recent.
+- Recall shows `2026-12-16, corrected 2026-12-24` for an event corrected on a later day.
+- npm library: `brain.episodic.getRecent()` and `getBySource()` go by the day of an event. `updateMemory()` takes `redaction: true` for a text that only loses a secret. `store()` takes `extracted: true` for a fact found in an old session. `statementDate()`, `compareStatements()` and `contentDates()` are exported.
 
 ## [0.21.0] — 2026-12-24
 
