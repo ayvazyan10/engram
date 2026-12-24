@@ -33,7 +33,7 @@ import {
 } from './mcpClients.js';
 import {
   shortHead, checkPrerequisites, requireEngramWorkspace, recordBuild, currentBuildStatus, configureMcpClient, setupClaudeCode, refreshClaudeHooks,
-  CLAUDE_PATHS, mcpClientCommand, claudePluginEnabled, restHookDependencyIssue, warnPluginLeftovers, writeGlobalRules,
+  CLAUDE_PATHS, mcpClientCommand, missingProgram, claudePluginEnabled, restHookDependencyIssue, warnPluginLeftovers, writeGlobalRules,
 } from './setupSteps.js';
 import {
   choosePassphraseSource, passphraseWarning, readHiddenLine, encryptionInstructions, PASSPHRASE_ENV,
@@ -632,9 +632,9 @@ program
         if (!command) continue;
         anyClientConfigured = true;
         // An entry of a local build needs its checkout, whatever else is installed here.
-        const script = command.slice(1).find((arg) => !arg.startsWith('-'));
-        if (/^node(?:js)?(?:\.exe)?$/i.test(path.basename(command[0] ?? '')) && script && path.isAbsolute(script) && !fs.existsSync(script)) {
-          fail(`MCP: ${target.label} cannot start Engram: ${script} does not exist — run: engram setup --source ${id}`);
+        const missing = missingProgram(command);
+        if (missing) {
+          fail(`MCP: ${target.label} cannot start Engram: ${missing} does not exist — run: engram setup --source ${id}`);
           issues++;
         } else ok(`MCP: registered for ${target.label} (${target.path})`);
       } catch (err) {

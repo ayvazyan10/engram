@@ -13,6 +13,7 @@
 import { describe, it, expect } from 'vitest';
 import path from 'path';
 import { resolveMcpClient, manualSnippet, codexMcpCommand, LEGACY_GLOBAL_MCP_FILE, KNOWN_CLIENT_IDS } from '../mcpClients.js';
+import { missingProgram } from '../setupSteps.js';
 
 const HOME = '/home/tester';
 
@@ -62,11 +63,30 @@ describe('codexMcpCommand', () => {
   it.each([
     ['[mcp_servers.engram]\ncommand = "node" # my "own" node\nargs = ["/a \\"b\\"/server.js"]\nenv = { X = "y" }', ['node', '/a "b"/server.js']],
     ["[mcp_servers.engram]\ncommand = 'C:\\node.exe'\nargs = [\n  '--flag', # why\n  'C:\\engram\\server.js',\n]\n", ['C:\\node.exe', '--flag', 'C:\\engram\\server.js']],
+    ['[mcp_servers.engram]\ncommand = "node"\nargs = [\n  # "/old/server.js", it\'s gone\n  "/new/server.js", # "x"\n  "#a", "\\U0001F600\\u00e9\\t\\x41\\e\\\\U",\n]', ['node', '/new/server.js', '#a', '\u{1F600}é\tA\u001b\\U']],
     ['[mcp_servers.engram]\nurl = "http://localhost:4901/mcp"', []],
     ['mcp_servers.engram = { command = "node", args = ["/x.js"] }', []],
     ['[mcp_servers.other]\ncommand = "node"', null],
   ])('reads %j', (contents, command) => {
     expect(codexMcpCommand(contents)).toEqual(command);
+  });
+});
+
+describe('missingProgram', () => {
+  it.each([
+    [['node', './dist/server.js'], undefined],
+    [['deno', 'run', 'https://example.com/server.js'], undefined],
+    [['npx', '-y', '@engram-ai-memory/mcp@latest'], undefined],
+    [['node', '--import=/gone/hook.mjs', __filename], '/gone/hook.mjs'],
+    [['bash', '-c', "cd /tmp && node '/gone/server.js' --stdio"], '/gone/server.js'],
+    [['node', '/gone with space/server.js'], '/gone with space/server.js'],
+    [['/gone/node'], '/gone/node'],
+    [['bash', '/gone/start.sh'], '/gone/start.sh'],
+    // A setting is no program.
+    [['env', 'HOOK=/gone/hook.js', 'node', __filename], undefined],
+    [[], undefined],
+  ])('finds in %j: %s', (command, missing) => {
+    expect(missingProgram(command)).toBe(missing);
   });
 });
 

@@ -22,7 +22,7 @@ Versioning: [Semantic Versioning](https://semver.org/)
 - `engram status`, `start`, `stop` and `update` work in small containers without `ps`, and recognise there that a server has ended.
 - `engram update` no longer brings a protected server back without its key after you changed the port. On macOS and Windows it leaves a server running that does not answer.
 - `engram update` says when a setting gets lost. It leaves the server running if cloud sync would lose its address or, on Linux, its passphrase, and names other settings the new server no longer has (Linux). Everywhere it reports a cloud sync that fails after the restart. `engram status` and `engram doctor` show it too.
-- `engram doctor` finds clients that cannot start Engram because its folder was deleted or moved.
+- `engram doctor` finds clients that cannot start Engram because its folder, or the Node.js their entry names, was deleted or moved.
 - `engram import` names the server that received the memories.
 
 ### Changed

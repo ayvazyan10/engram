@@ -207,6 +207,13 @@ export function mcpClientCommand(target: Extract<McpClientTarget, { kind: 'file'
   return [command, args].flat().filter((part): part is string => typeof part === 'string');
 }
 
+/** The program or script of a command line that is not there, also behind node options or in a shell text. */
+export function missingProgram([program = '', ...args]: string[]): string | undefined {
+  const scripts = args.flatMap((arg) => path.isAbsolute(arg) ? [arg] : arg.match(/(?<=^|[\s"';&|(]|--[\w-]+=)(?:[A-Za-z]:\\|\/)[^\s"';&|)]+/g) ?? [])
+    .filter((file) => /\.(?:[cm]?[jt]s|sh)$/.test(file));
+  return [program, ...scripts].find((file) => path.isAbsolute(file) && !fs.existsSync(file));
+}
+
 export function writeGlobalRules(home: string, skipped: string[], source?: string): void {
   for (const file of globalRulesFiles(home, source)) {
     try {

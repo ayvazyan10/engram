@@ -157,16 +157,27 @@ export function mcpServerConfig(config: EngramConfig, source: string, useNpx = f
     : { command: 'node', args: [path.resolve(config.repoPath, 'packages', 'mcp', 'dist', 'server.js')], env };
 }
 
+/** A bare key, a literal or a basic string. TOML knows escapes that JSON does not: \\UXXXXXXXX, \\xXX and \\e. */
+function tomlString(raw: string): string {
+  if (!raw.startsWith('"')) return raw.startsWith("'") ? raw.slice(1, -1) : raw;
+  return JSON.parse(raw.replace(/\\(?:U([0-9a-fA-F]{8})|x([0-9a-fA-F]{2})|(.))/g, (escape, long: string | undefined, short: string | undefined, char: string) => {
+    const code = long ?? short ?? (char === 'e' ? '1b' : undefined);
+    return code ? JSON.stringify(String.fromCodePoint(parseInt(code, 16))).slice(1, -1) : escape;
+  })) as string;
+}
+
 /** Read statement boundaries without mistaking multiline values for tables. */
 function codexTomlStatements(lines: string[]) {
   const statements: {
     start: number; end: number; header: boolean; path: string[]; table: string[]; comments: string[];
+    /** The statement without its comments. */
+    code: string;
   }[] = [];
   let table: string[] = [];
   let quote = '';
   let depth = 0;
   let start = -1;
-  let firstLine = '';
+  let code: string[] = [];
   let keyEnd = -1;
   let comments: string[] = [];
   for (let row = 0; row < lines.length; row++) {
@@ -174,10 +185,11 @@ function codexTomlStatements(lines: string[]) {
     if (start < 0) {
       if (/^\s*(?:#.*)?$/.test(line)) continue;
       start = row;
-      firstLine = line;
+      code = [];
       keyEnd = -1;
       comments = [];
     }
+    code.push(line);
     for (let col = 0; col < line.length; col++) {
       const char = line[col]!;
       if (quote) {
@@ -193,7 +205,7 @@ function codexTomlStatements(lines: string[]) {
       }
       if (char === '#') {
         comments.push(line.slice(col));
-        if (row === start) firstLine = line.slice(0, col);
+        code[code.length - 1] = line.slice(0, col);
         break;
       }
       if (char === '"' || char === "'") {
@@ -204,16 +216,15 @@ function codexTomlStatements(lines: string[]) {
       else if (char === '=' && row === start && keyEnd < 0) keyEnd = col;
     }
     if (quote || depth !== 0) continue;
-    const text = firstLine.trim();
+    const text = code[0]!.trim();
     const header = text.startsWith('[');
     const rawPath = header ? text.slice(text.startsWith('[[') ? 2 : 1, text.endsWith(']]') ? -2 : -1)
       : lines[start]!.slice(0, keyEnd);
     if (!header && keyEnd < 0) throw new Error('Cannot update Codex config: unrecognised TOML statement');
     const parts = rawPath.match(/[A-Za-z0-9_-]+|"(?:[^"\\]|\\.)*"|'[^']*'/g) ?? [];
-    const keyPath = parts.map((part) => part.startsWith('"') ? JSON.parse(part) as string
-      : part.startsWith("'") ? part.slice(1, -1) : part);
+    const keyPath = parts.map(tomlString);
     if (header) table = keyPath;
-    statements.push({ start, end: row, header, path: keyPath, table, comments });
+    statements.push({ start, end: row, header, path: keyPath, table, comments, code: code.join('\n') });
     start = -1;
   }
   if (start >= 0) throw new Error('Cannot update Codex config: unterminated TOML string or array');
@@ -233,8 +244,7 @@ export function codexMcpCommand(contents: string): string[] | null {
   if (engram.length === 0) return null;
   const strings = (key: string): string[] => engram
     .filter((s) => !s.header && s.table.length === 2 && s.path.length === 1 && s.path[0] === key)
-    .flatMap((s) => lines.slice(s.start, s.end + 1).join('\n').replace(/^[^=]*=/, '').match(/"(?:[^"\\]|\\.)*"|'[^']*'/g) ?? [])
-    .map((value) => value.startsWith('"') ? JSON.parse(value) as string : value.slice(1, -1));
+    .flatMap((s) => s.code.replace(/^[^=]*=/, '').match(/"(?:[^"\\]|\\.)*"|'[^']*'/g) ?? []).map(tomlString);
   return [...strings('command').slice(0, 1), ...strings('args')];
 }
 
@@ -289,8 +299,7 @@ export function upsertCodexMcp(contents: string, server: McpServerConfig): strin
           const pair = remaining.match(/^([A-Za-z0-9_-]+|"(?:[^"\\\r\n]|\\.)*"|'[^'\r\n]*')\s*=\s*("(?:[^"\\\r\n]|\\.)*"|'[^'\r\n]*')\s*(?:,\s*(?=[^\s}])|(?=\}))/);
           if (!pair) throw new Error('Cannot update Codex config: move the inline env entries to [mcp_servers.engram.env] before running setup.');
           const rawKey = pair[1]!;
-          const envKey = rawKey.startsWith('"') ? JSON.parse(rawKey) as string
-            : rawKey.startsWith("'") ? rawKey.slice(1, -1) : rawKey;
+          const envKey = tomlString(rawKey);
           existing.set(envKey, pair[2]!);
           remaining = remaining.slice(pair[0].length).trim();
         }

@@ -352,6 +352,25 @@ describe('doctor and configure', () => {
     expect((await engram(['doctor'])).output).toContain('Install jq 1.6 or newer to enable');
   });
 
+  it('checks the files a hand-written entry really uses', async () => {
+    fs.writeFileSync(path.join(bin, 'npx'), '#!/bin/bash\necho 10\n', { mode: 0o755 });
+    fs.rmSync(repo, { recursive: true });
+    fs.mkdirSync(path.join(home, '.codex'));
+    const [server, old] = [path.join(home, 'server.js'), path.join(home, 'old', 'server.js')];
+    fs.writeFileSync(server, '');
+    for (const [entry, missing] of [
+      [`command = "node"\nargs = [\n  # "${old}",\n  "${server}", # was "${old}"\n]`, undefined],
+      [`command = "node"\nargs = ["${server}", "\\U0001F600"]`, undefined],
+      [`command = "node"\nargs = ["--require", "${server}", "${old}"]`, old],
+      [`command = "sh"\nargs = ["-c", "exec node ${old} --stdio"]`, old],
+      [`command = "${home}/node-20/bin/node"\nargs = ["${server}"]`, `${home}/node-20/bin/node`],
+    ] as const) {
+      fs.writeFileSync(path.join(home, '.codex', 'config.toml'), `[mcp_servers.engram]\n${entry}\n`);
+      const { status, output } = await engram(['doctor'], { CODEX_HOME: '' });
+      expect(status, output).toBe(missing ? 1 : 0);
+      expect(output).toContain(missing ? `Codex CLI cannot start Engram: ${missing} does not exist` : 'MCP: registered for Codex CLI');
+    }
+  });
 
   it('writes through a linked config.json', async () => {
     const file = path.join(home, '.engram', 'config.json');
