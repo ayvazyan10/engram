@@ -156,6 +156,27 @@ describe('store_memory & search_memory', () => {
     expect(stored.type).toBe('semantic');
   });
 
+  it('treats an empty namespace as not given', async () => {
+    await call('store_memory', { content: 'The greenhouse is watered at dawn', namespace: '' });
+    const found = JSON.parse(await call('search_memory', { query: 'When is the greenhouse watered?' })) as { count: number };
+    expect(found.count).toBe(1);
+  });
+
+  it('returns a memory in full when the query is its id, as the session digest writes it', async () => {
+    const content = 'Release checklist. ' + 'Look at every page once more. '.repeat(40);
+    const { id } = JSON.parse(await call('store_memory', { content })) as { id: string };
+    for (const query of [id, id.slice(0, 8), `id ${id.slice(0, 8)}`]) {
+      const found = JSON.parse(await call('search_memory', { query })) as { results: { id: string; content: string }[] };
+      expect(found.results).toMatchObject([{ id, content }]);
+    }
+    const none = JSON.parse(await call('search_memory', { query: 'ffffffff', threshold: 1 })) as { count: number };
+    expect(none.count).toBe(0);
+  });
+
+  it('refuses a webhook without events', async () => {
+    await expectToolError('webhook_subscribe', { url: 'https://93.184.216.34/hook', events: [] });
+  });
+
   it('rejects an out-of-range importance', async () => {
     await expectToolError('store_memory', { content: 'x', importance: 42 });
   });
