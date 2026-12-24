@@ -8,7 +8,7 @@ import { getParser, languages, type Lang } from './parser.js';
 import type { IndexReport } from './types.js';
 
 // Bump when stored parser observations or resolution rules change.
-const INDEX_FORMAT = 2;
+const INDEX_FORMAT = 3;
 const extensions = new Map<string, Lang>(Object.entries(languages));
 const jsExtensions = Object.keys(languages).filter((ext) => /\.[cm]?[jt]sx?$/.test(ext));
 const ignored = new Set(['node_modules', 'dist', 'build']);
@@ -295,9 +295,10 @@ export async function indexFiles(db: Database, opts: Options): Promise<IndexRepo
     const external = new Set<string>();
     for (const { specifier, bindings } of sources) {
       const candidates = importPaths(file, specifier, lang, aliases);
-      const bare = (lang === 'typescript' || lang === 'javascript' || lang === 'tsx')
-        && !/^\.{1,2}(\/|$)/.test(specifier)
-        && !packages.some((name) => specifier === name || specifier.startsWith(name + '/'));
+      const bare = lang === 'python' ? !specifier.startsWith('.')
+        : (lang === 'typescript' || lang === 'javascript' || lang === 'tsx')
+          && !/^\.{1,2}(\/|$)/.test(specifier)
+          && !packages.some((name) => specifier === name || specifier.startsWith(name + '/'));
       if (candidates.length) {
         // Recheck alias-only bindings at link time: their target can appear or disappear.
         const names = bare ? bindings.map((b) => ({ ...b, aliasOnly: true })) : bindings;

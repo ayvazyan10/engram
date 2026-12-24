@@ -142,7 +142,7 @@ export async function createPgSyncConnection(url: string): Promise<PgSyncConnect
     // Without these a line that dies silently leaves a query, and with it
     // every later sync, waiting forever. A slow upload still fits.
     keepAlive: true,
-    query_timeout: 60000,
+    query_timeout: 30000,
   });
 
   // node-postgres pools emit 'error' for problems on an already-idle

@@ -243,18 +243,21 @@ export class CodeMap {
     return this.db.transaction(() => {
       const rows = this.targets(q.namespace, q.symbol, false, q.path, q.line);
       const format = this.formatter(q.namespace);
-      return { target: rows.map(format), callers: this.reverse(rows, q.depth ?? 1, false, format) };
+      return { target: rows.map(format), callers: this.reverse(rows, q.depth ?? 1, false, format).results };
     })();
   }
 
   impact(q: { namespace: string; target: string; path?: string; line?: number; depth?: number }): {
     target: CodeNodeRef[];
     affected: Affected[];
+    /** More nodes depend on the target than this answer holds. */
+    truncated: boolean;
   } {
     return this.db.transaction(() => {
       const rows = this.targets(q.namespace, q.target, true, q.path, q.line);
       const format = this.formatter(q.namespace);
-      return { target: rows.map(format), affected: this.reverse(rows, q.depth ?? 2, true, format) };
+      const { results: affected, truncated } = this.reverse(rows, q.depth ?? 2, true, format);
+      return { target: rows.map(format), affected, truncated };
     })();
   }
 
@@ -291,17 +294,22 @@ export class CodeMap {
       FROM targets t JOIN edges e ON e.dst = t.id JOIN nodes n ON n.id = e.src
       WHERE e.kind IN ('calls', 'requests'${impact ? ", 'imports'" : ''})
       GROUP BY n.id ORDER BY confidence DESC, n.path, n.start_line, n.id
-      ${impact ? 'LIMIT 200' : ''}
+      ${impact ? 'LIMIT 201' : ''}
     `);
     const seen = new Map(rows.map((row) => [row.id, 1]));
     const results = new Map<number, Affected>();
     let frontier = rows.map(({ id }) => ({ id, confidence: 1 }));
+    let truncated = false;
     for (let hop = 1; hop <= Math.min(5, depth) && frontier.length; hop++) {
       const next = step.all(JSON.stringify(frontier));
+      if (impact && next.length > 200) truncated = true;
       frontier = [];
       for (const row of next) {
         if ((seen.get(row.id) ?? 0) >= row.confidence) continue;
-        if (impact && results.size >= 200 && !results.has(row.id)) continue;
+        if (impact && results.size >= 200 && !results.has(row.id)) {
+          truncated = true;
+          continue;
+        }
         seen.set(row.id, row.confidence);
         // A stronger route at a later hop can also improve downstream scores.
         const minDepth = results.get(row.id)?.depth ?? hop;
@@ -314,7 +322,7 @@ export class CodeMap {
         frontier.push({ id: row.id, confidence: row.confidence });
       }
     }
-    return [...results.values()];
+    return { results: [...results.values()], truncated };
   }
 
   outline(q: { namespace: string; path?: string }): {

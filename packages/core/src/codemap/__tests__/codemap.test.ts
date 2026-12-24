@@ -426,6 +426,17 @@ describe('CodeMap', () => {
     expect(affected.find((r) => r.node.name === 'gamma')).toMatchObject({ via: 'calls', depth: 2 });
   });
 
+  it('does not count a function imported from an outside Python module as one of the project', async () => {
+    write('store.py', 'def loads():\n    pass\ndef only_here():\n    pass\n');
+    write('reader.py', 'from json import loads\ndef read():\n    loads()\n');
+    // Found from src/, a folder Python has on its path.
+    write('src/tool/util.py', 'def tidy_up():\n    pass\n');
+    write('src/tool/run.py', 'from tool.util import tidy_up\ndef run_tool():\n    tidy_up()\n');
+    await map.index({ root, namespace });
+    expect(map.whoCalls({ namespace, symbol: 'loads' }).callers).toEqual([]);
+    expect(map.whoCalls({ namespace, symbol: 'tidy_up' }).callers).toMatchObject([{ node: { name: 'run_tool' } }]);
+  });
+
   it('outlines top-level modules, directories and files including nested methods', async () => {
     write('pkg/sub/helper.py', 'value = 1');
     await map.index({ root, namespace });
