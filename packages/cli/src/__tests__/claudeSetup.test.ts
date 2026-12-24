@@ -880,3 +880,64 @@ esac
     expect(result.stdout).toBe(`${repo}/packages/mcp/dist/session-start.js\n${db}\nclaude-code\n{"cwd":"/tmp"}`);
   });
 });
+
+describe('plugin hooks', () => {
+  let dir: string;
+  let home: string;
+  let project: string;
+  beforeEach(() => {
+    dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'engram-plugin-')));
+    home = path.join(dir, 'home');
+    project = path.join(dir, "client's project");
+    for (const folder of [home, project, path.join(dir, 'bin')]) fs.mkdirSync(folder);
+    // npx as npm runs it: the package's programs first on PATH, a -c command through sh.
+    fs.writeFileSync(path.join(dir, 'bin', 'npx'), `#!/bin/bash
+printf '%s\\n' "$PWD" "$*" >> "$LOG.npx"
+export PATH="$PROGRAMS:$PATH"
+[ "$4" = -c ] && exec sh -c "$5"
+exec "\${@:4}"
+`, { mode: 0o755 });
+    fs.mkdirSync(path.join(dir, 'programs'));
+    for (const name of ['engram-session-start', 'engram-store-session', 'engram-store-memory-file']) {
+      fs.writeFileSync(path.join(dir, 'programs', name), `#!/bin/bash
+jq -Rsc --arg name "$(basename "$0")" --arg cwd "$PWD" '{$name, $cwd, input:., db:env.ENGRAM_DB_PATH}' > "$LOG.part"
+mv "$LOG.part" "$LOG"
+`, { mode: 0o755 });
+    }
+  });
+  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  async function plugin(event: string, input: Record<string, unknown>, env: NodeJS.ProcessEnv = {}) {
+    const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../../plugins/engram/hooks/hooks.json'), 'utf8'));
+    const log = path.join(dir, 'log');
+    const result = spawnSync('sh', ['-c', manifest.hooks[event][0].hooks[0].command], {
+      cwd: project, input: JSON.stringify({ cwd: project, ...input }), encoding: 'utf8', timeout: 10_000,
+      env: { ...process.env, PATH: `${path.join(dir, 'bin')}:${process.env.PATH}`, HOME: home, LOG: log,
+        PROGRAMS: path.join(dir, 'programs'), ENGRAM_DB_PATH: '', CLAUDE_CONFIG_DIR: '', ...env },
+    });
+    expect(result.status).toBe(0);
+    return log;
+  }
+
+  it('asks npm for the package from the home folder, never from the open project', async () => {
+    const transcript = path.join(dir, 'transcript');
+    fs.writeFileSync(transcript, JSON.stringify({ type: 'assistant', message: { content: 'We keep the old queue until March.' } }));
+    const memory = path.join(home, '.claude/projects/-work/memory/deploy.md');
+    fs.mkdirSync(path.dirname(memory), { recursive: true });
+    fs.writeFileSync(memory, 'Deploys go through the release branch.');
+    for (const [event, input, name, text, cwd] of [
+      // SessionStart takes the project from its input, the other two from their folder.
+      ['SessionStart', {}, 'engram-session-start', JSON.stringify({ cwd: project }), home],
+      ['SessionEnd', { reason: 'exit', transcript_path: transcript }, 'engram-store-session',
+        'Session summary: We keep the old queue until March.', project],
+      ['PostToolUse', { tool_input: { file_path: memory } }, 'engram-store-memory-file', memory, project],
+    ] as const) {
+      const log = await plugin(event, input);
+      await expect.poll(() => fs.existsSync(log), { timeout: 10_000 }).toBe(true);
+      expect(JSON.parse(fs.readFileSync(log, 'utf8'))).toMatchObject({ name, cwd, input: text });
+      expect(fs.readFileSync(log + '.npx', 'utf8').split('\n')[0], event).toBe(home);
+      fs.rmSync(log);
+      fs.rmSync(log + '.npx');
+    }
+  });
+});
