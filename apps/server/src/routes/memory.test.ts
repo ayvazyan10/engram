@@ -72,17 +72,21 @@ it('POST /api/memory/batch delegates once and preserves fields and positional id
     { content: 'Batch service listens on port 4901', type: 'episodic', source: 'import', importance: 0.9,
       tags: ['batch'], concept: 'Batch service' },
     { content: 'Batch service listens on port 4902', type: 'episodic' },
+    { content: 'Batch service moved to a new host', type: 'episodic', eventAt: '2026-05-01T10:00:00.000Z' },
   ];
   try {
     const response = await app.inject({ method: 'POST', url: '/api/memory/batch', payload: { memories } });
     expect(response.statusCode).toBe(201);
-    expect(storeBatch).toHaveBeenCalledExactlyOnceWith(memories);
+    expect(storeBatch).toHaveBeenCalledExactlyOnceWith(memories.map((m) => ({ ...m, eventAt: m.eventAt && new Date(m.eventAt) })));
     const results: StoreResult[] = await storeBatch.mock.results[0]!.value;
     expect(response.json()).toEqual({
-      count: 2, latencyMs: expect.any(Number), ids: results.map((result) => result.memory.id),
+      count: 3, latencyMs: expect.any(Number), ids: results.map((result) => result.memory.id),
       contradictions: results.filter((result) => result.contradictions.hasContradictions).length,
     });
     expect(results[0]!.memory).toMatchObject({ source: 'import', importance: 0.9, tags: '["batch"]', concept: 'Batch service' });
+    expect(results[2]!.memory.eventAt).toBe(memories[2]!.eventAt);
+    const wrong = await app.inject({ method: 'POST', url: '/api/memory/batch', payload: { memories: [{ content: 'A wrong date', eventAt: 'yesterday' }] } });
+    expect(wrong.statusCode).toBe(400);
   } finally {
     storeBatch.mockRestore();
   }

@@ -93,6 +93,7 @@ export const memoryRoutes: FastifyPluginAsync = async (app) => {
         tags?: string[];
         concept?: string;
         namespace?: string | null;
+        eventAt?: string;
       }>;
     };
   }>(
@@ -125,6 +126,7 @@ export const memoryRoutes: FastifyPluginAsync = async (app) => {
                   tags: { type: 'array', items: { type: 'string' } },
                   concept: { type: 'string' },
                   namespace: { type: 'string', nullable: true },
+                  eventAt: { type: 'string', format: 'date-time' },
                 },
               },
             },
@@ -146,6 +148,7 @@ export const memoryRoutes: FastifyPluginAsync = async (app) => {
           tags: m.tags,
           concept: m.concept,
           namespace: m.namespace,
+          eventAt: m.eventAt ? new Date(m.eventAt) : undefined,
         })));
         notifySyncWrite();
         reply.code(201);
