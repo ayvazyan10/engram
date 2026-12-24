@@ -13,6 +13,7 @@
 
 import fs from 'fs';
 import { createHash } from 'crypto';
+import { setImmediate as nextTurn } from 'timers/promises';
 import { and, desc, eq, gt, gte, inArray, isNull, like, lt, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
@@ -35,7 +36,7 @@ import type { DecayPolicyConfig } from './lifecycle/DecayPolicy.js';
 import { DEFAULT_DECAY_CONFLICT_WINDOW_MS, mergePolicy } from './lifecycle/DecayPolicy.js';
 import { readDedupThreshold, readEnvString } from './lifecycle/envConfig.js';
 import { ContradictionDetector } from './lifecycle/ContradictionDetector.js';
-import { decideResolution, writeResolution } from './lifecycle/contradictionResolution.js';
+import { contentUpdatedAt, decideResolution, writeResolution } from './lifecycle/contradictionResolution.js';
 import type {
   ContradictionCheckResult,
   ContradictionConfig,
@@ -78,6 +79,11 @@ function extractConcept(content: string): string | null {
 function sameText(a: string, b: string): boolean {
   const plain = (text: string) => text.replace(/\s+/g, ' ').trim().replace(/ ?\.$/, '');
   return plain(a) === plain(b);
+}
+
+function contentDates(memory: Memory): { createdAt: string; contentUpdatedAt?: string } {
+  const corrected = contentUpdatedAt(memory);
+  return { createdAt: memory.createdAt, ...(corrected ? { contentUpdatedAt: corrected } : {}) };
 }
 
 function unchangedEmbeddingInputs(memory: Memory): SQL {
@@ -355,6 +361,7 @@ export class NeuralBrain {
    * triggers one pass rather than one per request.
    */
   private pendingSync: Promise<number> | null = null;
+  private reEmbedding = false;
 
   constructor(config: BrainConfig = {}) {
     // Backwards compatibility: before namespaceMode existed, providing a
@@ -828,7 +835,8 @@ export class NeuralBrain {
     // An external writer can change any row without advancing the store-wide maximum.
     const previous = externalCommit ? null : this.indexClaim?.baseline ?? null;
 
-    if (this.vectorSearch.embeddingModel === getEmbeddingModelId()
+    // Halfway through a re-embed most rows still carry the old model.
+    if (!this.reEmbedding && this.vectorSearch.embeddingModel === getEmbeddingModelId()
       && !readEnvString(process.env, 'ENGRAM_EMBEDDING_MODEL')) {
       const { model: storedModel } = await this.detectStoredEmbeddingModel();
       if (storedModel && storedModel !== getEmbeddingModelId()) switchEmbeddingModel(storedModel);
@@ -1257,6 +1265,8 @@ export class NeuralBrain {
     const memory = db.update(schema.memories).set({
       tags: JSON.stringify([...new Set([...oldTags, ...newTags])]),
       importance: Math.max(existing.importance, record.importance ?? existing.importance),
+      // Said again counts as used, or the next sweep archives it by its old age.
+      lastAccessedAt: record.updatedAt,
       updatedAt: record.updatedAt,
       deviceId: deviceIdForWrite(),
     }).where(live).returning().get();
@@ -1448,7 +1458,7 @@ export class NeuralBrain {
     for (;;) {
       const existing = db.select().from(schema.memories).where(live).get();
       if (!existing) throw new Error(`Memory not found: ${id}`);
-      const updates: Partial<NewMemory> = {};
+      const updates: Partial<Omit<NewMemory, 'metadata'>> & { metadata?: SQL } = {};
       if (content !== undefined) updates.content = content;
       if (importance !== undefined) updates.importance = importance;
       if (tags !== undefined) updates.tags = JSON.stringify(tags);
@@ -1459,6 +1469,12 @@ export class NeuralBrain {
           updates.concept = extractConcept(content);
         }
         if (summary === undefined) updates.summary = null;
+        // A corrected memory starts to age anew, and counts as the newer one of a
+        // contradicting pair. updatedAt cannot tell: tags and re-embedding move it.
+        const correctedAt = new Date().toISOString();
+        updates.lastAccessedAt = correctedAt;
+        updates.metadata = sql`CASE WHEN json_valid(${schema.memories.metadata})
+          THEN json_set(${schema.memories.metadata}, '$.contentUpdatedAt', ${correctedAt}) ELSE ${schema.memories.metadata} END`;
       }
       const text = memoryEmbeddingText({ ...existing, ...updates });
       const model = getEmbeddingModelId();
@@ -1614,7 +1630,9 @@ export class NeuralBrain {
       consolidateConditions.push(lt(schema.memories.createdAt, olderThanIso));
     }
     const rows = await db.select().from(schema.memories).where(and(...consolidateConditions));
-    const episodes = automatic ? rows.filter((m) => !this.decayEngine.isProtected(m)) : rows;
+    const kept = (m: Memory) => automatic ? this.decayEngine.isProtected(m)
+      : (JSON.parse(m.tags) as string[]).some((tag) => ['pinned', 'protected', 'pending-distill'].includes(tag));
+    const episodes = rows.filter((m) => !kept(m));
     if (episodes.length < minClusterSize) return [];
     await this.syncIndexFromStore();
 
@@ -1624,6 +1642,9 @@ export class NeuralBrain {
       if (!ep.embedding || ep.embeddingModel !== this.vectorSearch.embeddingModel
         || storedDimension(ep.embedding) !== this.vectorSearch.dimension) continue;
 
+      // Each search covers the whole index: let requests through in between.
+      await nextTurn();
+      this.assertInitialized();
       const vec = unpackFP16(Buffer.from(ep.embedding as ArrayBuffer));
       const similar = this.vectorSearch.search(vec, this.vectorSearch.size, threshold, ['episodic'], ep.namespace);
       // Apply the limit to eligible, unused episodes in the seed's stored namespace.
@@ -1645,6 +1666,7 @@ export class NeuralBrain {
     let archivedAny = false;
 
     for (const cluster of clusters) {
+      await nextTurn();
       const contents = cluster.map((m) => m.content);
       const concepts = cluster.map((m) => m.concept).filter(Boolean);
       const concept = concepts[0] ?? extractConcept(contents.join('\n')) ?? 'Consolidated memory';
@@ -1656,7 +1678,9 @@ export class NeuralBrain {
       const importance = clampImportance(avgImportance + 0.1);
 
       const summary = this.summarizeCluster(contents);
-      if (!summary) continue;
+      // The summary replaces its sources, and search_memory shows the first 500
+      // characters of a hit. What does not fit stays as separate memories.
+      if (!summary || summary.length > 500) continue;
       const sources = new Map(cluster.map((m) => [m.id, m]));
       const episodeIds = [...sources.keys()];
 
@@ -1667,7 +1691,10 @@ export class NeuralBrain {
         importance,
         source: 'consolidation',
         namespace: cluster[0]!.namespace,
-        tags: ['consolidated'],
+        eventAt: new Date(Math.max(...cluster.map((m) => Date.parse(m.eventAt ?? m.createdAt) || 0))),
+        tags: [...new Set(['consolidated', ...cluster.flatMap((m) => JSON.parse(m.tags) as string[])])]
+          // Engram's own marks on raw sessions do not describe the summary.
+          .filter((tag) => !['session-summary', 'auto-stored', 'pending-distill'].includes(tag)),
         metadata: { episodeCount: cluster.length, episodeIds },
       });
       if (discarded || semantic.source !== 'consolidation') continue;
@@ -1698,7 +1725,7 @@ export class NeuralBrain {
           const source = sources.get(m.id)!;
           return m.updatedAt === source.updatedAt && m.content === source.content
             && m.concept === source.concept && m.importance === source.importance
-            && m.namespace === current.namespace && (!automatic || !this.decayEngine.isProtected(m));
+            && m.namespace === current.namespace && !kept(m);
         })) {
           return !deduplicated && this.archiveAtomic([current.id]) ? [current.id] : [];
         }
@@ -1739,8 +1766,8 @@ export class NeuralBrain {
    * Engram runs no LLM; richer summarization is left to the AI connected to it.
    */
   private summarizeCluster(contents: string[]): string {
-    const lines = contents.join('\n').split('\n').filter((l) => l.trim().length > 5);
-    return [...new Set(lines)].slice(0, 10).join('\n');
+    const lines = contents.join('\n').split('\n').filter((l) => l.trim());
+    return [...new Set(lines)].join('\n');
   }
 
   /** Get the reflection engine instance */
@@ -1944,7 +1971,10 @@ export class NeuralBrain {
   private async performDecaySweep(dryRun: boolean): Promise<DecaySweepResult> {
     const namespace = this.namespaceMode === 'none' ? undefined : this.activeNamespace ?? null;
     const result = await this.decayEngine.sweep(
-      (id, unchanged) => this.forgetResolved(id, unchanged),
+      (id, unchanged) => {
+        this.assertInitialized();
+        return this.forgetResolved(id, unchanged);
+      },
       dryRun,
       namespace
     );
@@ -2201,6 +2231,17 @@ export class NeuralBrain {
     onProgress?: (progress: ReEmbedProgress) => void,
   ): Promise<ReEmbedProgress> {
     this.assertInitialized();
+    this.reEmbedding = true;
+    try {
+      return await this.reEmbedRows(onlyStale, batchSize, onProgress);
+    } finally {
+      this.reEmbedding = false;
+    }
+  }
+
+  private async reEmbedRows(
+    onlyStale: boolean, batchSize: number, onProgress?: (progress: ReEmbedProgress) => void,
+  ): Promise<ReEmbedProgress> {
     const start = Date.now();
     const db = getDb();
     const currentModel = getEmbeddingModelId();
@@ -2284,6 +2325,9 @@ export class NeuralBrain {
 
       progress.durationMs = Date.now() - start;
       onProgress?.(progress);
+      // Embedding and SQLite both block: let requests through between batches.
+      await nextTurn();
+      this.assertInitialized();
     }
 
     // Every row's updated_at moved and the index already holds the new vectors,
@@ -2437,8 +2481,8 @@ export class NeuralBrain {
     return pairs.map(({ edge, source, target }) => {
       const metadata = JSON.parse(edge.metadata) as { signals?: string[]; suggestedStrategy?: ResolutionStrategy };
       return {
-        source: { id: source.id, content: source.content, createdAt: source.createdAt, source: source.source },
-        target: { id: target.id, content: target.content, createdAt: target.createdAt, source: target.source },
+        source: { id: source.id, content: source.content, ...contentDates(source), source: source.source },
+        target: { id: target.id, content: target.content, ...contentDates(target), source: target.source },
         confidence: edge.strength, signals: metadata.signals ?? [], suggestedStrategy: metadata.suggestedStrategy,
       };
     });

@@ -35,6 +35,16 @@ export interface ResolutionOutcome {
   keptId?: string;
 }
 
+/** When a memory's text was last corrected, if it was. */
+export function contentUpdatedAt(memory: Memory): string | undefined {
+  try {
+    const value: unknown = JSON.parse(memory.metadata)?.contentUpdatedAt;
+    return typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** One resolution the caller should execute, in order. */
 export interface PlannedResolution {
   sourceId: string;
@@ -56,8 +66,8 @@ export function decideResolution(
   switch (strategy) {
     case 'keep_newest':
     case 'keep_oldest': {
-      const sourceTime = new Date(source.createdAt).getTime();
-      const targetTime = new Date(target.createdAt).getTime();
+      const sourceTime = new Date(contentUpdatedAt(source) ?? source.createdAt).getTime();
+      const targetTime = new Date(contentUpdatedAt(target) ?? target.createdAt).getTime();
       const [newer, older] = sourceTime >= targetTime ? [source, target] : [target, source];
       return strategy === 'keep_newest'
         ? { archivedId: older.id, keptId: newer.id }

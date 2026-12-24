@@ -466,7 +466,7 @@ Protection rules are evaluated during each sweep. Protected memories skip the de
 
 ### Auto-consolidation
 
-After each live decay sweep, the engine can automatically consolidate clusters of old episodic memories into semantic summaries.
+After each live decay sweep, the engine can automatically consolidate clusters of old episodic memories into semantic summaries. A summary holds every different line of its sources, their tags and the date of the newest one. A cluster whose text would exceed 500 characters stays as separate memories.
 
 | Parameter | Default | Description |
 |---|---|---|
@@ -520,7 +520,7 @@ Changed numbers are found in any script that separates words with spaces. Negati
 | `keep_both` | Keep both memories and tombstone the resolved edge |
 | `manual` | Leave the pair unresolved for human review |
 
-`keep_newest` archives the older memory: use it only when the newer memory fully replaces it.
+`keep_newest` archives the older memory: use it only when the newer memory fully replaces it. A memory whose text was corrected counts from the date of that correction (`contentUpdatedAt` in its metadata), not from its creation.
 
 ### Runtime configuration
 

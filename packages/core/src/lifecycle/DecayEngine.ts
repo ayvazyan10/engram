@@ -5,6 +5,7 @@
  * are responsible for scheduling. The engine just runs a single pass when asked.
  */
 
+import { setImmediate as nextTurn } from 'timers/promises';
 import { and, asc, eq, isNull, lt, sql, type SQL } from 'drizzle-orm';
 import { getDb, schema } from '../db/index.js';
 import type { Memory } from '../db/schema.js';
@@ -153,6 +154,8 @@ export class DecayEngine {
       let archivedInBatch = 0;
 
       for (const memory of batch) {
+        // SQLite blocks: let requests through. Every write below rechecks its row.
+        await nextTurn();
         result.scannedCount++;
 
         // Check protection rules

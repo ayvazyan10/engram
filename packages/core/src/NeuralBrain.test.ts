@@ -11,6 +11,7 @@ import { getDeviceId } from './sync/deviceId.ts';
 vi.mock('./embedding/Embedder.ts', async (importOriginal) => ({
   ...await importOriginal<typeof import('./embedding/Embedder.ts')>(),
   embed: vi.fn(),
+  embedBatch: vi.fn(async (texts: string[]) => texts.map(() => vector())),
 }));
 
 let brain: NeuralBrain;
@@ -242,4 +243,86 @@ it('uses the creation date for an event without eventAt', async () => {
   getDb().update(schema.memories).set({ createdAt: '2026-10-18T12:00:00.000Z', eventAt: null })
     .where(eq(schema.memories.id, memory.id)).run();
   expect((await brain.recall('Undated event')).context).toContain(`• [${memory.id.slice(0, 8)} · 2026-10-18]`);
+});
+
+const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+
+it.each(['repeated', 'corrected'])('lets a %s event age from today, not from its first mention', async (how) => {
+  const { memory } = await brain.store({ content: 'The importer failed on the customer file' });
+  getDb().update(schema.memories).set({ createdAt: daysAgo(20), updatedAt: daysAgo(20) })
+    .where(eq(schema.memories.id, memory.id)).run();
+  expect((await brain.runDecaySweep(true)).archivedIds).toEqual([memory.id]);
+  if (how === 'repeated') await brain.store({ content: memory.content });
+  else await brain.updateMemory(memory.id, { content: 'The importer failed on the supplier file' });
+  expect((await brain.runDecaySweep(true)).archivedIds).toEqual([]);
+});
+
+it('keeps the memory that was corrected last as the newest, and shows the date to the reviewer', async () => {
+  brain.updateContradictionConfig({ enabled: true });
+  const first = (await brain.store({ content: 'The service listens on port 4901', metadata: { team: 'shop' } })).memory;
+  const second = (await brain.store({ content: 'The service listens on port 4902' })).memory;
+  getDb().update(schema.memories).set({ createdAt: '2026-01-10T00:00:00.000Z' }).where(eq(schema.memories.id, first.id)).run();
+  const corrected = await brain.updateMemory(first.id, { content: 'The service listens on port 4903' });
+  const { contentUpdatedAt } = JSON.parse(corrected.metadata) as { contentUpdatedAt: string };
+  expect(JSON.parse(corrected.metadata)).toEqual({ team: 'shop', contentUpdatedAt });
+  // Tags move updatedAt, but do not make the text any newer.
+  await brain.addTag(second.id, 'port');
+  const [task] = await brain.getContradictionTasks();
+  expect(task!.target).toMatchObject({ id: first.id, createdAt: '2026-01-10T00:00:00.000Z', contentUpdatedAt });
+  expect(task!.source).not.toHaveProperty('contentUpdatedAt');
+  await brain.completeContradictionCheck(second.id, first.id, 'contradiction');
+  expect(await brain.resolveContradiction(second.id, first.id, 'keep_newest'))
+    .toMatchObject({ keptId: first.id, archivedId: second.id });
+});
+
+it('consolidates every line with the date and tags of the sources, and leaves long groups alone', async () => {
+  const lines = Array.from({ length: 12 }, (_, i) => `Fact ${i}: ok`);
+  for (const [i, part] of [lines.slice(0, 4), lines.slice(4, 8), lines.slice(8)].entries()) {
+    await brain.store({ content: part.join('\n'), tags: ['call', `call-${i}`, 'auto-stored'], eventAt: new Date(`2026-06-0${i + 1}T10:00:00Z`) });
+  }
+  const [summary] = await brain.consolidate();
+  expect(summary!.content.split('\n').sort()).toEqual([...lines].sort());
+  expect(summary!.eventAt).toBe('2026-06-03T10:00:00.000Z');
+  expect((JSON.parse(summary!.tags) as string[]).sort()).toEqual(['call', 'call-0', 'call-1', 'call-2', 'consolidated']);
+
+  for (const name of ['Anna', 'Boris', 'Clara']) await brain.store({ content: `${name}: ${'details '.repeat(25)}` });
+  expect(await brain.consolidate()).toEqual([]);
+  expect(getDb().select().from(schema.memories).all().filter((m) => m.type === 'episodic' && !m.archivedAt)).toHaveLength(3);
+});
+
+it('leaves pinned, protected and waiting memories out of a manual consolidation', async () => {
+  for (const tag of ['pinned', 'protected', 'pending-distill', 'other', 'another']) {
+    await brain.store({ content: `Note about ${tag}`, tags: [tag] });
+  }
+  expect(await brain.consolidate()).toEqual([]);
+  expect((await brain.consolidate(2)).map((m) => m.content.split('\n').sort())).toEqual([['Note about another', 'Note about other']]);
+});
+
+it('answers other requests during a sweep and a re-embed', async () => {
+  for (let i = 0; i < 5; i++) await brain.store({ content: `Old event ${i}` });
+  getDb().update(schema.memories).set({ createdAt: daysAgo(60), updatedAt: daysAgo(60) }).run();
+  for (const work of [() => brain.reEmbed(false, 1), () => brain.runDecaySweep()]) {
+    let turns = 0;
+    let running = true;
+    const count = () => { turns++; if (running) setImmediate(count); };
+    setImmediate(count);
+    await work();
+    running = false;
+    expect(turns).toBeGreaterThanOrEqual(4);
+  }
+});
+
+it('finishes a re-embed with a new model while searches run', async () => {
+  const actual = await vi.importActual<typeof import('./embedding/Embedder.ts')>('./embedding/Embedder.ts');
+  const model = brain.getEmbeddingModel();
+  for (let i = 0; i < 4; i++) await brain.store({ content: `Memory ${i}` });
+  try {
+    actual.switchEmbeddingModel('Xenova/all-MiniLM-L12-v2');
+    const work = brain.reEmbed(true, 1);
+    await brain.search('Memory');
+    expect(await work).toMatchObject({ processed: 4, failed: 0 });
+    expect(brain.getEmbeddingModel()).toBe('Xenova/all-MiniLM-L12-v2');
+  } finally {
+    actual.switchEmbeddingModel(model);
+  }
 });
