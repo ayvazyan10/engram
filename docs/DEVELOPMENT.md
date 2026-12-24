@@ -78,12 +78,12 @@ The dashboard uses the API server for data. The Ollama adapter uses it to recall
 
 ```bash
 # Option A — run compiled dist (after build)
-mkdir -p ~/.engram
+mkdir -p -m 700 ~/.engram
 ENGRAM_DB_PATH=~/.engram/dev.db \
   node apps/server/dist/index.js
 
 # Option B — watch the server source (build its workspace dependencies first)
-mkdir -p ~/.engram
+mkdir -p -m 700 ~/.engram
 ENGRAM_DB_PATH=~/.engram/dev.db \
   pnpm --filter @engram-ai-memory/server dev
 ```

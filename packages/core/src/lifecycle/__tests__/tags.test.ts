@@ -189,6 +189,13 @@ describe('Tags — mutations', () => {
     expect(tags).toContain('new-tag');
   });
 
+  it('refuses to tag a forgotten memory', async () => {
+    const { memory } = await brain.store({ content: 'Forgotten' });
+    await brain.forget(memory.id);
+    await expect(brain.addTag(memory.id, 'new-tag')).rejects.toThrow('not found');
+    await expect(brain.removeTag(memory.id, 'new-tag')).rejects.toThrow('not found');
+  });
+
   it('addTag is idempotent (no duplicates)', async () => {
     const { memory } = await brain.store({ content: 'Taggable', tags: ['existing'] });
 

@@ -508,7 +508,7 @@ const TASK_CONTENT_LIMIT = 6000;
 function registerGetContradictionTasks({ server, brain, ensureInitialized }: ToolContext): void {
   server.registerTool(
     'get_contradiction_tasks', {
-      description: 'Get unverified possible contradictions with up to 6000 characters per memory. Fetch a few pairs at a time (default 5). Similarity and heuristic signals are not proof of a conflict.',
+      description: 'Get unverified possible contradictions with up to 6000 characters per memory. Fetch a few pairs at a time (default 5). Similarity and heuristic signals are not proof of a conflict. contentUpdatedAt, when present, is when the text was last corrected and counts instead of createdAt.',
       inputSchema: z.strictObject({ limit: z.number().int().min(1).max(100).optional().default(5) }),
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     }, async ({ limit }) => {

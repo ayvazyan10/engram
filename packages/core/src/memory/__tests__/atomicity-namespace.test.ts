@@ -156,4 +156,32 @@ describe('namespace isolation in the memory classes', () => {
 
     expect(await brainB.procedural.getByTrigger('when the build fails')).toEqual([]);
   });
+
+  it('keeps projects apart in filter mode, for readers without a project and for writers', async () => {
+    const alpha = new NeuralBrain({ dbPath, namespaceMode: 'filter', namespace: 'alpha' });
+    await alpha.initialize();
+    const fact = await alpha.semantic.store({ concept: 'Release', content: 'Alpha releases on Mondays' });
+    await alpha.episodic.store({ content: 'Alpha event', source: 'unit-test' });
+    const rule = await alpha.procedural.store({
+      triggerPattern: 'when the build fails', actionPattern: 'read the output', content: 'Alpha triage',
+    });
+
+    const unassigned = new NeuralBrain({ dbPath, namespaceMode: 'filter' });
+    await unassigned.initialize();
+    expect(await unassigned.episodic.getRecent()).toEqual([]);
+    expect(await unassigned.semantic.getByConcept('Release')).toBeUndefined();
+    expect(await unassigned.procedural.getByTrigger('when the build fails')).toEqual([]);
+    const shared = await unassigned.semantic.store({ concept: 'Shared', content: 'Used by all' });
+
+    const beta = new NeuralBrain({ dbPath, namespaceMode: 'filter', namespace: 'beta' });
+    await beta.initialize();
+    await expect(beta.semantic.update(fact.id, { content: 'Beta was here' })).rejects.toThrow('not found');
+    await expect(beta.semantic.update(fact.id, { importance: 0.1 })).rejects.toThrow('not found');
+    await expect(beta.procedural.updateConfidence(rule.id, 0.1)).rejects.toThrow('not found');
+    expect(await getDb().select().from(schema.memories).where(eq(schema.memories.id, fact.id)).get())
+      .toMatchObject({ content: 'Alpha releases on Mondays', importance: fact.importance });
+    // As with updateMemory, a project may correct a shared memory.
+    await beta.semantic.update(shared.id, { content: 'Used by everyone' });
+    expect(getDb().select().from(schema.memories).where(eq(schema.memories.id, shared.id)).get()!.content).toBe('Used by everyone');
+  });
 });

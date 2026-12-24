@@ -47,7 +47,8 @@ export { resolveDbPath };
 function ensureDbDirectory(dbPath: string): void {
   const dir = path.dirname(dbPath);
   try {
-    fs.mkdirSync(dir, { recursive: true });
+    // Engram's own folder holds private memories; a folder the user named keeps his defaults.
+    fs.mkdirSync(dir, { recursive: true, mode: dbPath === resolveDbPath(undefined) ? 0o700 : undefined });
   } catch (err: unknown) {
     const reason = err instanceof Error ? err.message : String(err);
     throw new Error(`Cannot create the Engram database directory ${dir}: ${reason}`);

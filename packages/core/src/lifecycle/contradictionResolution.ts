@@ -21,7 +21,7 @@
  * if the memory it is archived IN FAVOUR OF survives the entire pass.
  */
 
-import { and, eq, isNull, or } from 'drizzle-orm';
+import { and, eq, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { type getDb, schema } from '../db/index.js';
 import type { Memory } from '../db/schema.js';
 import { getDeviceId } from '../sync/deviceId.js';
@@ -33,6 +33,22 @@ export interface ResolutionOutcome {
   archivedId?: string;
   /** The memory the resolution stands on. */
   keptId?: string;
+}
+
+/** When a memory's text was last corrected, if it was. */
+export function contentUpdatedAt(memory: Memory): string | undefined {
+  try {
+    const value: unknown = JSON.parse(memory.metadata)?.contentUpdatedAt;
+    return typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The metadata write that goes with a corrected text. */
+export function withContentUpdatedAt(at: string): SQL {
+  const { metadata } = schema.memories;
+  return sql`CASE WHEN json_valid(${metadata}) THEN json_set(${metadata}, '$.contentUpdatedAt', ${at}) ELSE ${metadata} END`;
 }
 
 /** One resolution the caller should execute, in order. */
@@ -56,8 +72,8 @@ export function decideResolution(
   switch (strategy) {
     case 'keep_newest':
     case 'keep_oldest': {
-      const sourceTime = new Date(source.createdAt).getTime();
-      const targetTime = new Date(target.createdAt).getTime();
+      const sourceTime = new Date(contentUpdatedAt(source) ?? source.createdAt).getTime();
+      const targetTime = new Date(contentUpdatedAt(target) ?? target.createdAt).getTime();
       const [newer, older] = sourceTime >= targetTime ? [source, target] : [target, source];
       return strategy === 'keep_newest'
         ? { archivedId: older.id, keptId: newer.id }

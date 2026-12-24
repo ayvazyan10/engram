@@ -382,7 +382,7 @@ The Claude Code PostToolUse hook posts semantic memories with source `claude-cod
 }
 ```
 
-`memory` is the stored row without its embedding (selected fields shown). `deduplicated` indicates reuse of an existing record. For ordinary stores, an eligible nearest match of the same type and namespace merges tags and keeps the higher importance. `ENGRAM_DEDUP_THRESHOLD` sets the cosine threshold (greater than 0 and at most 1, default 0.97). `StoreResult` can also carry `discarded: true` for a record archived during storage. Heuristic results are unverified candidates. With no candidates, `hasContradictions` is false and the inner `contradictions` array is empty.
+`memory` is the stored row without its embedding (selected fields shown). `deduplicated` indicates reuse of an existing record. For ordinary stores, a nearest match of the same type and namespace whose text is equal apart from white space and a final full stop merges tags and keeps the higher importance. A corrected or reworded text is stored as its own memory. `ENGRAM_DEDUP_THRESHOLD` sets the cosine threshold (greater than 0 and at most 1, default 0.97). `StoreResult` can also carry `discarded: true` for a record archived during storage. Heuristic results are unverified candidates. With no candidates, `hasContradictions` is false and the inner `contradictions` array is empty.
 
 ---
 
@@ -1093,9 +1093,9 @@ After updating vectors, the server attempts to save the refreshed index when per
 
 ### `POST /api/embeddings/backfill`
 
-Stamp live rows in scope whose model label is null with the current model ID. The operation does not generate vectors.
+Stamp live rows in scope whose model label is null with `Xenova/all-MiniLM-L6-v2`, the only model of the versions that recorded none. The operation does not generate vectors. If another model is active, run a [re-embed](#post-apiembeddingsre-embed) afterwards.
 
-**Response `200`** — the embedding status object plus `message` (`Backfilled legacy memories with model: <model>`).
+**Response `200`** — the embedding status object plus `message` with the number of labelled memories.
 
 ---
 

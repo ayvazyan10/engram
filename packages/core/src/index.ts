@@ -123,7 +123,7 @@ export type {
 } from './db/pg/index.js';
 
 // Sync — Engine (Phase 2)
-export { SyncEngine, PgSyncClient, computeSyncId, compareLWW, shouldApplyPulledRow } from './sync/index.js';
+export { SyncEngine, PgSyncClient, clearSyncState, computeSyncId, compareLWW, shouldApplyPulledRow } from './sync/index.js';
 export type {
   SyncConfig, SyncStatus, SyncResult,
   MergeResult, CursorState,

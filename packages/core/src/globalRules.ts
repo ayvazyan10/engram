@@ -42,7 +42,13 @@ export function withGlobalRules(text: string): string {
 
 async function readRules(file: string): Promise<string | null> {
   try {
-    return await fs.readFile(file, 'utf8');
+    const bytes = await fs.readFile(file);
+    const text = bytes.toString('utf8');
+    // Writing it back as UTF-8 would destroy a UTF-16 or ANSI file.
+    if (!Buffer.from(text).equals(bytes)) {
+      throw new Error(`${file} is not UTF-8 text. Save it as UTF-8 to get the Engram rules; it was left unchanged.`);
+    }
+    return text;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw err;

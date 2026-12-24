@@ -5,6 +5,7 @@ import type { Memory, NewMemory } from '../db/schema.js';
 import { memoryEmbeddingText, embed, getEmbeddingModelId, packFP16, unpackFP16 } from '../embedding/Embedder.js';
 import { deviceIdForWrite } from '../sync/deviceId.js';
 import type { MemoryIndexSink } from './MemoryIndexSink.js';
+import { namespaceScope } from './namespaceScope.js';
 
 /**
  * Cosine similarity between two embedding vectors of the SAME length.
@@ -150,8 +151,8 @@ export class ProceduralMemory {
       eq(schema.memories.type, 'procedural'),
       eq(schema.memories.embeddingModel, embeddingModel),
       isNull(schema.memories.archivedAt),
+      namespaceScope(this.namespaceMode, this.namespace),
     ];
-    if (this.namespaceMode !== 'none' && this.namespace) conditions.push(eq(schema.memories.namespace, this.namespace));
 
     const candidates = await db
       .select()
@@ -181,10 +182,10 @@ export class ProceduralMemory {
   }
 
   async updateConfidence(id: string, newConfidence: number): Promise<void> {
-    const db = getDb();
-    await db
+    const written = getDb()
       .update(schema.memories)
       .set({ confidence: newConfidence, updatedAt: new Date().toISOString(), deviceId: deviceIdForWrite() })
-      .where(eq(schema.memories.id, id));
+      .where(and(eq(schema.memories.id, id), namespaceScope(this.namespaceMode, this.namespace, true))).run();
+    if (!written.changes && this.namespaceMode !== 'none') throw new Error(`Memory ${id} not found`);
   }
 }

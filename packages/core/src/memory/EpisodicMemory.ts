@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, type SQL } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
 import { assertSyncText, getDb, schema } from '../db/index.js';
 import type { Memory, NewMemory } from '../db/schema.js';
@@ -6,6 +6,7 @@ import { embed, getEmbeddingModelId, packFP16 } from '../embedding/Embedder.js';
 import { assertValidImportance } from '../retrieval/ImportanceScorer.js';
 import { deviceIdForWrite } from '../sync/deviceId.js';
 import type { MemoryIndexSink } from './MemoryIndexSink.js';
+import { namespaceScope } from './namespaceScope.js';
 
 export interface StoreEpisodicInput {
   content: string;
@@ -153,9 +154,7 @@ export class EpisodicMemory {
   }
 
   /** Append the namespace predicate when this instance is scoped. */
-  private scoped<T>(conditions: T[]): T[] {
-    return this.namespaceMode !== 'none' && this.namespace
-      ? [...conditions, eq(schema.memories.namespace, this.namespace) as T]
-      : conditions;
+  private scoped(conditions: SQL[]): Array<SQL | undefined> {
+    return [...conditions, namespaceScope(this.namespaceMode, this.namespace)];
   }
 }

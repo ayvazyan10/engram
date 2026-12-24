@@ -61,7 +61,7 @@ engram cloud connect "postgres://user:pass@host/db?sslmode=require"
 engram start
 ```
 
-`engram cloud disconnect` clears the saved sync URL, mode and interval. Restart a running server to pick up the change and unset any separately exported `ENGRAM_SYNC_URL`.
+`engram cloud disconnect` clears the saved sync URL, mode and interval, and the local sync progress. Restart a running server and running AI clients to pick up the change, unset any separately exported `ENGRAM_SYNC_URL`, then run `engram cloud disconnect` once more, because a program that is still syncing records its progress again. While progress is recorded, [automatic cleanup waits for the next sync](#3-how-sync-works). Do the same if you stop syncing by removing `ENGRAM_SYNC_URL` alone.
 
 **REST server** — set the same env var before starting `apps/server`:
 
@@ -91,6 +91,8 @@ In `auto` mode, the REST server starts the scheduler at startup. The stdio MCP s
 **Local data** includes the vector index file, `codemap.db` (code index, memory links and usage logs), recall history, the prompt hook’s `logs/recall.log`, the decay policy, webhook subscriptions, the device identity and the sync cursors. See [hook requests and local logs](CONFIGURATION.md#cli-packagescli).
 
 The effects of decay travel with the memory row. The fields `archived_at`, `access_count` and `last_accessed_at` sync with it, so a memory archived by a sweep on one device is archived on all of them. Reflections are memories too, and travel the same way.
+
+Automatic cleanup (decay and consolidation) runs in a synced store only when a sync succeeded within the last hour (the policy's `decayConflictWindowMs`). A device that was off or offline first receives the changes of the others, so its old copy cannot undo a correction, bring back a forgotten memory or archive one that is used elsewhere. Without a connection, cleanup pauses. A cleanup you start yourself is not held back.
 
 **Device identity:** each installation gets a unique `device_id`, generated once (a UUID) and persisted in a local-only table that never itself syncs. Sync uses it to select local writes, skip echoes on pull and break ties between concurrent edits.
 

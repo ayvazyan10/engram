@@ -57,11 +57,11 @@ export const embeddingRoutes: FastifyPluginAsync = async (app) => {
     },
   });
 
-  // POST /api/embeddings/backfill — tag legacy memories with current model ID
+  // POST /api/embeddings/backfill — tag legacy memories with the model of that time
   app.post('/embeddings/backfill', {
     schema: {
       tags: ['embeddings'],
-      summary: 'Tag legacy memories (no model ID) with the current model, without re-embedding',
+      summary: 'Tag legacy memories (no model ID) with the model of the versions that recorded none, without re-embedding',
     },
     handler: async () => {
       const backfilled = await runExclusive('embeddings-backfill', () =>
@@ -71,7 +71,8 @@ export const embeddingRoutes: FastifyPluginAsync = async (app) => {
       const status = await brain.embeddingStatus();
       return {
         ...status,
-        message: `Backfilled legacy memories with model: ${status.currentModel}`,
+        message: `Labelled ${backfilled} legacy memories with the model of the versions that recorded none`
+          + `${status.needsReEmbed ? '; run a re-embed to make every memory searchable' : ''}.`,
       };
     },
   });

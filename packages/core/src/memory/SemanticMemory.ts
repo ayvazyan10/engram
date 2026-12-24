@@ -6,7 +6,9 @@ import { memoryEmbeddingText, embed, getEmbeddingModelId, packFP16 } from '../em
 import { assertValidImportance } from '../retrieval/ImportanceScorer.js';
 import { deviceIdForWrite, getDeviceId } from '../sync/deviceId.js';
 import { upsertConnections } from '../graph/connectionStore.js';
+import { withContentUpdatedAt } from '../lifecycle/contradictionResolution.js';
 import type { MemoryIndexSink } from './MemoryIndexSink.js';
+import { namespaceScope } from './namespaceScope.js';
 
 export interface StoreSemanticInput {
   concept: string;
@@ -163,8 +165,8 @@ export class SemanticMemory {
       eq(schema.memories.type, 'semantic'),
       eq(schema.memories.concept, concept),
       isNull(schema.memories.archivedAt),
+      namespaceScope(this.namespaceMode, this.namespace),
     ];
-    if (this.namespaceMode !== 'none' && this.namespace) conditions.push(eq(schema.memories.namespace, this.namespace));
 
     const [record] = await db
       .select()
@@ -179,6 +181,8 @@ export class SemanticMemory {
     if (updates.importance !== undefined) assertValidImportance(updates.importance);
 
     const db = getDb();
+    // The same rows brain.updateMemory may write: this project and the shared ones.
+    const writable = and(eq(schema.memories.id, id), namespaceScope(this.namespaceMode, this.namespace, true));
     const updateData: Partial<NewMemory> = {
     };
 
@@ -197,10 +201,10 @@ export class SemanticMemory {
       const [existing] = await db
         .select({ concept: schema.memories.concept, namespace: schema.memories.namespace })
         .from(schema.memories)
-        .where(eq(schema.memories.id, id))
+        .where(writable)
         .limit(1);
 
-      if (!existing || (this.namespaceMode === 'isolated' && existing.namespace !== this.namespace)) {
+      if (!existing) {
         throw new Error(`Memory ${id} not found`);
       }
 
@@ -221,15 +225,18 @@ export class SemanticMemory {
     if (updates.confidence !== undefined) updateData.confidence = updates.confidence;
     if (updates.importance !== undefined) updateData.importance = updates.importance;
 
-    if (updates.content === undefined && this.namespaceMode === 'isolated') {
-      const [existing] = await db.select({ namespace: schema.memories.namespace })
-        .from(schema.memories).where(eq(schema.memories.id, id)).limit(1);
-      if (!existing || existing.namespace !== this.namespace) throw new Error(`Memory ${id} not found`);
+    if (updates.content === undefined && this.namespaceMode !== 'none') {
+      const [existing] = await db.select({ id: schema.memories.id })
+        .from(schema.memories).where(writable).limit(1);
+      if (!existing) throw new Error(`Memory ${id} not found`);
     }
 
     this.indexSink?.beforeMemoryWrite?.();
     updateData.updatedAt = new Date().toISOString();
-    db.update(schema.memories).set({ ...updateData, deviceId: deviceIdForWrite() }).where(eq(schema.memories.id, id)).run();
+    db.update(schema.memories).set({
+      ...updateData, deviceId: deviceIdForWrite(),
+      ...(reindex ? { metadata: withContentUpdatedAt(updateData.updatedAt) } : {}),
+    }).where(writable).run();
 
     if (reindex) {
       await this.indexSink?.onMemoryWritten({

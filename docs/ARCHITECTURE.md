@@ -119,6 +119,8 @@ const consolidated = await brain.consolidate(3, 0.6);  // episodic → semantic
 const stats = await brain.stats();
 ```
 
+A process works with one database file. Several brains may share it, for example one per namespace, but `initialize()` with a different `dbPath` throws until the first brain is shut down. Use a separate process for a second database.
+
 Search defaults to a cosine threshold of 0.45. Hybrid keyword matches can score below it. Recall uses 0.3 by default.
 
 ### Neural behavior on store
@@ -132,7 +134,7 @@ Search defaults to a cosine threshold of 0.45. Hybrid keyword matches can score 
 
 ### Memory consolidation
 
-`brain.consolidate(minClusterSize, threshold)` merges clusters of similar episodic memories into semantic summaries — like sleep consolidation in the human brain. Original episodes are archived (soft-deleted). Available via `POST /api/consolidate`.
+`brain.consolidate(minClusterSize, threshold)` merges clusters of similar episodic memories into semantic summaries — like sleep consolidation in the human brain. Original episodes are archived (soft-deleted). Memories tagged `pinned`, `protected` or `pending-distill`, and clusters whose text would exceed 500 characters, stay as they are. Available via `POST /api/consolidate`.
 
 ### Memory types
 

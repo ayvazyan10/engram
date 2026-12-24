@@ -7,7 +7,7 @@
  */
 
 import path from 'path';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import type { Database as SqliteHandle } from 'better-sqlite3';
 import * as schema from './schema.js';
@@ -106,6 +106,16 @@ function resolveConfig(config?: AdapterConfig): { sqlitePath: string } {
   };
 }
 
+function sameFile(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (a === ':memory:' || b === ':memory:') return false;
+  try {
+    return realpathSync(a) === realpathSync(b);
+  } catch {
+    return false; // not created yet
+  }
+}
+
 /**
  * Get or create the database connection.
  *
@@ -113,7 +123,20 @@ function resolveConfig(config?: AdapterConfig): { sqlitePath: string } {
  * (same as the old getDb signature) which maps to SQLite.
  */
 export function getDatabase(configOrPath?: AdapterConfig | string): DatabaseConnection {
-  if (_connection) return _connection;
+  const config: AdapterConfig | undefined =
+    typeof configOrPath === 'string'
+      ? { sqlitePath: configOrPath }
+      : configOrPath;
+
+  if (_connection) {
+    // One database per process: handing out the open one for another path would
+    // write one user's memories into another user's file.
+    if (configuredPath(config?.sqlitePath) && !sameFile(resolveConfig(config).sqlitePath, _connection.path)) {
+      throw new Error(`Engram already uses the database ${_connection.path} in this process. `
+        + `Shut that brain down before opening ${config!.sqlitePath}, or use a separate process.`);
+    }
+    return _connection;
+  }
 
   if (process.env['ENGRAM_DATABASE'] === 'postgresql') {
     throw new Error(
@@ -124,11 +147,6 @@ export function getDatabase(configOrPath?: AdapterConfig | string): DatabaseConn
       ].join('\n')
     );
   }
-
-  const config: AdapterConfig | undefined =
-    typeof configOrPath === 'string'
-      ? { sqlitePath: configOrPath }
-      : configOrPath;
 
   const resolved = resolveConfig(config);
 
@@ -171,8 +189,18 @@ function createSqliteConnection(dbPath: string): DatabaseConnection {
   }
   const sqlite = new Database(dbPath);
 
-  // Enable WAL mode for better write performance
-  sqlite.pragma('journal_mode = WAL');
+  // Enable WAL mode for better write performance. The first switch of a new file
+  // reports "locked" at once, without the busy timeout, when several clients
+  // start together.
+  for (const until = Date.now() + 5000; ;) {
+    try {
+      sqlite.pragma('journal_mode = WAL');
+      break;
+    } catch (err) {
+      if (!String((err as { code?: string }).code).startsWith('SQLITE_BUSY') || Date.now() > until) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
   sqlite.pragma('synchronous = NORMAL');
   sqlite.pragma('cache_size = 10000');
   sqlite.pragma('foreign_keys = ON');

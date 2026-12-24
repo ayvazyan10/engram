@@ -54,7 +54,8 @@ function registerStoreMemory({ server, brain, ensureInitialized, syncEngine, cli
         importance: result.memory.importance, deduplicated: result.deduplicated ?? false,
         ...(codeRefsError ? { codeRefsError } : {}),
         message: candidates.length ? `Possible conflicts: ${candidates.length} existing memory/memories.`
-          : 'Memory stored successfully',
+          : result.deduplicated ? 'Not stored again: this text already exists. Its tags and importance were merged into the existing memory.'
+            : 'Memory stored successfully',
         ...(candidates.length ? {
           contradictionCandidates: {
             count: candidates.length, items: candidates.map((c) => ({
@@ -235,7 +236,7 @@ function registerAddKnowledge({ server, brain, ensureInitialized, syncEngine, cl
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     }, async ({ concept, content, tags, importance }) => {
       await ensureInitialized();
-      const { memory } = await brain.store({
+      const { memory, deduplicated } = await brain.store({
         type: 'semantic',
         concept,
         content,
@@ -246,7 +247,11 @@ function registerAddKnowledge({ server, brain, ensureInitialized, syncEngine, cl
       syncEngine?.notifyWrite();
       return {
         content: [{
-          type: 'text', text: JSON.stringify({ id: memory.id, concept, message: 'Knowledge stored' }),
+          type: 'text', text: JSON.stringify({
+            id: memory.id, concept, message: deduplicated
+              ? 'Not stored again: this text already exists. Its tags and importance were merged into the existing memory.'
+              : 'Knowledge stored',
+          }),
         }],
       };
     });

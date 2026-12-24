@@ -422,7 +422,7 @@ The Smithery launcher runs `npx -y -p @engram-ai-memory/mcp@latest engram-mcp` a
 | `ENGRAM_INDEX_PATH` | `{dbPath}.index` when a DB path is configured | Vector index path. Isolated mode appends a namespace hash |
 | `ENGRAM_EMBEDDING_MODEL` | *(automatic)* | New databases use `Xenova/paraphrase-multilingual-MiniLM-L12-v2` (384-dim, ~118 MB quantized, multilingual). Existing stores prefer the most common model label among live vectors or `Xenova/all-MiniLM-L6-v2` if all are unlabelled. Run `re_embed` to convert existing vectors. |
 | `ENGRAM_HYBRID_SEARCH` | off | Set to `1` or `true` to combine vector and BM25 keyword rankings |
-| `ENGRAM_DEDUP_THRESHOLD` | `0.97` | Minimum cosine similarity for merging compatible memories of the same type and namespace |
+| `ENGRAM_DEDUP_THRESHOLD` | `0.97` | Minimum cosine similarity for merging a repeated memory of the same type and namespace. Only texts equal apart from white space and a final full stop are merged |
 | `ENGRAM_CODEMAP` | `1` in fresh CLI setup, otherwise off | Enable [code-map tools](docs/CONFIGURATION.md#code-map) and `store_memory.code_refs` with `1` |
 | `ENGRAM_ADMIN_TOOLS` | off | Set to `1` to show the 11 admin MCP tools |
 | `ENGRAM_GLOBAL_RULES` | enabled | Set to `0` to skip writes to supported clients’ global instruction files |

@@ -58,6 +58,12 @@ async function retrieve(mode: string, options: RecallOptions): Promise<string[]>
 }
 
 describe.each(['search', 'recall', 'stream', 'explain'])('%s filters', (mode) => {
+  it('treats an empty filter list as no filter', async () => {
+    insert('fact', 1, { source: 'cli', tags: '["project"]' });
+    insert('hidden', 1, { source: 'worker', tags: '["auto-stored"]' });
+    expect(await retrieve(mode, { types: [], sources: [], tags: [] })).toEqual(['fact']);
+  });
+
   it('fills topK past auto-stored rows and honors explicit source or tag requests', async () => {
     for (let i = 0; i < 12; i++) {
       insert(`auto-${i}`, 1, { source: 'worker', tags: '["auto-stored","project"]' });

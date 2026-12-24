@@ -10,7 +10,7 @@
  * 6. Auto-migration adds embedding_model column
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import os from 'node:os';
 import path from 'path';
@@ -186,7 +186,7 @@ describe('Embedding — backfill', () => {
     cleanupTestDb(dbPath);
   });
 
-  it('tags legacy memories with the current model ID', async () => {
+  it('tags legacy memories with the model of that time, so that a stale-only re-embed still repairs them', async () => {
     const { memory } = await brain.store({ content: 'Legacy backfill test' });
 
     // Remove the model ID to simulate legacy
@@ -203,10 +203,10 @@ describe('Embedding — backfill', () => {
     // Backfill
     await brain.backfillEmbeddingModel();
 
-    // Now should be current
+    // Labelled, but not claimed for the active model, which never produced it
     status = await brain.embeddingStatus();
     expect(status.legacyCount).toBe(0);
-    expect(status.currentModelCount).toBe(1);
+    expect(status.staleCount).toBe(1);
 
     // Verify the actual DB record
     const [updated] = await db
@@ -214,7 +214,25 @@ describe('Embedding — backfill', () => {
       .from(schema.memories)
       .where(eq(schema.memories.id, memory.id))
       .limit(1);
-    expect(updated!.embeddingModel).toBe(getEmbeddingModelId());
+    expect(updated!.embeddingModel).toBe('Xenova/all-MiniLM-L6-v2');
+    expect((await brain.reEmbed()).processed).toBe(1);
+    expect((await brain.search('Legacy backfill test')).map((m) => m.id)).toEqual([memory.id]);
+  });
+
+  it.each([undefined, getEmbeddingModelId()])('reports memories without a model at the start, with ENGRAM_EMBEDDING_MODEL=%s', async (model) => {
+    await brain.store({ content: 'Labelled memory' });
+    const { memory } = await brain.store({ content: 'Memory from the first version' });
+    await getDb().update(schema.memories).set({ embeddingModel: null }).where(eq(schema.memories.id, memory.id));
+    brain.shutdown();
+    vi.stubEnv('ENGRAM_EMBEDDING_MODEL', model);
+    const messages = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await brain.initialize();
+      expect(messages.mock.calls.flat().join('\n')).toMatch(/1 memories use another or an unrecorded embedding model.*re_embed/);
+    } finally {
+      messages.mockRestore();
+      vi.unstubAllEnvs();
+    }
   });
 });
 

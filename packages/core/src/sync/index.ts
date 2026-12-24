@@ -25,4 +25,4 @@ export { EncryptionError, isEncrypted } from './crypto.js';
 export type { MergeResult } from './conflict.js';
 export { compareLWW, shouldApplyPulledRow } from './conflict.js';
 export type { CursorState } from './cursor.js';
-export { computeSyncId } from './cursor.js';
+export { clearSyncState, computeSyncId } from './cursor.js';

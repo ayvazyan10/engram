@@ -142,6 +142,12 @@ export interface RecallPlan extends RecallExplanation {
 
 export const FILTER_CANDIDATE_MULTIPLIER = 4;
 
+/** An AI often fills an unused filter with an empty list: that means no filter, not no result. */
+export function withoutEmptyFilters<T extends Pick<RecallOptions, 'types' | 'sources' | 'tags'>>(options: T): T {
+  const given = <V>(list?: V[]) => list?.length ? list : undefined;
+  return { ...options, types: given(options.types), sources: given(options.sources), tags: given(options.tags) };
+}
+
 export function hasRecallFilters(options: RecallOptions): boolean {
   return options.since !== undefined || options.until !== undefined || options.tags !== undefined
     || options.sources !== undefined || options.types !== undefined
@@ -185,8 +191,9 @@ export class ContextAssembler {
   }
 
   /** Select, rank, budget and format using reads and embedding only. */
-  async plan(query: string, options: RecallOptions = {}): Promise<RecallPlan> {
+  async plan(query: string, given: RecallOptions = {}): Promise<RecallPlan> {
     const startTime = Date.now();
+    const options = withoutEmptyFilters(given);
     const {
       maxTokens = 2000,
       types,
@@ -246,6 +253,9 @@ export class ContextAssembler {
     }
 
     // Step 4 cont: Score each memory
+    // Linked memories get their own rank score too: in hybrid mode a raw cosine
+    // would lift them above better direct hits.
+    const relevance = new Map(ranked.map((r) => [r.id, r.relevance]));
     const scored = [...records.values()].flatMap((record) => {
       const vectorResult = vectorResults.find((r) => r.id === record.id);
       const entry = entries.get(record.id);
@@ -254,7 +264,7 @@ export class ContextAssembler {
       if (!vectorResult && (!entry || similarity < threshold)) return [];
 
       const score = scoreMemory({
-        similarity: vectorResult?.relevance ?? similarity,
+        similarity: relevance.get(record.id) ?? similarity,
         createdAt: record.createdAt,
         lastAccessedAt: null,
         importance: record.importance,

@@ -62,9 +62,9 @@ function resolveRepo(dir: string) {
 }
 
 async function openCodeMap(dbPath: string) {
-  const { CodeMap, defaultCodeMapPath } = await import('@engram-ai-memory/core');
+  const { CodeMap, defaultCodeMapPath, resolveDbPath } = await import('@engram-ai-memory/core');
   const file = defaultCodeMapPath(dbPath);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: dbPath === resolveDbPath(undefined) ? 0o700 : undefined });
   return CodeMap.open(file);
 }
 
