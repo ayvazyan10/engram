@@ -14,9 +14,10 @@ Versioning: [Semantic Versioning](https://semver.org/)
 - The session hook no longer shows the text of a session, and the prompt hook no longer shows recalled memories, in the process list that other users of the computer can read.
 - Restoring a large backup no longer costs you the sessions that end meanwhile. `engram import` leaves a fifth of the rate limit to the hooks of running AI sessions, and the session hook saves to the database itself when the server refuses it for the rate limit. A restore takes about a minute per 240 memories.
 - Long sessions in Russian, Armenian, Japanese or with emoji keep every character. The session hooks lost some of them.
+- A session whose folder is gone when it ends is saved as a global memory, as documented. The installed hook lost it.
 - On Windows the prompt, code-hint and memory-mirror hooks work. The curl of Git Bash could not read what they passed to it, so they failed, mostly without a message.
 - With the server on a network address, the hooks no longer send prompts, sessions and the API key to a proxy from your environment.
-- The plugin's hooks fetch the Engram package with your own npm settings, never with the `.npmrc` or `node_modules` of the open project.
+- The plugin's hooks fetch the Engram package from your home folder, so the `.npmrc` and `node_modules` of the open project no longer decide which code gets your sessions. This does not cover the plugin's MCP entry, which Claude Code starts in the project. See [Claude Code plugin](docs/INTEGRATIONS.md#claude-code-plugin-recommended).
 - Nightly upkeep uses the Claude or Codex account of the shell you enabled it in (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). Run `engram nightly enable` once more to apply this. The plugin mirrors the memory files of such a second Claude account too.
 - `engram status`, `start`, `stop` and `update` work in small containers without `ps`, and recognise there that a server has ended.
 - `engram update` no longer brings a protected server back without its key after you changed the port. On macOS and Windows it leaves a server running that does not answer.

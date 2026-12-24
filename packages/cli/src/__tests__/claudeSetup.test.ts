@@ -428,7 +428,7 @@ if [ -f "$response" ]; then cat "$response"; else printf '{}'; fi
     expect(standalone(sessionInput()).stdin).toBe('Session summary: ' + 'x'.repeat(5995) + 'tail ');
   });
 
-  function standalone(input: string, env: NodeJS.ProcessEnv = {}) {
+  function standalone(input: string, env: NodeJS.ProcessEnv = {}, enter = ':') {
     const home = path.join(dir, 'home');
     const project = path.join(dir, 'project');
     fs.mkdirSync(home, { recursive: true });
@@ -438,7 +438,7 @@ cat > "$CALLS.stdin"
 jq -n --rawfile stdin "$CALLS.stdin" --arg cwd "$PWD" --arg argv "$*" '{$stdin, $cwd, $argv, mode:env.ENGRAM_NAMESPACE_MODE, namespace:env.ENGRAM_NAMESPACE}' > "$CALLS"
 `, { mode: 0o755 });
     const script = path.join(dir, 'in-project.sh');
-    fs.writeFileSync(script, `cd "${project}" && . "${path.join(__dirname, '../../../../scripts/claude-code-hook.sh')}"`);
+    fs.writeFileSync(script, `cd "${project}" && ${enter} && . "${path.join(__dirname, '../../../../scripts/claude-code-hook.sh')}"`);
     expect(execute(script, input, false, '', { HOME: home, ENGRAM_NAMESPACE: '', ENGRAM_NAMESPACE_MODE: '', ...env }).status).toBe(0);
     return JSON.parse(fs.readFileSync(calls, 'utf8'));
   }
@@ -743,6 +743,22 @@ esac
     expect(bodies()[0].content).toBe('Claude Code session test: ' + expected);
   });
 
+  it.each(['engram-session-end.sh', 'engram-recall.sh', 'engram-memory-mirror.sh', 'standalone'])(
+    'takes a folder that is gone for no project: %s', (file) => {
+      const memory = path.join(dir, '.claude/projects/-work/memory/deploy.md');
+      fs.mkdirSync(path.dirname(memory), { recursive: true });
+      fs.writeFileSync(memory, 'Deploys go through the release branch.');
+      const { transcript_path } = JSON.parse(sessionInput());
+      const input = JSON.stringify({ cwd: path.join(dir, 'gone'), prompt: query, session_id: 'test', transcript_path, tool_input: { file_path: memory } });
+      if (file === 'standalone') {
+        expect(standalone(input, {}, 'mkdir gone && cd gone && rmdir ../gone')).toMatchObject({ mode: 'filter', namespace: '' });
+        return;
+      }
+      const script = installHookScript(path.join(__dirname, '../../templates'), dir, file, 'http://example', dir);
+      expect(execute(script, input, false, '', { CLAUDE_CONFIG_DIR: '' }).status).toBe(0);
+      expect(bodies()).toHaveLength(1);
+      expect(bodies()[0]).not.toHaveProperty('namespace');
+    });
 
   it('logs a short phatic prompt without searching', () => {
     const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-recall.sh', 'http://example');
@@ -940,17 +956,16 @@ describe('plugin hooks', () => {
     home = path.join(dir, 'home');
     project = path.join(dir, "client's project");
     for (const folder of [home, project, path.join(dir, 'bin')]) fs.mkdirSync(folder);
-    // npx as npm runs it: the package's programs first on PATH, a -c command through sh.
+    // npx as npm runs it: the package's programs first on PATH.
     fs.writeFileSync(path.join(dir, 'bin', 'npx'), `#!/bin/bash
 printf '%s\\n' "$PWD" "$*" >> "$LOG.npx"
 export PATH="$PROGRAMS:$PATH"
-[ "$4" = -c ] && exec sh -c "$5"
 exec "\${@:4}"
 `, { mode: 0o755 });
     fs.mkdirSync(path.join(dir, 'programs'));
     for (const name of ['engram-session-start', 'engram-store-session', 'engram-store-memory-file']) {
       fs.writeFileSync(path.join(dir, 'programs', name), `#!/bin/bash
-jq -Rsc --arg name "$(basename "$0")" --arg cwd "$PWD" '{$name, $cwd, input:., db:env.ENGRAM_DB_PATH}' > "$LOG.part"
+jq -Rsc --arg name "$(basename "$0")" --arg cwd "$PWD" '{$name, $cwd, input:., project:env.ENGRAM_CWD}' > "$LOG.part"
 mv "$LOG.part" "$LOG"
 `, { mode: 0o755 });
     }
@@ -975,16 +990,16 @@ mv "$LOG.part" "$LOG"
     const memory = path.join(home, '.claude/projects/-work/memory/deploy.md');
     fs.mkdirSync(path.dirname(memory), { recursive: true });
     fs.writeFileSync(memory, 'Deploys go through the release branch.');
-    for (const [event, input, name, text, cwd] of [
-      // SessionStart takes the project from its input, the other two from their folder.
-      ['SessionStart', {}, 'engram-session-start', JSON.stringify({ cwd: project }), home],
+    for (const [event, input, name, text] of [
+      ['SessionStart', {}, 'engram-session-start', JSON.stringify({ cwd: project })],
       ['SessionEnd', { reason: 'exit', transcript_path: transcript }, 'engram-store-session',
-        'Session summary: We keep the old queue until March.', project],
-      ['PostToolUse', { tool_input: { file_path: memory } }, 'engram-store-memory-file', memory, project],
+        'Session summary: We keep the old queue until March.'],
+      ['PostToolUse', { tool_input: { file_path: memory } }, 'engram-store-memory-file', memory],
     ] as const) {
       const log = await plugin(event, input);
       await expect.poll(() => fs.existsSync(log), { timeout: 10_000 }).toBe(true);
-      expect(JSON.parse(fs.readFileSync(log, 'utf8'))).toMatchObject({ name, cwd, input: text });
+      // SessionStart takes the project from its input. No shell text: npm may hand it to any shell.
+      expect(JSON.parse(fs.readFileSync(log, 'utf8'))).toEqual({ name, cwd: home, input: text, project: event === 'SessionStart' ? null : project });
       expect(fs.readFileSync(log + '.npx', 'utf8').split('\n')[0], event).toBe(home);
       fs.rmSync(log);
       fs.rmSync(log + '.npx');

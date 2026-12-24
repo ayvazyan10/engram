@@ -8,7 +8,7 @@
  * brain and visible to every other namespace — the opposite of isolation.
  */
 
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'fs';
 import os from 'os';
@@ -158,34 +158,47 @@ describe('storeSession in isolated mode', () => {
   });
 });
 
-describe('engram-store-memory-file', () => {
-  it.each([
-    ['.claude', '', true],
-    ['accounts/work', 'accounts/work/', true],
-    ['.claude', 'accounts/work', true],
-    ['accounts/work', '', false],
-    ['client/projects/app', 'accounts/work', false],
-  ])('mirrors a file in %s with CLAUDE_CONFIG_DIR=%s: %s', async (folder, configDir, mirrored) => {
-    const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'engram-memory-file-')));
-    const file = path.join(home, folder, 'projects/-work/memory/deploy.md');
-    const dbPath = path.join(home, 'memory.db');
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, 'Deploys go through the release branch.');
-    try {
-      // The built program: it reads stdin and stores as soon as it starts.
-      const result = spawnSync(process.execPath, [path.join(__dirname, '../../dist/store-memory-file.js')], {
-        input: file, encoding: 'utf8', cwd: home,
-        env: { ...process.env, ENGRAM_DB_PATH: dbPath, ENGRAM_NAMESPACE: 'test', CLAUDE_CONFIG_DIR: configDir && path.join(home, configDir) + (configDir.endsWith('/') ? '/' : '') },
-      });
-      expect(result.status, result.stderr).toBe(0);
-      expect(fs.existsSync(dbPath)).toBe(mirrored);
-      if (!mirrored) return;
-      const rows = await getDb(dbPath).select().from(schema.memories);
-      expect(rows.map((row) => JSON.parse(row.metadata))).toEqual([{ claudeMemoryFile: '-work/memory/deploy.md' }]);
-      expect(JSON.parse(rows[0]!.tags)).toEqual(['memory-file', 'memory-file:deploy.md']);
-    } finally {
-      closeDb();
-      fs.rmSync(home, { recursive: true, force: true });
-    }
+/** Run a built program as a hook does, from another folder than the project. */
+function program(name: string, home: string, input: string, env: NodeJS.ProcessEnv) {
+  const result = spawnSync(process.execPath, [path.join(__dirname, '../../dist', name)], {
+    input, encoding: 'utf8', cwd: home,
+    env: { ...process.env, HOME: home, USERPROFILE: home, ENGRAM_DB_PATH: path.join(home, 'memory.db'), CLAUDE_CONFIG_DIR: '', ...env },
   });
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stderr).not.toContain('failed');
+}
+
+describe('the programs of the plugin hooks', () => {
+  let home: string;
+  const rows = async () => (await getDb(path.join(home, 'memory.db')).select().from(schema.memories))
+    .map(({ namespace, content, metadata }) => ({ namespace, content, key: JSON.parse(metadata).claudeMemoryFile }));
+  const write = (folder: string, text: string) => {
+    const file = path.join(home, folder, 'projects/-work/memory/deploy.md');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+    return file;
+  };
+  beforeEach(() => {
+    home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'engram-programs-')));
+    // The model is in the ordinary cache already.
+    fs.mkdirSync(path.join(home, '.engram'));
+    const models = path.join(process.env['ENGRAM_HOME'] || path.join(os.homedir(), '.engram'), 'models');
+    if (fs.existsSync(models)) fs.symlinkSync(models, path.join(home, '.engram', 'models'));
+  });
+  afterEach(() => {
+    closeDb();
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  it('take the project from ENGRAM_CWD, and a folder that is gone for no project', async () => {
+    const project = path.join(home, "client's project");
+    fs.mkdirSync(path.join(project, 'src'), { recursive: true });
+    execFileSync('git', ['init', '--quiet', project], { stdio: 'ignore' });
+    program('store-session.js', home, 'Session summary: we keep the old queue', { ENGRAM_CWD: path.join(project, 'src') });
+    program('store-session.js', home, 'Session summary: the worktree is merged', { ENGRAM_CWD: path.join(project, 'gone') });
+    program('store-memory-file.js', home, write('.claude', 'Deploys go through the release branch.'), { ENGRAM_CWD: project });
+    expect((await rows()).map((row) => row.namespace)).toEqual([project, null, project]);
+  });
+
+
 });

@@ -60,7 +60,11 @@ export async function storeSession(content: string, env: NamespaceEnv): Promise<
 
 /** Both hook bins use the same database, project resolver and brain lifecycle. */
 export async function storeLocalMemory(input: StoreInput, env: NamespaceEnv): Promise<void> {
-  const { namespaceMode, namespace } = resolveNamespaceSettings(env);
+  // The plugin's hooks start this in the home folder, so that npm obeys no file of the project, and
+  // name the project here. A folder that is gone counts as no project, just as the root does.
+  const project = env['ENGRAM_CWD'];
+  const cwd = project && !fs.existsSync(project) ? path.parse(project).root : project;
+  const { namespaceMode, namespace } = resolveNamespaceSettings(env, cwd || undefined);
 
   const dbPath = resolveDbPath(env['ENGRAM_DB_PATH']);
   // better-sqlite3 will not create the directory, and a missing parent fails

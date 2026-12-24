@@ -47,8 +47,8 @@ BASENAME=${FILE##*/}
 CWD=$(printf '%s' "$INPUT" | jq -r '.cwd | if . == null then "" elif type == "string" then . else error("invalid cwd") end') || exit 0
 case "$NAMESPACE_MODE" in
   project)
-    if [ -z "$PROJECT" ]; then
-      CWD=$(cd -- "${CWD:-.}" 2>/dev/null && pwd -L) || exit 0
+    # A folder that is gone counts as no project, as in the MCP server.
+    if [ -z "$PROJECT" ] && CWD=$(cd -- "${CWD:-.}" 2>/dev/null && pwd -L); then
       git_cmd=(git)
       if command -v timeout >/dev/null 2>&1; then git_cmd=(timeout 3 git); fi
       if common_dir=$("${git_cmd[@]}" -C "$CWD" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) &&
