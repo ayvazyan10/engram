@@ -21,7 +21,7 @@
  * if the memory it is archived IN FAVOUR OF survives the entire pass.
  */
 
-import { and, eq, isNull, or } from 'drizzle-orm';
+import { and, eq, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { type getDb, schema } from '../db/index.js';
 import type { Memory } from '../db/schema.js';
 import { getDeviceId } from '../sync/deviceId.js';
@@ -43,6 +43,12 @@ export function contentUpdatedAt(memory: Memory): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** The metadata write that goes with a corrected text. */
+export function withContentUpdatedAt(at: string): SQL {
+  const { metadata } = schema.memories;
+  return sql`CASE WHEN json_valid(${metadata}) THEN json_set(${metadata}, '$.contentUpdatedAt', ${at}) ELSE ${metadata} END`;
 }
 
 /** One resolution the caller should execute, in order. */

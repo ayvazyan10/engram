@@ -229,3 +229,13 @@ it('admits a keyword hit outside the vector candidate list', () => {
   expect(hits.map((hit) => hit.id)).toEqual(['keyword']);
   expect(hits[0]?.similarity).toBe(0);
 });
+
+it('does not rank a linked memory above more similar direct hits', async () => {
+  insert('best', 0.99, { content: 'keyword' });
+  for (let i = 0; i < 25; i++) insert(`direct-${i}`, 0.95 - i * 0.01);
+  insert('linked', 0.65);
+  getDb().insert(schema.memoryConnections).values({ id: 'edge', sourceId: 'best', targetId: 'linked', relationship: 'relates_to' }).run();
+  const { items } = await brain.explainRecall('keyword');
+  expect(items.find((item) => item.id === 'linked')!.via).toBe('graph');
+  expect(items.map((item) => item.id).indexOf('linked')).toBe(items.length - 1);
+});

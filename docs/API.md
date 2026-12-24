@@ -1093,9 +1093,9 @@ After updating vectors, the server attempts to save the refreshed index when per
 
 ### `POST /api/embeddings/backfill`
 
-Stamp live rows in scope whose model label is null with the current model ID. The operation does not generate vectors.
+Stamp live rows in scope whose model label is null with `Xenova/all-MiniLM-L6-v2`, the only model of the versions that recorded none. The operation does not generate vectors. If another model is active, run a [re-embed](#post-apiembeddingsre-embed) afterwards.
 
-**Response `200`** — the embedding status object plus `message` (`Backfilled legacy memories with model: <model>`).
+**Response `200`** — the embedding status object plus `message` with the number of labelled memories.
 
 ---
 

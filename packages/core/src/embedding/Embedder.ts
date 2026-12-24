@@ -6,8 +6,11 @@
  * `#transformers` is built by scripts/bundle-transformers.mjs.
  */
 
+import { randomUUID } from 'crypto';
+import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { setImmediate as nextTurn } from 'timers/promises';
 import { readEnvString } from '../lifecycle/envConfig.js';
 
 // Dynamic import to support both CommonJS and ESM environments
@@ -51,6 +54,38 @@ const EMBEDDING_DIM = MODEL_DIMENSIONS[activeModelId] ?? DEFAULT_EMBEDDING_DIM;
  */
 let embedderLoading: Promise<typeof embedder> | null = null;
 
+/**
+ * The runtime's own file cache, with the same files, except that a download is
+ * written aside and renamed. Its FileCache writes to the final name, so a full
+ * disk or a stop halfway left a cut model that every later start trusted.
+ */
+function modelCache(dir: string) {
+  // Asked for by URL: https://<hub>/<model>/resolve/main/<file>. Local paths are not ours.
+  const fileFor = (key: string) => {
+    const [, name, file] = /^https?:\/\/[^/]+\/(.+)\/resolve\/main\/(.+)$/.exec(key) ?? [];
+    return name && file ? path.join(dir, name, file) : undefined;
+  };
+  return {
+    async match(key: string) {
+      const file = fileFor(key);
+      if (!file || !fs.existsSync(file)) return undefined;
+      return { arrayBuffer: async () => (await fs.promises.readFile(file)).buffer };
+    },
+    async put(key: string, response: Response) {
+      const file = fileFor(key);
+      if (!file) return;
+      await fs.promises.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+      const temporary = `${file}.${randomUUID()}.tmp`;
+      try {
+        await fs.promises.writeFile(temporary, new Uint8Array(await response.arrayBuffer()), { flag: 'wx' });
+        await fs.promises.rename(temporary, file);
+      } finally {
+        await fs.promises.rm(temporary, { force: true });
+      }
+    },
+  };
+}
+
 export async function getEmbedder(): Promise<typeof embedder> {
   if (embedder) return embedder;
   if (embedderLoading) return embedderLoading;
@@ -62,6 +97,9 @@ export async function getEmbedder(): Promise<typeof embedder> {
       const transformers = await import('#transformers');
       // Outside the package folder, which every update replaces.
       transformers.env.cacheDir = path.join(os.homedir(), '.engram', 'models');
+      transformers.env.useFSCache = false;
+      transformers.env.useCustomCache = true;
+      transformers.env.customCache = modelCache(transformers.env.cacheDir);
       // Checkouts already hold models here from 0.20.0 and earlier: read them
       // instead of downloading again. npm installs have no such folder.
       transformers.env.localModelPath = path.join(__dirname, '../../node_modules/@xenova/transformers/.cache');
@@ -124,14 +162,11 @@ export async function embedBatch(texts: string[], modelId = activeModelId): Prom
   const pipe = await getEmbedderFor(modelId);
   const results: Float32Array[] = [];
 
-  // Process in batches of 32 for memory efficiency
-  const BATCH_SIZE = 32;
-  for (let i = 0; i < texts.length; i += BATCH_SIZE) {
-    const batch = texts.slice(i, i + BATCH_SIZE);
-    const outputs = await Promise.all(
-      batch.map((t) => pipe(t, { pooling: 'mean', normalize: true }))
-    );
-    results.push(...outputs.map((o: { data: Float32Array }) => o.data as Float32Array));
+  for (const text of texts) {
+    const output = await pipe(text, { pooling: 'mean', normalize: true });
+    results.push(output.data as Float32Array);
+    // The model blocks while it runs: let requests through in between.
+    await nextTurn();
   }
 
   return results;

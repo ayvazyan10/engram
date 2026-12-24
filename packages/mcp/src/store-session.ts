@@ -66,7 +66,7 @@ export async function storeLocalMemory(input: StoreInput, env: NamespaceEnv): Pr
   // better-sqlite3 will not create the directory, and a missing parent fails
   // as a bare SQLITE_CANTOPEN — which main()'s catch would swallow into a
   // silent exit 0, the very failure mode this file is fixing.
-  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true, mode: dbPath === resolveDbPath(undefined) ? 0o700 : undefined });
 
   const brain = new NeuralBrain({
     dbPath,

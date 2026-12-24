@@ -18,6 +18,7 @@ import { and, desc, eq, gt, gte, inArray, isNull, like, lt, or, sql } from 'driz
 import type { SQL } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
 import { assertSyncText, closeDb, deleteAssembliesForMemories, getDatabaseConnection, getDb, schema, walCheckpoint } from './db/index.js';
+import { resolveDbPath } from './db/adapter.js';
 import type { Memory, MemoryType, NewMemory, NewMemoryConnection, NewSession, RelationshipType } from './db/schema.js';
 import {
   embed, embedBatch, memoryEmbeddingText, packFP16, unpackFP16,
@@ -30,13 +31,14 @@ import { EpisodicMemory } from './memory/EpisodicMemory.js';
 import { ProceduralMemory } from './memory/ProceduralMemory.js';
 import { SemanticMemory } from './memory/SemanticMemory.js';
 import type { MemoryIndexSink, MemoryIndexWrite } from './memory/MemoryIndexSink.js';
+import { namespaceScope } from './memory/namespaceScope.js';
 import { DecayEngine } from './lifecycle/DecayEngine.js';
 import type { DecaySweepResult } from './lifecycle/DecayEngine.js';
 import type { DecayPolicyConfig } from './lifecycle/DecayPolicy.js';
 import { DEFAULT_DECAY_CONFLICT_WINDOW_MS, mergePolicy } from './lifecycle/DecayPolicy.js';
 import { readDedupThreshold, readEnvString } from './lifecycle/envConfig.js';
 import { ContradictionDetector } from './lifecycle/ContradictionDetector.js';
-import { contentUpdatedAt, decideResolution, writeResolution } from './lifecycle/contradictionResolution.js';
+import { contentUpdatedAt, decideResolution, withContentUpdatedAt, writeResolution } from './lifecycle/contradictionResolution.js';
 import type {
   ContradictionCheckResult,
   ContradictionConfig,
@@ -75,6 +77,9 @@ function extractConcept(content: string): string | null {
 }
 
 /** A vector may be written only while its embedding inputs still match. */
+/** The only model of the versions that did not record one. */
+const LEGACY_MODEL_ID = 'Xenova/all-MiniLM-L6-v2';
+
 /** Equal apart from white space and a final full stop. */
 function sameText(a: string, b: string): boolean {
   const plain = (text: string) => text.replace(/\s+/g, ' ').trim().replace(/ ?\.$/, '');
@@ -434,11 +439,7 @@ export class NeuralBrain {
   }
 
   private memoryScope(includeGlobal = false): SQL | undefined {
-    if (this.namespaceMode === 'none') return undefined;
-    if (!this.activeNamespace) return isNull(schema.memories.namespace);
-    const project = eq(schema.memories.namespace, this.activeNamespace);
-    return includeGlobal && this.namespaceMode === 'filter'
-      ? or(project, isNull(schema.memories.namespace)) : project;
+    return namespaceScope(this.namespaceMode, this.activeNamespace, includeGlobal);
   }
 
   /**
@@ -467,18 +468,15 @@ export class NeuralBrain {
   }
 
   /** Prefer the live store's majority tracked model, or the legacy model for untracked rows. */
-  private async detectStoredEmbeddingModel(): Promise<{ model: string | undefined; otherCount: number }> {
+  private async detectStoredEmbeddingModel(): Promise<string | undefined> {
     const modelCounts = await getDb()
       .select({ model: schema.memories.embeddingModel, count: sql<number>`count(*)` })
       .from(schema.memories)
       .where(and(...this.liveConditions(), sql`${schema.memories.embedding} IS NOT NULL`))
       .groupBy(schema.memories.embeddingModel)
       .orderBy(desc(sql`count(*)`), schema.memories.embeddingModel);
-    const model = modelCounts.find((row) => row.model !== null)?.model
-      ?? (modelCounts.length > 0 ? 'Xenova/all-MiniLM-L6-v2' : undefined);
-    const otherCount = modelCounts.reduce((total, row) =>
-      total + (row.model !== null && row.model !== model ? row.count : 0), 0);
-    return { model, otherCount };
+    return modelCounts.find((row) => row.model !== null)?.model
+      ?? (modelCounts.length > 0 ? LEGACY_MODEL_ID : undefined);
   }
 
   /**
@@ -585,18 +583,21 @@ export class NeuralBrain {
 
     const db = getDb(this.config.dbPath);
     if (!readEnvString(process.env, 'ENGRAM_EMBEDDING_MODEL')) {
-      const { model: storedModel, otherCount } = await this.detectStoredEmbeddingModel();
+      const storedModel = await this.detectStoredEmbeddingModel();
       if (storedModel && storedModel !== getEmbeddingModelId()) {
         switchEmbeddingModel(storedModel);
         const migrationHint = storedModel === DEFAULT_MODEL_ID ? ''
           : ` To move to ${DEFAULT_MODEL_ID}, set ENGRAM_EMBEDDING_MODEL=${DEFAULT_MODEL_ID} and run re_embed.`;
         console.error(`[engram] Existing embeddings use ${storedModel}; keeping it.${migrationHint}`);
       }
-      if (otherCount > 0) {
-        console.error(`[engram] ${otherCount} memories use other embedding models and are excluded from search; run re_embed to bring them back.`);
-      }
     }
     const currentModel = getEmbeddingModelId();
+    const excluded = db.select({ n: sql<number>`count(*)` }).from(schema.memories).where(and(
+      ...this.liveConditions(), sql`${schema.memories.embedding} IS NOT NULL`,
+      sql`${schema.memories.embeddingModel} IS NOT ${currentModel}`)).get()!.n;
+    if (excluded > 0) {
+      console.error(`[engram] ${excluded} memories use another or an unrecorded embedding model and are excluded from search; run re_embed to bring them back.`);
+    }
     this.vectorSearch.setDimension(await this.resolveModelDimension(currentModel));
     this.vectorSearch.setModelId(currentModel);
     this.indexStatus.dimension = this.vectorSearch.dimension;
@@ -838,7 +839,7 @@ export class NeuralBrain {
     // Halfway through a re-embed most rows still carry the old model.
     if (!this.reEmbedding && this.vectorSearch.embeddingModel === getEmbeddingModelId()
       && !readEnvString(process.env, 'ENGRAM_EMBEDDING_MODEL')) {
-      const { model: storedModel } = await this.detectStoredEmbeddingModel();
+      const storedModel = await this.detectStoredEmbeddingModel();
       if (storedModel && storedModel !== getEmbeddingModelId()) switchEmbeddingModel(storedModel);
     }
 
@@ -1473,8 +1474,7 @@ export class NeuralBrain {
         // contradicting pair. updatedAt cannot tell: tags and re-embedding move it.
         const correctedAt = new Date().toISOString();
         updates.lastAccessedAt = correctedAt;
-        updates.metadata = sql`CASE WHEN json_valid(${schema.memories.metadata})
-          THEN json_set(${schema.memories.metadata}, '$.contentUpdatedAt', ${correctedAt}) ELSE ${schema.memories.metadata} END`;
+        updates.metadata = withContentUpdatedAt(correctedAt);
       }
       const text = memoryEmbeddingText({ ...existing, ...updates });
       const model = getEmbeddingModelId();
@@ -2359,19 +2359,20 @@ export class NeuralBrain {
 
   /**
    * Backfill legacy memories that have no embeddingModel recorded.
-   * Tags them with the current model ID without re-embedding (assumes same model).
+   * Tags them with the model of the versions that recorded none, without
+   * re-embedding. The active model would be a guess, and once it is written a
+   * stale-only re-embed skips the rows for good.
    */
   async backfillEmbeddingModel(): Promise<number> {
     this.assertInitialized();
     const db = getDb();
-    const currentModel = getEmbeddingModelId();
     const now = new Date().toISOString();
     const result = db
       .update(schema.memories)
       // updatedAt/deviceId must move with the change — this write silently
       // mutated embeddingModel with no updatedAt bump, so a backfill would
       // never propagate to another device's sync cursor.
-      .set({ embeddingModel: currentModel, updatedAt: now, deviceId: deviceIdForWrite() })
+      .set({ embeddingModel: LEGACY_MODEL_ID, updatedAt: now, deviceId: deviceIdForWrite() })
       .where(
         and(
           ...this.liveConditions(),
@@ -2759,11 +2760,13 @@ export class NeuralBrain {
     // Blank means unset for the env var too, so a templated-but-empty
     // ENGRAM_INDEX_PATH falls through to the dbPath-derived default instead of
     // resolving to '' and quietly disabling index persistence.
-    const basePath = (
+    const configured = (
       this.config.indexPath ??
       readEnvString(process.env, 'ENGRAM_INDEX_PATH') ??
       (this.config.dbPath ? this.config.dbPath + '.index' : null)
     );
+    // Expanded like the database path, or the index lands in a folder named "~".
+    const basePath = configured?.startsWith('~/') ? resolveDbPath(configured) : configured;
     if (!basePath || this.namespaceMode !== 'isolated') return basePath;
     const scope = createHash('sha256').update(this.activeNamespace!).digest('hex').slice(0, 12);
     return `${basePath}.${scope}`;
@@ -2773,5 +2776,8 @@ export class NeuralBrain {
     if (!this.initialized) {
       throw new Error('NeuralBrain not initialized. Call brain.initialize() first.');
     }
+    // Another brain's shutdown closes the shared connection. Reopen this brain's
+    // own file, or its next statement would open the default database.
+    getDb(this.config.dbPath);
   }
 }

@@ -78,7 +78,7 @@ read -r WORDS TECH < <(jq -r '.prompt as $q |
 log_recall() {
   local dir="${ENGRAM_HOME:-$HOME/.engram}/logs" hash="" file line
   file="$dir/recall.log"
-  mkdir -p "$dir" || return
+  (umask 077; mkdir -p "$dir") || return
   if command -v sha256sum >/dev/null; then
     hash=$(printf '%s' "$PROMPT" | sha256sum) || hash=""
   elif command -v shasum >/dev/null; then

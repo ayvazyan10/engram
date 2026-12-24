@@ -99,7 +99,7 @@ async function recallContext(cwd: string | undefined, env: NamespaceEnv): Promis
   if (!namespace || namespaceMode === 'none') return '';
   const { getDb, closeDb, resolveDbPath } = await import('@engram-ai-memory/core');
   const dbPath = resolveDbPath(env['ENGRAM_DB_PATH']);
-  mkdirSync(path.dirname(dbPath), { recursive: true });
+  mkdirSync(path.dirname(dbPath), { recursive: true, mode: dbPath === resolveDbPath(undefined) ? 0o700 : undefined });
   const source = env['ENGRAM_SOURCE'] || 'mcp-client';
   try {
     const memories = await getDb(dbPath).query.memories.findMany({

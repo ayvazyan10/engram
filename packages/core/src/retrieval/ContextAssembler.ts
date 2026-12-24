@@ -246,6 +246,9 @@ export class ContextAssembler {
     }
 
     // Step 4 cont: Score each memory
+    // Linked memories get their own rank score too: in hybrid mode a raw cosine
+    // would lift them above better direct hits.
+    const relevance = new Map(ranked.map((r) => [r.id, r.relevance]));
     const scored = [...records.values()].flatMap((record) => {
       const vectorResult = vectorResults.find((r) => r.id === record.id);
       const entry = entries.get(record.id);
@@ -254,7 +257,7 @@ export class ContextAssembler {
       if (!vectorResult && (!entry || similarity < threshold)) return [];
 
       const score = scoreMemory({
-        similarity: vectorResult?.relevance ?? similarity,
+        similarity: relevance.get(record.id) ?? similarity,
         createdAt: record.createdAt,
         lastAccessedAt: null,
         importance: record.importance,

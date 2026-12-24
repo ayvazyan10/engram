@@ -69,7 +69,11 @@ export function readJson(file: string, raw = readConfigText(file)): Record<strin
 
 export function readConfigText(file: string): string | null {
   try {
-    return fs.readFileSync(file, 'utf8');
+    const bytes = fs.readFileSync(file);
+    const text = bytes.toString('utf8');
+    // Writing it back as UTF-8 would destroy a UTF-16 or ANSI file.
+    if (!Buffer.from(text).equals(bytes)) throw new Error('the file is not UTF-8 text; save it as UTF-8 first');
+    return text;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw err;

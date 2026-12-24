@@ -100,7 +100,7 @@ function loadConfig(forWrite = false): EngramConfig {
 }
 
 function saveConfig(config: EngramConfig): void {
-  fs.mkdirSync(ENGRAM_HOME, { recursive: true });
+  fs.mkdirSync(ENGRAM_HOME, { recursive: true, mode: 0o700 });
   atomicWriteConfig(CONFIG_PATH, JSON.stringify(config, null, 2) + '\n', 0o600);
 }
 
@@ -203,7 +203,7 @@ program
     if (!checkPrerequisites(!opts.npx)) process.exit(1);
 
     step('Creating ~/.engram/ directory...');
-    fs.mkdirSync(path.join(ENGRAM_HOME, 'logs'), { recursive: true });
+    fs.mkdirSync(path.join(ENGRAM_HOME, 'logs'), { recursive: true, mode: 0o700 });
     ok(`State directory: ${ENGRAM_HOME}`);
 
     const config = loadConfig(true);
@@ -415,7 +415,7 @@ program
     }
 
     step(`Starting Engram on :${config.port}...`);
-    fs.mkdirSync(path.dirname(LOG_PATH), { recursive: true });
+    fs.mkdirSync(path.dirname(LOG_PATH), { recursive: true, mode: 0o700 });
     const logFd = fs.openSync(LOG_PATH, 'a');
     const child = spawn('node', [serverScript], {
       env,
@@ -1153,7 +1153,7 @@ program
           ...(process.env['ENGRAM_SYNC_ENCRYPTION_KEY'] ? { ENGRAM_SYNC_ENCRYPTION_KEY: process.env['ENGRAM_SYNC_ENCRYPTION_KEY'] } : {}),
         };
         if (stopped) {
-          fs.mkdirSync(path.dirname(LOG_PATH), { recursive: true });
+          fs.mkdirSync(path.dirname(LOG_PATH), { recursive: true, mode: 0o700 });
           const logFd = fs.openSync(LOG_PATH, 'a');
           const child = spawn('node', [serverScript], {
             env,

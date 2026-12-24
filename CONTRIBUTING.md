@@ -35,7 +35,7 @@ Start the API server and dashboard for local development:
 
 ```bash
 # Terminal 1 — API server
-mkdir -p ~/.engram
+mkdir -p -m 700 ~/.engram
 ENGRAM_DB_PATH=~/.engram/dev.db \
   node apps/server/dist/index.js
 
