@@ -112,6 +112,7 @@ Put this entry in `~/.claude.json` for user scope. `~/.claude/settings.json` hol
 | `ENGRAM_API_KEY` | *(unset)* | Sent with CLI and hook requests to a keyed REST server. |
 | `ENGRAM_RECALL_MIN_SIM` | `0.55` | Minimum similarity for the Claude Code prompt hook, from 0 to 1. Invalid values skip recall. |
 | `ENGRAM_RECALL_MAX_GAP` | `0.05` | Maximum gap from the best qualifying match, from 0 to 1. Invalid values skip recall. |
+| `ENGRAM_RECALL_SKIP_TAGS` | *(unset)* | Comma-separated tags. The Claude Code prompt hook leaves out memories with any of them, for a client that already keeps them in its own prompt. |
 | `ENGRAM_API` | Configured server URL | Overrides the REST base URL for the SessionStart check, prompt recall, code hints, memory mirroring and session capture. |
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Claude Code's own setting for its config folder. When it is set, setup, update and doctor use its `settings.json`, `.claude.json` and `CLAUDE.md`, the hooks also mirror the memory files in it, and `engram nightly enable` keeps it in the schedule. |
 | `CODEX_HOME` | `~/.codex` | Directory for the managed Codex `AGENTS.md` rules. CLI setup writes the MCP entry to `~/.codex/config.toml`. `engram nightly enable` keeps it in the schedule. |
@@ -135,7 +136,7 @@ The prompt hook sends eligible prompts to the configured API. For code hints the
 | `hooks/` | Claude Code hook scripts installed by local setup |
 | `server.pid` | PID of the detached server started by `engram start` |
 | `logs/server.log` | Detached server output |
-| `logs/recall.log` | Local prompt hook metadata may include the project path, time, word count, shortened prompt hash, candidate ID prefixes, scores and injected matches. The log omits prompt text. Above 5 MiB the hook keeps the last 5,000 lines. |
+| `logs/recall.log` | Local prompt hook metadata may include the project path, session ID, time, word count, shortened prompt hash, candidate ID prefixes, scores and injected matches. The log omits prompt text. Above 5 MiB the hook keeps the last 5,000 lines. |
 | `build.json` | `{ rev, builtAt }` — the git revision a build last **completed** for. `engram update` and `engram doctor` compare it against `HEAD` of the checkout, so `doctor` can report a stale build and `update` can rebuild it |
 | `repo/` | The clone `engram setup` creates (`repoPath`). `engram setup --npx` skips the clone and build |
 

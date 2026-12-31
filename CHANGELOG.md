@@ -7,6 +7,19 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- `ENGRAM_RECALL_SKIP_TAGS`: comma-separated tags of memories the Claude Code prompt hook leaves out, for a client that already keeps them in its own prompt.
+
+### Fixed
+
+- The prompt hook searches by the first 400 characters of a prompt. The embedding model finds all long texts alike, so a long prompt used to bring the same unrelated long memories every time.
+- The prompt hook does not give a session the same memory again within 20 prompts, unless its text was corrected since. `recall.log` now holds the session ID.
+
+---
+
 ## [0.22.0] — 2026-12-24
 
 Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.22.0. `@engram-ai-memory/vis` stays at 0.5.1. Private workspace versions unchanged.

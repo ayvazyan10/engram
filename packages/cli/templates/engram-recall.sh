@@ -8,7 +8,7 @@
 # Fail-open: any error (server down, slow, bad JSON) injects nothing and never
 # blocks the prompt. Relevance-gated so unrelated prompts stay clean.
 #
-# Tunables: ENGRAM_API, ENGRAM_API_KEY, ENGRAM_RECALL_MIN_SIM, ENGRAM_RECALL_MAX_GAP, ENGRAM_SOURCE.
+# Tunables: ENGRAM_API, ENGRAM_API_KEY, ENGRAM_RECALL_MIN_SIM, ENGRAM_RECALL_MAX_GAP, ENGRAM_RECALL_SKIP_TAGS, ENGRAM_SOURCE.
 # Recall metadata (no prompt text): ${ENGRAM_HOME:-$HOME/.engram}/logs/recall.log
 
 DEFAULT_API='__API_BASE__'
@@ -31,6 +31,7 @@ post() {
 MIN_SIM="${ENGRAM_RECALL_MIN_SIM:-0.55}"
 GAP="${ENGRAM_RECALL_MAX_GAP:-0.05}"
 SOURCE="${ENGRAM_SOURCE:-claude-code}"
+LOG="${ENGRAM_HOME:-$HOME/.engram}/logs/recall.log"
 NAMESPACE_MODE=__NAMESPACE_MODE__
 PROJECT=__NAMESPACE__
 # An older `engram update` leaves these two unrendered: behave as project mode.
@@ -77,6 +78,9 @@ case "$NAMESPACE_MODE" in
 esac
 PROMPT=$(printf '%s' "$INPUT" | jq -er '.prompt | if type == "string" then . else error("invalid prompt") end') || exit 0
 
+SESSION=$(jq -r '.session_id | strings' <<<"$INPUT") || SESSION=""
+SESSION=${SESSION%$'\r'}
+
 # Skip trivial prompts, slash-commands and bash passthrough (!).
 [ "${#PROMPT}" -lt 12 ] && exit 0
 case "$PROMPT" in /*|!*) exit 0 ;; esac
@@ -96,17 +100,17 @@ read -r WORDS TECH < <(jq -r '.prompt as $q |
 
 # Log once even on a failed search. Keep all logging independent of hook output.
 log_recall() {
-  local dir="${ENGRAM_HOME:-$HOME/.engram}/logs" hash="" file line
-  file="$dir/recall.log"
-  (umask 077; mkdir -p "$dir") || return
+  local hash="" file="$LOG" line
+  (umask 077; mkdir -p "${LOG%/*}") || return
   if command -v sha256sum >/dev/null; then
     hash=$(printf '%s' "$PROMPT" | sha256sum) || hash=""
   elif command -v shasum >/dev/null; then
     hash=$(printf '%s' "$PROMPT" | shasum -a 256) || hash=""
   fi
   # The result holds memory text. On stdin: any local user can read command lines with ps.
-  line=$(jq -c --arg project "$PROJECT" --argjson words "$WORDS" --arg hash "${hash:0:12}" '
+  line=$(jq -c --arg project "$PROJECT" --argjson words "$WORDS" --arg hash "${hash:0:12}" --arg session "$SESSION" '
     {ts: (now | todateiso8601), $project, $words}
+    + (if $session != "" then {$session} else {} end)
     + (if $hash != "" then {promptSha:$hash} else {} end)
     + (. // {candidates:[], injected:[]} | del(.output, .memoryIds))' <<<"${RESULT:-null}") || return
   printf '%s\n' "$line" >> "$file" || return
@@ -122,9 +126,15 @@ if [ "$WORDS" -le 5 ] && [ "${TECH%$'\r'}" = false ]; then
   exit 0
 fi
 
+# When each memory was last given to this session, over its last 20 prompts: compaction drops older ones.
+SEEN='{}'
+[ -n "$SESSION" ] && { SEEN=$(grep -F "\"session\":\"$SESSION\"" "$LOG" | tail -n 20 |
+  jq -cs '[.[] | .ts as $ts | .injected[] | {(.id8): $ts}] | add // {}') || SEEN='{}'; }
+
 # Search returns the stored tags and raw cosine score. Recall drops the tags.
+# Long texts all look alike to the embedding model, so only the start of the prompt is the query.
 BODY=$(jq -c --arg ns "$PROJECT" --arg mode "$NAMESPACE_MODE" --argjson min "$MIN_SIM" --argjson gap "$GAP" '
-  .prompt as $q | if ($gap | type) != "number" or $gap < 0 or $gap > 1 then error("invalid GAP") else . end
+  .prompt[:400] as $q | if ($gap | type) != "number" or $gap < 0 or $gap > 1 then error("invalid GAP") else . end
   | if ($min | type) != "number" or $min < 0 or $min > 1 then error("invalid MIN_SIM") else . end
   # Ask below the gate so the log shows near misses; the gate applies below.
   | {query:$q, threshold:([$min, 0.35] | min), topK:20}
@@ -145,7 +155,9 @@ if [ -n "$PROJECT" ] && [ "$NAMESPACE_MODE" != isolated ]; then
 fi
 
 # Apply the same per-memory gate and formatting inside and outside git.
-RESULT=$(printf '%s' "$RES" | jq -c --argjson min "$MIN_SIM" --argjson gap "$GAP" --arg source "$SOURCE" --arg mode "$NAMESPACE_MODE" '
+RESULT=$(printf '%s' "$RES" | jq -c --argjson min "$MIN_SIM" --argjson gap "$GAP" --arg source "$SOURCE" --arg mode "$NAMESPACE_MODE" \
+  --arg skip "$ENGRAM_RECALL_SKIP_TAGS" --argjson seen "$SEEN" '
+  ($skip | split(",") | map(gsub("^\\s+|\\s+$"; ""))) as $skipTags |
   def ids: map({id8:.id[:8], sim:.score});
   def transcript: test("^\\s*(user\\s*:|assistant\\s*:|claude code session [^:\\n]+:|session summary\\s*:)"; "i");
   def sim2: (. * 100 | round) as $n | "\(($n / 100) | floor).\(("0" + ($n % 100 | tostring))[-2:])";
@@ -156,6 +168,7 @@ RESULT=$(printf '%s' "$RES" | jq -c --argjson min "$MIN_SIM" --argjson gap "$GAP
       | select(.type == "semantic" or .type == "procedural" or
           (.type == "episodic" and .source == $source
            and (((.tags // "[]") | fromjson | any(. == "pending-distill" or . == "session-summary")) | not)))
+      | select((.tags // "[]") | (fromjson? // []) | any(IN($skipTags[])) | not)
       # A text alone does not say whose it is. Mode none reads all projects, so it names them too.
       | .text = ((if .name then "\(.name): " else "" end) + (.summary // .content) | gsub("[\r\n]+"; " "))
       | .project = (if $mode == "none" and .namespace then " · \(.namespace | gsub("[\r\n]+"; " "))" else "" end)
@@ -171,6 +184,8 @@ RESULT=$(printf '%s' "$RES" | jq -c --argjson min "$MIN_SIM" --argjson gap "$GAP
   | map(select(.score >= $min))
   | .[0].score as $top
   | .[:3] | map(select(.score >= ($top - $gap)))
+  # Not again in this session, unless the text was corrected since.
+  | map(select(($seen[.id[:8]] // "") < .createdAt))
   | { $candidates, injected: ids, memoryIds: map(.id), output: (
     if length == 0 then null else length as $count
       | map("[\(.id[:8]) · \(.createdAt[:10]) · sim \(.score | sim2) · \((.source // "unknown") | gsub("[\r\n]+"; " "))\(.project)] \(.text)"

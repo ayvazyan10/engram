@@ -399,7 +399,7 @@ if [ -f "$response" ]; then cat "$response"; else printf '{}'; fi
       const result = spawnSync('bash', [script], { stdio: [stdin, stdout, 'ignore'], timeout: 5000,
         env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, CALLS: calls, FAIL_CURL: fail ? '1' : '0',
           ENGRAM_HOME: dir, ENGRAM_API_KEY: 'fixture-token', ENGRAM_API: '', ENGRAM_SOURCE: '', ENGRAM_RECALL_MIN_SIM: '',
-          ENGRAM_RECALL_MAX_GAP: gap, PEER: '', ...overrides } });
+          ENGRAM_RECALL_SKIP_TAGS: '', ENGRAM_RECALL_MAX_GAP: gap, PEER: '', ...overrides } });
       expect(result.error).toBeUndefined();
       return { status: result.status, stdout: fs.readFileSync(outputPath, 'utf8') };
     } finally {
@@ -576,6 +576,7 @@ jq -n --rawfile stdin "$CALLS.stdin" --arg cwd "$PWD" --arg argv "$*" '{$stdin, 
       fs.writeFileSync(script, renderHook(fs.readFileSync(path.join(__dirname, '../../templates/engram-recall.sh'), 'utf8'), 'http://example', dir, 'db',
         { ENGRAM_NAMESPACE_MODE: mode }));
       fs.rmSync(calls, { force: true });
+      fs.rmSync(path.join(dir, 'logs'), { recursive: true, force: true });
       fs.writeFileSync(calls + '.project', JSON.stringify({ results: rows }));
       fs.writeFileSync(calls + '.shared', '{"results":[]}');
       const { stdout } = execute(script, JSON.stringify({ cwd: dir, prompt: query, session_id: 'test' }));
@@ -592,6 +593,37 @@ jq -n --rawfile stdin "$CALLS.stdin" --arg cwd "$PWD" --arg argv "$*" '{$stdin, 
       '[cccccccc · 2026-11-21 · sim 0.68 · mcp] web-1: May be restarted at any time.']);
     // A server from before the update sends no name.
     expect(lines([{ ...row, name: undefined }])).toEqual(['[aaaaaaaa · 2026-11-21 · sim 0.70 · mcp] May be restarted at any time.']);
+  });
+
+  it('does not give a session the same memory again within 20 prompts, unless its text was corrected', () => {
+    const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-recall.sh', 'http://example');
+    const row = { id: 'aaaaaaaa-1', score: 0.7, type: 'semantic', content: 'Decision.', createdAt: '2026-11-21T12:00:00.000Z' };
+    const weaker = { ...row, id: 'bbbbbbbb-1', score: 0.6, content: 'Weaker match.' };
+    fs.writeFileSync(calls + '.shared', '{"results":[]}');
+    const recalled = (rows: unknown[], session_id?: string) => {
+      fs.writeFileSync(calls + '.project', JSON.stringify({ results: rows }));
+      return execute(script, JSON.stringify({ cwd: dir, prompt: query, session_id })).stdout;
+    };
+    expect(recalled([row], 'one')).toContain('Decision.');
+    // The weaker match does not take the place of the skipped one.
+    expect(recalled([row, weaker], 'one')).toBe('');
+    expect(recalled([row], 'two')).toContain('Decision.');
+    expect(recalled([row])).toContain('Decision.');
+    expect(recalled([row])).toContain('Decision.');
+    expect(recalled([{ ...row, content: 'Corrected.', contentUpdatedAt: '2999-01-01T00:00:00.000Z' }], 'one')).toContain('Corrected.');
+    const log = path.join(dir, 'logs', 'recall.log');
+    fs.appendFileSync(log, (JSON.stringify({ ts: '2026-12-31T00:00:00Z', session: 'one', injected: [] }) + '\n').repeat(20));
+    expect(recalled([row], 'one')).toContain('Decision.');
+  });
+
+  it('leaves out memories with a tag from ENGRAM_RECALL_SKIP_TAGS', () => {
+    const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-recall.sh', 'http://example');
+    const row = { id: 'aaaaaaaa-1', score: 0.7, type: 'semantic', content: 'In the prompt.', tags: '["in-prompt","rule"]', createdAt: '2026-11-21' };
+    fs.writeFileSync(calls + '.project', JSON.stringify({ results: [row, { ...row, id: 'bbbbbbbb-1', content: 'New.', tags: '["rule"]' }] }));
+    fs.writeFileSync(calls + '.shared', '{"results":[]}');
+    const { stdout } = execute(script, JSON.stringify({ cwd: dir, prompt: query }), false, '', { ENGRAM_RECALL_SKIP_TAGS: 'other, in-prompt' });
+    expect(stdout).toContain('New.');
+    expect(stdout).not.toContain('In the prompt.');
   });
 
   it('strips system reminders before recall and the code hint', () => {
@@ -677,7 +709,7 @@ esac
     expect(execute(script, JSON.stringify({ cwd: dir, prompt })).status).toBe(0);
     expect(fs.readFileSync(calls, 'utf8')).not.toMatch(/private-project|fixture-token/);
     expect(fs.readFileSync(calls + '.headers', 'utf8')).toBe('Authorization: Bearer fixture-token\n'.repeat(3));
-    expect(bodies()).toMatchObject([{ query: prompt }, { query: prompt }, { text: prompt.slice(0, 20000) }]);
+    expect(bodies()).toMatchObject([{ query: prompt.slice(0, 400) }, { query: prompt.slice(0, 400) }, { text: prompt.slice(0, 20000) }]);
   });
 
   it('sends the session text and the key to the server without showing them on a command line', async () => {
@@ -822,7 +854,7 @@ esac
       const line = fs.readFileSync(path.join(logs, 'recall.log'), 'utf8');
       expect(JSON.parse(line)).toEqual({
         ts: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/),
-        project: fs.realpathSync(dir), words: 6,
+        project: fs.realpathSync(dir), words: 6, session: 'test',
         promptSha: createHash('sha256').update(query).digest('hex').slice(0, 12),
         candidates: candidates.map((c, i) => ({ rank: i + 1, ...c })), injected: candidates.slice(0, 2),
       });

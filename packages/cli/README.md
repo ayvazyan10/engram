@@ -228,6 +228,7 @@ refused rather than written.
 | `ENGRAM_API` | Configured server URL | REST base URL for the installed hooks |
 | `ENGRAM_RECALL_MIN_SIM` | `0.55` | Minimum prompt match score (0–1). Invalid values skip recall. |
 | `ENGRAM_RECALL_MAX_GAP` | `0.05` | Maximum gap from the best qualifying match (0–1). Invalid values skip recall. |
+| `ENGRAM_RECALL_SKIP_TAGS` | *(unset)* | Comma-separated tags. The Claude Code prompt hook leaves out memories with any of them, for a client that already keeps them in its own prompt. |
 | `ENGRAM_API_KEY` | *(unset)* | Sent with CLI memory requests and by the installed REST hooks |
 | `ENGRAM_GLOBAL_RULES` | enabled | Set to `0` to skip global instruction updates |
 
