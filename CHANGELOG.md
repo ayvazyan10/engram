@@ -7,7 +7,11 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ---
 
-## [Unreleased]
+## [0.22.1] — 2026-12-31
+
+Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.22.1. `@engram-ai-memory/vis` stays at 0.5.1. Private workspace versions unchanged.
+
+The Claude Code prompt hook brings fewer unrelated and repeated memories. Run `engram update`, which also installs the new hook. The Claude Code plugin has no prompt hook, so nothing changes there. Nothing is re-embedded.
 
 ### Added
 
