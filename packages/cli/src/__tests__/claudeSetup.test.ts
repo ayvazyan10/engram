@@ -601,6 +601,7 @@ jq -n --rawfile stdin "$CALLS.stdin" --arg cwd "$PWD" --arg argv "$*" '{$stdin, 
     const weaker = { ...row, id: 'bbbbbbbb-1', score: 0.6, content: 'Weaker match.' };
     fs.writeFileSync(calls + '.shared', '{"results":[]}');
     const recalled = (rows: unknown[], session_id?: string) => {
+      fs.rmSync(calls, { force: true });
       fs.writeFileSync(calls + '.project', JSON.stringify({ results: rows }));
       return execute(script, JSON.stringify({ cwd: dir, prompt: query, session_id })).stdout;
     };
