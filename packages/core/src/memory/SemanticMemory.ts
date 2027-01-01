@@ -184,7 +184,7 @@ export class SemanticMemory {
 
     const db = getDb();
     // The same rows brain.updateMemory may write: this project and the shared ones.
-    const writable = and(eq(schema.memories.id, id), namespaceScope(this.namespaceMode, this.namespace, true));
+    const writable = and(eq(schema.memories.id, id), isNull(schema.memories.archivedAt), namespaceScope(this.namespaceMode, this.namespace, true));
     const updateData: Partial<NewMemory> = {
     };
 
@@ -231,18 +231,15 @@ export class SemanticMemory {
     if (updates.confidence !== undefined) updateData.confidence = updates.confidence;
     if (updates.importance !== undefined) updateData.importance = updates.importance;
 
-    if (updates.content === undefined && this.namespaceMode !== 'none') {
-      const [existing] = await db.select({ id: schema.memories.id })
-        .from(schema.memories).where(writable).limit(1);
-      if (!existing) throw new Error(`Memory ${id} not found`);
-    }
-
     this.indexSink?.beforeMemoryWrite?.();
     const now = new Date().toISOString();
-    db.update(schema.memories).set({
+    const { changes } = db.update(schema.memories).set({
       ...updateData, updatedAt: editedAt(schema.memories.updatedAt, now), deviceId: deviceIdForWrite(),
-      ...(corrected ? { metadata: withContentUpdatedAt(now) } : {}),
+      // A summary tells the text it was made from, as in brain.updateMemory.
+      ...(corrected ? { summary: null, metadata: withContentUpdatedAt(now) } : {}),
     }).where(writable).run();
+    // It can also have been forgotten while the new text was embedded.
+    if (changes === 0) throw new Error(`Memory ${id} not found`);
 
     if (reindex) {
       await this.indexSink?.onMemoryWritten({

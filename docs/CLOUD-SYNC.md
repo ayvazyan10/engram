@@ -88,7 +88,7 @@ In `auto` mode, the REST server starts the scheduler at startup. The stdio MCP s
 - **Interval:** a full sync cycle runs every 30 seconds by default (`ENGRAM_SYNC_INTERVAL`).
 - **Debounce:** after a local write, a sync is also triggered a couple of seconds later (independent of the interval), so changes don't sit around for a full 30s before propagating. When the process closes before that, it still tries to send them for up to three seconds.
 - **Retries:** the interval and debounced writes share an exponential backoff after failures (1 second up to 60 seconds). An explicit sync can retry immediately. A line that died silently does not stop sync: the first query of a cycle fails after 30 seconds without an answer. A push gets more time the more it sends, enough for a line of 80 kbit/s, and a page that is being received gets five minutes. Overlapping calls on the same engine share the active cycle.
-- **Push:** local changes are read from SQLite and sent to Postgres, batched 500 rows at a time. The first push to a database sends everything this device holds, including rows other devices wrote, so a move to a new Postgres needs only one complete device. The same happens when Postgres turns out to lack a memory this device already exchanged with it, for example after a lost volume. Engram checks this on every connection. A memory you delete by hand in Postgres therefore comes back. Use `forget` instead.
+- **Push:** local changes are read from SQLite and sent to Postgres, batched 500 rows at a time. A batch of long texts goes in parts of about 1 MB, so that even a slow line sends each part well within the overlap window below. The first push to a database sends everything this device holds, including rows other devices wrote, so a move to a new Postgres needs only one complete device. The same happens when Postgres turns out to lack a memory this device already exchanged with it, for example after a lost volume. Engram checks this on every connection. A memory you delete by hand in Postgres therefore comes back. Use `forget` instead.
 - **Pull:** remote changes are read from Postgres and applied to local SQLite, also batched 500 rows at a time. Pull uses a **5-minute overlap window** behind the last-seen cursor, to catch late commits whose timestamps still fall in that window.
 
 **Sync replicates** memories, sessions and memory connections (the knowledge graph edges between memories). Memory records can sync even when they reference local code.
@@ -97,7 +97,11 @@ In `auto` mode, the REST server starts the scheduler at startup. The stdio MCP s
 
 The effects of decay travel with the memory row. The fields `archived_at`, `access_count` and `last_accessed_at` sync with it, so a memory archived by a sweep on one device is archived on all of them. Reflections are memories too, and travel the same way.
 
-Automatic cleanup (decay and consolidation) runs in a synced store only when a sync succeeded within the last hour (the policy's `decayConflictWindowMs`). A device that was off or offline first receives the changes of the others, so its old copy cannot undo a correction, bring back a forgotten memory or archive one that is used elsewhere. Without a connection, cleanup pauses. A cleanup you start yourself is not held back.
+Before an automatic cleanup (decay and consolidation), a server or MCP client that syncs in `auto` mode syncs once more, and skips the cleanup when that fails. It first receives the changes of the other devices, so its old copy cannot undo a correction, a pin or a forgotten memory, or archive one that is used elsewhere. Without a connection, cleanup pauses. A program that has no sync settings or syncs only on request leaves the cleanup to one that syncs by itself. It steps in when a cleanup is five minutes overdue, and only within 90 seconds after a successful sync, such as `engram cloud sync`. A cleanup you start yourself is not held back.
+
+If two devices merge the same events before they hear of each other, both give the summary the same ID, and sync keeps one. A device with 0.22.1 or older still makes its own.
+
+[Nightly upkeep](CONFIGURATION.md#nightly-upkeep) also syncs first, and the devices take turns.
 
 **Device identity:** each installation gets a unique `device_id`, generated once (a UUID) and persisted in a local-only table that never itself syncs. Sync uses it to select local writes, skip echoes on pull and break ties between concurrent edits.
 
@@ -233,6 +237,8 @@ The command never prints the passphrase. Before syncing, set `ENGRAM_SYNC_ENCRYP
 
 **The same project on two computers.** In `project` mode a project is the absolute path of its repository. `/home/ann/app` and `/Users/ann/app` are therefore two projects: sync succeeds, the rows arrive, and search on the second computer finds nothing. If the paths differ, set the same `ENGRAM_NAMESPACE` for that project on every device, for example the path or name the first device already uses. It belongs in the project's own MCP configuration, because a global setting would join all projects.
 
+Claude Code keeps its memory files per computer. If both computers have a file of the same name for the project, Engram keeps one memory for each, marked with the computer it is from (`claudeMemoryOrigin` in the metadata). The mark stays when the database is moved or restored or gets a new device ID. A memory that 0.22.1 or older mirrored has no mark and goes to the computer that saves the file next. A database that was copied to a second computer shares the mark with the original.
+
 **Separate tenants need separate databases and credentials.** Even an isolated client replicates other namespaces into its local SQLite file. Anyone with access to that file or the shared Postgres credentials can bypass local scoping.
 
 ---
@@ -286,7 +292,7 @@ Copying a database to another machine — a backup restore, a disk clone, a plai
 
 Each installation now also records a fingerprint of the database file its id was minted for — hostname, resolved path, and the file's device and inode numbers. Older databases without a recorded fingerprint adopt the current fingerprint and keep their ID. A fingerprint that no longer matches means this file is not the one the id belongs to, and a fresh id is minted automatically, with every locally-owned row re-stamped onto it in the same transaction so nothing pending is stranded. Because the resolved path is part of the fingerprint, `mv` to a new path re-mints the id too — even within one filesystem, where device and inode are preserved.
 
-A backup copied over the existing file with `cp` keeps path and inode, so the fingerprint cannot see it. On connecting, Engram therefore also compares the memories Postgres holds under this device's ID with the local ones. If one is missing here, or newer there and edited since this database last pushed, it mints a fresh ID and pulls everything again. A last push that is still to come was stamped by a clock that ran ahead and does not count.
+A backup copied over the existing file with `cp` keeps path and inode, so the fingerprint cannot see it. On connecting, Engram therefore also compares the memories Postgres holds under this device's ID with the local ones. If one is missing here, or newer there and edited since this database last pushed, it mints a fresh ID and pulls everything again. A last push that is still to come was stamped by a clock that ran ahead and does not count. As soon as any Engram process on this device sees such a time, it notes that the next push must look through all edits of this device.
 
 A spurious re-mint costs one new UUID and a log line; a missed collision is silent data divergence, which is why the check errs toward re-minting. `resetDeviceId()` in `@engram-ai-memory/core` triggers the same recovery explicitly.
 

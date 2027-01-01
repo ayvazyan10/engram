@@ -148,7 +148,7 @@ function registerUpdateMemory({ server, brain, ensureInitialized, syncEngine }: 
 function registerSearchMemory({ server, brain, ensureInitialized }: ToolContext): void {
   server.registerTool(
     'search_memory', {
-      description: 'Search memories by semantic similarity for a specific fact, prior decision, or project detail. Results show the first 500 characters. concept is the name a text was stored under, given when the text does not begin with it; namespace is its project, given when several projects are searched (null: global). contentUpdatedAt, when present, is the date the text is from and counts instead of createdAt. Pass a memory ID as the query to read the full text.',
+      description: 'Search memories by semantic similarity for a specific fact, prior decision, or project detail. Results show the first 500 characters. concept is the name a text was stored under, given when the text does not begin with it; namespace is its project, given when several projects are searched (null: global). contentUpdatedAt, when present, is the date the text is from and counts instead of createdAt. Pass a memory ID as the query to read the full text, with crossNamespace for a memory of another project.',
       inputSchema: z.strictObject({
         query: z.string().describe('The search query, or a memory ID (or its first 8 characters) to read that memory in full'),
         topK: z.number().int().min(1).max(50).optional().describe('Number of results (default 10)'),
@@ -174,7 +174,7 @@ function registerSearchMemory({ server, brain, ensureInitialized }: ToolContext)
       await ensureInitialized();
       // The session digest points at a shortened memory as "search_memory id 1a2b3c4d".
       const id = /^\s*(?:id\s+)?([0-9a-f][0-9a-f-]{7,35})\s*$/i.exec(query)?.[1];
-      const known = id && brain.resolveMemoryId(id.toLowerCase());
+      const known = id && brain.resolveMemoryId(id.toLowerCase(), crossNamespace);
       if (known) {
         const rows = await getDb().query.memories.findMany({
           columns: { embedding: false },

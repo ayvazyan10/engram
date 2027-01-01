@@ -73,7 +73,7 @@ describe('decay_sweep', () => {
   it('reports a live sweep as live, not as a dry run', async () => {
     const dry = await callJson<{ mode: string; message: string }>('decay_sweep', { dryRun: true });
     expect(dry.mode).toBe('dry-run');
-    expect(dry.message).toMatch(/^Dry run: would archive/);
+    expect(dry.message).toMatch(/^Dry run: would archive \d+ memories, decay \d+\. A dry run does not check/);
 
     const live = await callJson<{ mode: string; message: string; durationMs: number }>('decay_sweep', { dryRun: false });
     expect(live.mode).toBe('live');

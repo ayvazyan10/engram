@@ -7,7 +7,8 @@ import { NeuralBrain, type StoreInput } from './NeuralBrain.ts';
 import { getDb, schema } from './db/index.ts';
 import { decideResolution, statementDate } from './lifecycle/contradictionResolution.ts';
 import { embed, getEmbeddingModelId, packFP16, switchEmbeddingModel, unpackFP16 } from './embedding/Embedder.ts';
-import { getDeviceId } from './sync/deviceId.ts';
+import { getDeviceId, resetDeviceId } from './sync/deviceId.ts';
+import { recordAppliedMemory } from './retrieval/indexBaseline.ts';
 
 vi.mock('./embedding/Embedder.ts', async (importOriginal) => ({
   ...await importOriginal<typeof import('./embedding/Embedder.ts')>(),
@@ -394,6 +395,52 @@ it('an older backup does not replace a mirrored memory file that was corrected s
   getDb().update(schema.memories).set({ metadata: JSON.stringify({ ...JSON.parse(memory.metadata), contentUpdatedAt: daysAgo(-1) }) })
     .where(eq(schema.memories.id, memory.id)).run();
   expect((await brain.store(file('The staging server is 10.5.5.5'))).memory).toMatchObject({ id: memory.id, content: 'The staging server is 10.5.5.5' });
+});
+
+const mirrored = (content: string, extra: Partial<StoreInput> = {}): StoreInput => ({
+  content, type: 'semantic', source: 'claude-code', tags: ['memory-file', 'memory-file:server.md'],
+  ...extra, metadata: { claudeMemoryFile: 'project/memory/server.md', ...extra.metadata },
+});
+
+it('dates a mirrored memory file by the backup that brings a newer copy of it (CORE-4)', async () => {
+  const old = await storedDaysAgo(20, mirrored('The staging server is 10.1.0.7'));
+  const decision = await storedDaysAgo(3, { content: 'The staging server is 10.3.3.3 since the move', type: 'semantic' });
+  const { memory } = await brain.store(mirrored('The staging server is 10.2.2.2', { eventAt: new Date(daysAgo(8)) }));
+  expect(memory).toMatchObject({ id: old.id, content: 'The staging server is 10.2.2.2' });
+  expect(statementDate(memory).slice(0, 10)).toBe(day(8));
+  expect(newestOf(memory.id, decision.id)).toBe(decision.id);
+});
+
+it('keeps the memory files of two computers apart, and those of one computer together (CORE-14)', async () => {
+  const live = () => getDb().select().from(schema.memories).all().map((m) => m.content).sort();
+  // Mirrored before records had a mark, and last tagged on another computer.
+  const { memory } = await brain.store(mirrored('Port 4901'));
+  getDb().update(schema.memories).set({ metadata: '{"claudeMemoryFile":"project/memory/server.md"}', deviceId: 'other' }).run();
+  expect((await brain.store(mirrored('Port 4902'))).memory.id).toBe(memory.id);
+  // A new device id, as after a move, a restore or a reset.
+  getDb().update(schema.memories).set({ deviceId: 'other' }).run();
+  resetDeviceId();
+  const again = await brain.store(mirrored('Port 4903'));
+  expect(again).toMatchObject({ deduplicated: true, memory: { id: memory.id } });
+  expect(live()).toEqual(['Port 4903']);
+
+  // The same record pulled by another computer, which has its own file of that name.
+  getDb().update(schema.memories).set({ metadata: JSON.stringify({ ...JSON.parse(again.memory.metadata), claudeMemoryOrigin: 'laptop' }) }).run();
+  const own = await brain.store(mirrored('Port 5000'));
+  expect(own.deduplicated).not.toBe(true);
+  expect((await brain.store(mirrored('Port 5001'))).memory.id).toBe(own.memory.id);
+  // A backup of the other computer finds the record of that computer.
+  const theirs = await brain.store(mirrored('Port 4904', { eventAt: new Date(), metadata: { claudeMemoryOrigin: 'laptop' } }));
+  expect(theirs.memory.id).toBe(memory.id);
+  expect(live()).toEqual(['Port 4904', 'Port 5001']);
+});
+
+it('does not overwrite an unmarked memory file with that of another computer from a backup (CORE-14)', async () => {
+  await brain.store(mirrored('The laptop is called falcon'));
+  getDb().update(schema.memories).set({ metadata: '{"claudeMemoryFile":"project/memory/server.md"}' }).run();
+  const metadata = { claudeMemoryOrigin: 'desktop' };
+  await brain.store(mirrored('The desktop is called heron', { eventAt: new Date(), metadata }));
+  expect(getDb().select().from(schema.memories).all().map((m) => m.content).sort()).toEqual(['The desktop is called heron', 'The laptop is called falcon']);
 });
 
 it('counts a fact from the past session or the backup it was taken from (A2-01, A2-15)', async () => {
@@ -795,11 +842,68 @@ it('starts a new isolated project on the model that the rest of the store uses',
     // A project that already has memories keeps its own model.
     getDb().update(schema.memories).set({ embeddingModel: usual }).where(eq(schema.memories.id, memory.id)).run();
     blog.shutdown();
+    // One process has one model: opened beside the shop, the blog would leave it without a hit.
+    await expect(blog.initialize()).rejects.toThrow(`embedded with ${former}`);
+    expect(await shop.search('payments')).toHaveLength(1);
+    shop.shutdown();
     await blog.initialize();
     expect(blog.getEmbeddingModel()).toBe(usual);
     blog.shutdown();
-    shop.shutdown();
   } finally {
     switchEmbeddingModel(usual);
   }
+});
+
+it('reads a memory of another project by its id only when asked to read across projects (CORE-2)', async () => {
+  const { memory } = await brain.store({ content: 'The blog is published with Hugo', namespace: '/code/blog' });
+  brain.shutdown();
+  brain = new NeuralBrain({ dbPath: join(directory, 'test.db'), namespaceMode: 'filter', namespace: '/code/shop' });
+  await brain.initialize();
+  expect(brain.resolveMemoryId(memory.id)).toBeUndefined();
+  expect(brain.resolveMemoryId(memory.id.slice(0, 8), true)).toBe(memory.id);
+  await expect(brain.updateMemory(memory.id, { content: 'Changed' })).rejects.toThrow('not found');
+});
+
+it('semantic.update refuses a forgotten memory and drops the summary of the old text (CORE-7)', async () => {
+  const { memory } = await brain.store({ content: 'The gateway listens on port 4901', type: 'semantic' });
+  await brain.updateMemory(memory.id, { summary: 'Gateway: 4901' });
+  await brain.semantic.update(memory.id, { content: 'The gateway listens on port 5000' });
+  expect(getDb().select().from(schema.memories).get()).toMatchObject({ content: 'The gateway listens on port 5000', summary: null });
+  await brain.forget(memory.id);
+  await expect(brain.semantic.update(memory.id, { content: 'The gateway is gone' })).rejects.toThrow('not found');
+  await expect(brain.semantic.update(memory.id, { importance: 0.9 })).rejects.toThrow('not found');
+  expect(brain.getVectorSearch().size).toBe(0);
+});
+
+it('takes in more pulled memories at once than SQLite has variables (CORE-8)', async () => {
+  await brain.store({ content: 'A note of this computer' });
+  const db = getDb();
+  db.run(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 32770)
+    INSERT INTO memories (id, type, content) SELECT 'pulled-' || i, 'semantic', '' FROM n`);
+  for (let i = 1; i <= 32_770; i++) recordAppliedMemory(db, `pulled-${i}`);
+  await expect(brain.syncIndexFromStore()).resolves.toBeGreaterThanOrEqual(0);
+  expect(await brain.search('note')).toHaveLength(1);
+});
+
+it('gives the summary of the same events the same id on every computer (CORE-12)', async () => {
+  const merge = async (ids: string[], sync?: () => Promise<void>) => {
+    brain.shutdown();
+    brain = new NeuralBrain({ dbPath: join(directory, `${ids.join('')}${sync ? '' : '-by-hand'}.db`), namespaceMode: 'none' });
+    await brain.initialize();
+    const at = daysAgo(2);
+    for (const id of ids) {
+      getDb().insert(schema.memories).values({
+        id, type: 'episodic', content: `Release check ${id}`, importance: 0.9, tags: '[]', metadata: '{}', accessCount: 50,
+        embedding: packFP16(vector()), embeddingDim: 384, embeddingModel: getEmbeddingModelId(), createdAt: at, updatedAt: at, lastAccessedAt: at,
+      }).run();
+    }
+    const result = sync ? await brain.runDecaySweepIfDue(sync) : await brain.runDecaySweep();
+    expect(result!.newSemanticIds).toHaveLength(1);
+    return result!.newSemanticIds[0];
+  };
+  const synced = async () => {};
+  const first = await merge(['a', 'b', 'c'], synced);
+  expect(await merge(['c', 'a', 'b'], synced)).toBe(first);
+  // Started by hand it may run on an old copy, and must not win over a corrected summary.
+  expect(await merge(['a', 'b', 'c'])).not.toBe(first);
 });

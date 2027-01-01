@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { DecayPolicyConfig } from '@engram-ai-memory/core';
 import { homedir } from 'node:os';
 import { sep } from 'node:path';
-import { brain, VERSION, notifySyncWrite, realtime } from '../index.js';
+import { brain, VERSION, notifySyncWrite, realtime, syncEngine } from '../index.js';
 import { runExclusive, OperationInProgressError } from '../lib/exclusive.js';
 import { dropNotGiven, strictObjectBody } from '../lib/strictBody.js';
 
@@ -29,7 +29,7 @@ function serializePolicy(policy: DecayPolicyConfig) {
 async function runScheduledDecaySweep(): Promise<void> {
   try {
     if (brain.getDecayPolicy().decayIntervalMs === 0) return;
-    const result = await runExclusive('consolidate', () => brain.runDecaySweepIfDue());
+    const result = await runExclusive('consolidate', () => brain.runDecaySweepIfDue(syncEngine?.syncBeforeSweep));
     if (result && (result.archivedCount > 0 || result.consolidatedCount > 0)) {
       console.info(
         `Decay sweep: archived ${result.archivedCount}, decayed ${result.decayedCount}, consolidated ${result.consolidatedCount} (${result.durationMs}ms)`

@@ -110,7 +110,7 @@ let initPromise: Promise<void> | null = null;
 let stopDecayChecks: (() => void) | undefined;
 let shuttingDown = false;
 
-function scheduleDecayChecks(notifyWrite: () => void): () => void {
+function scheduleDecayChecks(notifyWrite: () => void, syncFirst?: () => SyncEngine['syncBeforeSweep']): () => void {
   let stopped = false;
   let timer = setTimeout(() => void check(), 500).unref();
 
@@ -121,7 +121,7 @@ function scheduleDecayChecks(notifyWrite: () => void): () => void {
       if (decayIntervalMs === 0) return;
       // A check just before the due time mustn't postpone cleanup a full interval.
       delay = Math.min(delay, Math.ceil(decayIntervalMs / 2));
-      const result = await brain.runDecaySweepIfDue();
+      const result = await brain.runDecaySweepIfDue(syncFirst?.());
       if (result && (result.archivedCount || result.decayedCount || result.consolidatedCount)) {
         notifyWrite();
       }
@@ -151,7 +151,7 @@ async function ensureInitialized(): Promise<void> {
   await initPromise;
 
   if (require.main === module && !shuttingDown && !stopDecayChecks) {
-    stopDecayChecks = scheduleDecayChecks(() => syncEngine?.notifyWrite());
+    stopDecayChecks = scheduleDecayChecks(() => syncEngine?.notifyWrite(), () => syncEngine?.syncBeforeSweep);
   }
 
   if (syncUrl && !syncEngine) {

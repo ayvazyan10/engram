@@ -76,7 +76,29 @@ it('keeps named and NULL scopes separate and respects a newer all-memories sweep
   expect(await named.runDecaySweepIfDue()).not.toBeNull();
 });
 
-it('waits for a recent sync in a synced store, by its newest target, until sync is disconnected', async () => {
+it('syncs before an automatic sweep, and does not sweep when that fails (CORE-13)', async () => {
+  const brain = new NeuralBrain({ dbPath });
+  await brain.initialize();
+  const db = getDb();
+  const long = '2026-01-01T00:00:00.000Z';
+  db.insert(schema.memories).values(['corrected', 'faded'].map((id) => ({
+    id, type: 'episodic' as const, content: 'The printer stands on floor 2', importance: 0.1, createdAt: long, updatedAt: long,
+  }))).run();
+  db.insert(schema.syncState).values({
+    id: 'cloud', deviceId: 'this-device', createdAt: long, lastSyncAt: new Date(Date.now() - 1000).toISOString(),
+  }).run();
+  const offline = vi.fn().mockRejectedValue(new Error('offline'));
+  expect(await brain.runDecaySweepIfDue(offline)).toBeNull();
+  const sync = vi.fn(async () => {
+    db.update(schema.memories).set({ content: 'The printer stands on floor 5', tags: '["pinned"]' }).where(eq(schema.memories.id, 'corrected')).run();
+  });
+  expect(await brain.runDecaySweepIfDue(sync)).toMatchObject({ archivedIds: ['faded'] });
+  // Not due again: no need to sync either.
+  expect(await brain.runDecaySweepIfDue(sync)).toBeNull();
+  expect(sync).toHaveBeenCalledOnce();
+});
+
+it('without sync settings sweeps a synced store only right after a sync, until sync is disconnected', async () => {
   const brain = new NeuralBrain({ dbPath });
   await brain.initialize();
   const db = getDb();
@@ -88,12 +110,21 @@ it('waits for a recent sync in a synced store, by its newest target, until sync 
   synced('never-reached', null);
   db.insert(schema.localMeta).values({ key: 'sync_access_seeded:abandoned', value: '1' }).run();
   expect(await brain.runDecaySweepIfDue()).toBeNull();
-  synced('current', 59);
+  synced('current', 1);
   expect(await brain.runDecaySweepIfDue()).not.toBeNull();
 
-  db.delete(schema.localMeta).where(like(schema.localMeta.key, 'decay_last_run:%')).run();
+  // A process that syncs itself comes first.
+  const lastRun = (minutesAgo: number) => db.update(schema.localMeta).set({ value: new Date(Date.now() - minutesAgo * 60_000).toISOString() })
+    .where(eq(schema.localMeta.key, 'decay_last_run:all')).run();
+  lastRun(64);
+  expect(await brain.runDecaySweepIfDue()).toBeNull();
+  expect(await brain.runDecaySweepIfDue(async () => {})).not.toBeNull();
+  lastRun(66);
+  expect(await brain.runDecaySweepIfDue()).not.toBeNull();
+
+  lastRun(600);
   db.delete(schema.syncState).where(eq(schema.syncState.id, 'current')).run();
-  synced('current', 61);
+  synced('current', 2);
   expect(await brain.runDecaySweepIfDue()).toBeNull();
   clearSyncState(db);
   expect(db.select().from(schema.localMeta).where(like(schema.localMeta.key, 'sync_access%')).all()).toEqual([]);

@@ -33,6 +33,7 @@ import { getDeviceId, _resetMemoizedDeviceIdForTests } from '../deviceId.js';
 import { getEmbeddingModelId } from '../../embedding/Embedder.js';
 import { createPgSyncConnection, type PgSyncConnection } from '../../db/pg/connection.js';
 import { SyncEngine, type SyncResult } from '../SyncEngine.js';
+import { NeuralBrain } from '../../NeuralBrain.js';
 import { PgSyncClient } from '../PgSyncClient.js';
 import { EncryptionManager, type EncryptableRow } from '../encryption.js';
 import { computeSyncId, readCursor } from '../cursor.js';
@@ -780,6 +781,70 @@ describeWithPg('SyncEngine — multi-device convergence (Phase 2)', () => {
     getDb().update(schema.syncState).set({ lastPushAt: new Date(Date.now() + 4 * 3_600_000).toISOString() }).run();
     insertMemory({ id: 'mem-corrected-clock', deviceId: deviceIdA });
     expect((await syncAsDevice(a)).pushed.memories).toBe(1);
+  });
+
+  it('sends an edit made after the clock was put right, also when the wrong time has passed by the next sync (CORE-5)', async () => {
+    const [a, b] = [device(), device()];
+    const old = new Date(Date.now() - 5 * 86_400_000).toISOString();
+    const owner = activateDevice(a);
+    insertMemory({ id: 'mem-old', deviceId: owner, content: 'Deploys go to Berlin', createdAt: old, updatedAt: old });
+    insertMemory({ id: 'mem-other', deviceId: owner, createdAt: old, updatedAt: old });
+    insertConnection({ id: 'edge-old', sourceId: 'mem-old', targetId: 'mem-other', deviceId: owner, createdAt: old, updatedAt: old });
+    await syncAsDevice(a);
+    await syncAsDevice(b);
+    activateDevice(a);
+    const pushedAt = (hours: number) => getDb().update(schema.syncState).set({ lastPushAt: new Date(Date.now() + hours * 3_600_000).toISOString() }).run();
+    pushedAt(5);
+    const brain = new NeuralBrain({ dbPath: a.dbPath });
+    await brain.initialize();
+    brain.shutdown();
+    activateDevice(a);
+    // Edited three hours before the sync that follows, which runs just after the wrong time.
+    const edited = new Date(Date.now() - 3 * 3_600_000).toISOString();
+    getDb().update(schema.memories).set({ content: 'Deploys go to Paris', updatedAt: edited }).where(eq(schema.memories.id, 'mem-old')).run();
+    getDb().update(schema.memoryConnections).set({ deletedAt: edited, updatedAt: edited }).run();
+    pushedAt(-0.1);
+    await syncAsDevice(a);
+    activateDevice(a);
+    expect(getDb().select().from(schema.localMeta).where(like(schema.localMeta.key, 'sync_decay:%')).all()).toEqual([]);
+    await syncAsDevice(b);
+    activateDevice(b);
+    expect(readMemory('mem-old')?.content).toBe('Deploys go to Paris');
+    expect(getDb().select().from(schema.memoryConnections).get()?.deletedAt).toBe(edited);
+  });
+
+  it('sends a page of long texts in several statements, each well inside the pull overlap (CORE-3)', async () => {
+    const a = device();
+    const owner = activateDevice(a);
+    for (const i of [1, 2, 3, 4, 5]) {
+      insertMemory({ id: `mem-${i}`, deviceId: owner, content: 'я'.repeat(200_000) });
+      insertSession({ id: `session-${i}`, deviceId: owner, context: JSON.stringify({ text: 'x'.repeat(400_000) }) });
+    }
+    expect((await syncAsDevice(a)).pushed).toMatchObject({ memories: 5, sessions: 5 });
+    for (const table of ['memories', 'sessions']) {
+      const { rows } = await pgConn.pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${table} GROUP BY server_updated_at ORDER BY server_updated_at`);
+      expect(rows.map((row) => row.n)).toEqual([2, 2, 1]);
+    }
+  });
+
+  it('runs a sync before a sweep only when it syncs by itself', async () => {
+    activateDevice(device());
+    for (const mode of ['auto', 'manual', 'off'] as const) {
+      const engine = new SyncEngine({ syncUrl: PG_URL, mode });
+      try {
+        if (mode !== 'auto') {
+          expect(engine.syncBeforeSweep).toBeUndefined();
+          continue;
+        }
+        expect(await engine.syncBeforeSweep!()).toMatchObject({ conflicts: 0 });
+        const sync = vi.spyOn(engine, 'sync');
+        (engine as unknown as { nextRetryAt: number }).nextRetryAt = Date.now() + 60_000;
+        await expect(engine.syncBeforeSweep!()).rejects.toThrow('The last sync failed');
+        expect(sync).not.toHaveBeenCalled();
+      } finally {
+        await engine.dispose();
+      }
+    }
   });
 
   it('keeps an edit of a row written while the clock ran ahead, here and on the other computer (B2-08)', async () => {

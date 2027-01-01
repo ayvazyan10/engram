@@ -157,7 +157,7 @@ function registerDecaySweep({ server, ensureInitialized, syncEngine }: ToolConte
             ...result,
             mode: dryRun ? 'dry-run' : 'live',
             message: dryRun
-              ? `Dry run: would archive ${result.archivedCount} memories, decay ${result.decayedCount}, consolidate ${result.consolidatedCount}`
+              ? `Dry run: would archive ${result.archivedCount} memories, decay ${result.decayedCount}. A dry run does not check which events would be consolidated.`
               : `Archived ${result.archivedCount} memories, decayed ${result.decayedCount}, consolidated ${result.consolidatedCount} in ${result.durationMs}ms`,
           }),
         }],
