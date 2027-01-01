@@ -80,7 +80,7 @@ export default function AreaView({ ns, id }: { ns: string; id: string }) {
   const layerFiles = LAYER_ORDER.map((l) => [l, area.cells[l]?.files ?? 0] as const).filter(([, n]) => n > 0);
   const undo = async () => {
     try {
-      await changeAreas(ns, { action: 'reset', a: area.id });
+      await changeAreas(ns, { action: 'unmerge', a: area.id });
       showToast('Merge undone');
       navigate('/code');
     } catch (err) {

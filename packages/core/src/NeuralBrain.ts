@@ -1476,19 +1476,23 @@ export class NeuralBrain {
 
   async updateMemory(
     id: string,
-    /** `redaction`: the text loses a secret and says nothing new. */
-    input: Partial<Pick<StoreInput, 'content' | 'importance' | 'tags' | 'concept'>> & { summary?: string; redaction?: boolean },
+    /** `redaction`: the text loses a secret and says nothing new. As a function it works out the texts from the
+     *  stored memory, again when that changes meanwhile. */
+    input: Partial<Pick<StoreInput, 'content' | 'importance' | 'tags' | 'concept'>> & {
+      summary?: string; redaction?: boolean | ((memory: Memory) => { content?: string; concept?: string; summary?: string });
+    },
   ): Promise<Memory> {
     const resolvedId = this.resolveMemoryId(id);
     if (!resolvedId) throw new Error(`Memory not found: ${id}`);
     if (input.importance !== undefined) assertValidImportance(input.importance);
     const db = getDb();
     const live = and(eq(schema.memories.id, resolvedId), isNull(schema.memories.archivedAt), this.memoryScope(true));
-    const { content, importance, tags, concept, summary } = input;
-    assertSyncText({ content, concept, summary });
+    const { importance, tags } = input;
     for (;;) {
       const existing = db.select().from(schema.memories).where(live).get();
       if (!existing) throw new Error(`Memory not found: ${id}`);
+      const { content, concept, summary } = typeof input.redaction === 'function' ? input.redaction(existing) : input;
+      assertSyncText({ content, concept, summary });
       const updates: Partial<Omit<NewMemory, 'metadata'>> & { metadata?: SQL } = {};
       if (content !== undefined) updates.content = content;
       if (importance !== undefined) updates.importance = importance;

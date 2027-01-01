@@ -429,6 +429,14 @@ export async function buildApp(): Promise<ReturnType<typeof Fastify>> {
       prefix: '/',
       decorateReply: false,
       wildcard: false,
+      globIgnore: ['assets/**'],
+    });
+    // Looked up at each request: a rebuild under a running server renames these
+    // files, and the index.html it serves then asks for the new names.
+    await app.register(fastifyStatic, {
+      root: path.join(dashboardPath, 'assets'),
+      prefix: '/assets/',
+      decorateReply: false,
     });
 
     // SPA fallback — serve index.html for non-API, non-static routes.
@@ -436,7 +444,7 @@ export async function buildApp(): Promise<ReturnType<typeof Fastify>> {
     // `reply.sendFile` is unavailable; read the file directly instead.
     const indexPath = path.join(dashboardPath, 'index.html');
     app.setNotFoundHandler(async (req, reply) => {
-      if (req.url.startsWith('/api/') || req.url.startsWith('/docs')) {
+      if (req.url.startsWith('/api/') || req.url.startsWith('/docs') || req.url.startsWith('/assets/')) {
         return reply.code(404).send({ error: 'Not Found', statusCode: 404 });
       }
       try {

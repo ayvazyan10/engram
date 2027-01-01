@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { sep } from 'node:path';
 import { brain, VERSION, notifySyncWrite, realtime } from '../index.js';
 import { runExclusive, OperationInProgressError } from '../lib/exclusive.js';
-import { dropNotGiven, strictObjectBody } from '../lib/strictBody.js';
+import { dropNotGiven, dropNotGivenFields, strictObjectBody } from '../lib/strictBody.js';
 
 /**
  * The subset of the policy that is safe to hand back over HTTP.
@@ -103,6 +103,7 @@ export const healthRoutes: FastifyPluginAsync = async (app) => {
   });
 
   app.post('/consolidate', {
+    preValidation: dropNotGivenFields,
     schema: {
       tags: ['health'],
       summary: 'Consolidate episodic memories into semantic summaries',

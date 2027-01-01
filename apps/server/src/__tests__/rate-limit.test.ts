@@ -134,6 +134,13 @@ describe('the counter itself', () => {
     expect(check('global', 'a', 1001).allowed).toBe(true);
   });
 
+  it('starts a new window when the clock was set back (APPS-9)', () => {
+    const check = createRateLimiter(config);
+    const ahead = 3 * 3_600_000;
+    check('global', 'a', ahead);
+    for (let now = 0; now < 10_000; now += 1000) expect(check('global', 'a', now).allowed).toBe(true);
+  });
+
   it('treats a max of 0 as "no limit for this tier"', () => {
     const off = readRateLimitConfig({ ENGRAM_RATE_LIMIT_MAX: '0' } as NodeJS.ProcessEnv);
     const check = createRateLimiter(off);

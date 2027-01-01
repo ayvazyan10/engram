@@ -220,6 +220,15 @@ describe('TimelineView', () => {
     expect(screen.queryByRole('button', { name: /memory p1/ })).not.toBeInTheDocument();
   });
 
+  it('shows the correction of a memory the shared list does not hold (APPS-20)', async () => {
+    vi.mocked(api.listMemories).mockResolvedValueOnce({ count: 2, memories: page(2) });
+    render(<TimelineView />);
+    await screen.findByRole('button', { name: /memory p1/ });
+    act(() => useMemoryStore.getState().updateRecord({ ...page(2)[1]!, content: 'corrected text' }));
+    expect(screen.getByRole('button', { name: /corrected text/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /memory p1/ })).not.toBeInTheDocument();
+  });
+
   it('says why a load failed, and Try again reloads', async () => {
     vi.mocked(api.listMemories).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ count: 1, memories: page(1) });
     render(<TimelineView />);

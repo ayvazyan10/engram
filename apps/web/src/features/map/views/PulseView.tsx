@@ -73,7 +73,7 @@ export default function PulseView({ payload }: { payload: MapPayload }) {
         <button type="button" disabled={!data} onClick={() => { setHover(null); setFocus(null); setReplay((n) => n + 1); }}>Replay</button>
       </form>
       {answer.status === 'idle' && <><p className="flow-note">Ask a question to see which memories your AI would receive.</p>
-        <div className="flow-tools" aria-label="Suggested questions">{[...payload.regions].sort((a, b) => b.count - a.count).slice(0, 3).map((region) => <button type="button" key={region.id} onClick={() => ask(region.name)}>{region.name}</button>)}</div></>}
+        <div className="flow-tools" aria-label="Suggested questions">{[...payload.regions].sort((a, b) => b.count - a.count).slice(0, 3).map((region) => <button type="button" key={region.id} onClick={() => ask(region.autoName)}>{region.autoName}</button>)}</div></>}
       <ul className="flow-legend" aria-label="Pulse legend">
         <li>● vector match</li><li>○ graph expansion</li><li>⌒ pulled in by (inferred link)</li><li>◌ dashed = graph, source unknown</li><li>dot size = tokens</li>
         <li className="flow-sem">● semantic</li><li className="flow-epi">● episodic</li><li className="flow-pro">● procedural</li>

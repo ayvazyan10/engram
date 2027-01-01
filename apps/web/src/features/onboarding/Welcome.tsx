@@ -9,6 +9,7 @@ import { Icon } from '../../shell/icons.js';
 import { MemoryRow } from '../memory/MemoryRow.js';
 import './onboarding.css';
 
+const DEFAULT_DB = '~/.engram/engram.db';
 const PACKAGE_ARGS = '"-y", "-p", "@engram-ai-memory/mcp@latest", "engram-mcp"';
 
 function jsonConfig(key: string, source: string, extra = ''): string {
@@ -18,7 +19,7 @@ function jsonConfig(key: string, source: string, extra = ''): string {
 ${extra}      "command": "npx",
       "args": [${PACKAGE_ARGS}],
       "env": {
-        "ENGRAM_DB_PATH": "~/.engram/engram.db",
+        "ENGRAM_DB_PATH": "${DEFAULT_DB}",
         "ENGRAM_SOURCE": "${source}"
       }
     }
@@ -85,7 +86,7 @@ export const CLIENTS: { id: string; name: string; setups: ClientSetup[]; note?: 
         code: `[mcp_servers.engram]
 command = "npx"
 args = [${PACKAGE_ARGS}]
-env = { ENGRAM_DB_PATH = "~/.engram/engram.db", ENGRAM_SOURCE = "codex" }
+env = { ENGRAM_DB_PATH = "${DEFAULT_DB}", ENGRAM_SOURCE = "codex" }
 startup_timeout_sec = 60`,
       },
     ],
@@ -117,6 +118,10 @@ export function ConnectClients() {
   const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle');
   const client = CLIENTS[clientAt]!;
   const setup = client.setups[setupAt] ?? client.setups[0]!;
+  // The server writes a path in its home folder as `~\…` on Windows, and Engram reads `~/` only.
+  const dbPath = useServerStats()?.dbPath?.replace(/^~\\/, '~/') ?? DEFAULT_DB;
+  const isDefault = dbPath.replace(/\\/g, '/') === DEFAULT_DB;
+  const code = isDefault ? setup.code : setup.code.replace(DEFAULT_DB, () => JSON.stringify(dbPath).slice(1, -1));
 
   const pickClient = (i: number) => {
     setClientAt(i);
@@ -127,7 +132,7 @@ export function ConnectClients() {
   const copyCode = () => {
     // A browser without the async clipboard (plain http on another host) has none to call.
     Promise.resolve()
-      .then(() => navigator.clipboard.writeText(setup.code))
+      .then(() => navigator.clipboard.writeText(code))
       .then(() => setCopy('copied'))
       .catch(() => setCopy('failed'));
   };
@@ -179,6 +184,12 @@ export function ConnectClients() {
           </div>
         )}
         {client.note && <p className="wc-note">{client.note}</p>}
+        {!isDefault && (
+          <p className="wc-note">
+            This server keeps its memories in {dbPath}: your AI needs that path in ENGRAM_DB_PATH or, when it cannot open the
+            file (a server in Docker), the address {window.location.origin}/mcp instead.
+          </p>
+        )}
         <div className="wc-where">
           <p>{setup.where}</p>
           <button type="button" className="at-btn" onClick={copyCode}>
@@ -187,7 +198,7 @@ export function ConnectClients() {
           </button>
         </div>
         <pre className="wc-code">
-          <code>{setup.code}</code>
+          <code>{code}</code>
         </pre>
         {copy === 'failed' && (
           <p className="wc-alert" role="alert">

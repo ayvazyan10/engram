@@ -466,6 +466,24 @@ describe('MemorySheet: contradictions', () => {
     expect(screen.getByText('Kept this memory; the other one is archived.')).toBeInTheDocument();
   });
 
+  it('goes by the date of a correction made in this sheet (APPS-1)', async () => {
+    const content = 'Sync encryption is always on.';
+    vi.mocked(api.updateMemory).mockResolvedValue({
+      id: 'a', content, importance: 0.75, tags: '["sync","cloud"]', concept: 'sync encryption', updatedAt: 'now', contentUpdatedAt: '2026-10-09T10:00:00.000Z',
+    });
+    renderSheet();
+    open();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Edit' }));
+    fireEvent.change(screen.getByLabelText('Content'), { target: { value: content } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await screen.findByText('Saved and re-indexed for search');
+    expect(screen.getByText('Text from').nextElementSibling).toHaveTextContent(/^Oct 9, 2026/);
+    const card = screen.getByRole('button', { name: /on by default/ }).closest('.mm-fault') as HTMLElement;
+    // Stored first, but its text is now the newer one: b stays.
+    fireEvent.click(within(card).getByRole('button', { name: 'Keep oldest' }));
+    expect([...useMemoryStore.getState().hiddenIds]).toEqual(['a']);
+  });
+
   it('puts the loser back and says so when the server did not resolve the pair', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.mocked(api.resolveContradiction).mockResolvedValue({ resolved: false });

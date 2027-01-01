@@ -151,7 +151,9 @@ export function createRateLimiter(config: RateLimitConfig) {
 
     const key = `${tier}:${client}`;
     const existing = windows.get(key);
-    if (existing === undefined || existing.resetAt <= now) {
+    // A window ends at most one length from now. One further ahead was opened before
+    // the clock was set back, and would refuse everything until that time came again.
+    if (existing === undefined || existing.resetAt <= now || existing.resetAt > now + config.windowMs) {
       const fresh: Window = { count: 1, resetAt: now + config.windowMs };
       windows.set(key, fresh);
       return { allowed: true, limit, remaining: limit - 1, resetAt: fresh.resetAt };

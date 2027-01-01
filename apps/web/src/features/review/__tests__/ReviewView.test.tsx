@@ -299,7 +299,7 @@ describe('Review: keyboard triage', () => {
     expect(api.bulkArchive).not.toHaveBeenCalled();
     await act(async () => window.dispatchEvent(new Event('pagehide')));
     // The server archives it only while the kept one is still there.
-    expect(api.bulkArchive).toHaveBeenCalledWith(['a1'], true, ['b1']);
+    expect(api.bulkArchive).toHaveBeenCalledWith(['a1'], true, ['b1'], undefined);
   });
 
   it('resolves "not a contradiction" with d as keep-both', async () => {
@@ -461,7 +461,7 @@ describe('Review: redact', () => {
     await screen.findByRole('button', { name: 'Undo' });
     expect(api.bulkArchive).not.toHaveBeenCalled();
     await act(async () => flushDeferred());
-    expect(api.bulkArchive).toHaveBeenCalledWith(['s2'], true, undefined);
+    expect(api.bulkArchive).toHaveBeenCalledWith(['s2'], true, undefined, undefined);
     await waitFor(() => expect(toast()).toBe('Archived.'));
   });
 });
@@ -625,12 +625,44 @@ describe('Review: deferred archive', () => {
     await screen.findByRole('button', { name: 'Undo' });
     act(() => useToasts.getState().dismiss());
     await act(async () => flushDeferred());
-    expect(api.bulkArchive).toHaveBeenCalledWith(how === 'card' ? ['a1'] : ['b1'], true, how === 'card' ? ['b1'] : ['a1']);
+    expect(api.bulkArchive).toHaveBeenCalledWith(how === 'card' ? ['a1'] : ['b1'], true, how === 'card' ? ['b1'] : ['a1'], how === 'card' ? undefined : true);
     expect(toast()).toBe('Not archived: the memory to keep is no longer there, so this one stays.');
     // What is left can be decided; no card offers the archived one.
     const { hiddenIds } = useMemoryStore.getState();
     expect(useReviewStore.getState().queues.contradictions!.items.filter((item) => !holdsAny(item, hiddenIds)).map(itemKey)).toEqual(how === 'card' ? ['e9'] : ['e2']);
     expect([...hiddenIds]).toEqual([how === 'card' ? 'b1' : 'a1']);
+  });
+
+  it('asks for the queue again when a memory was corrected in the sheet over it (APPS-19)', async () => {
+    view();
+    await screen.findByText('1 of 3');
+    const [first, ...rest] = [pair(1), pair(2), pair(3)];
+    const corrected = { ...first, b: memory('b1', 'The app moved to SQLite', { contentUpdatedAt: '2026-10-20T09:30:00.000Z' }) } as ReviewItem;
+    serve({ contradictions: [corrected, ...rest] });
+    act(() => useMemoryStore.getState().updateRecord({ ...memory('b1', 'The app moved to SQLite'), source: null, tags: '[]', summary: null, concept: null }));
+    const second = await screen.findByRole('region', { name: 'Second memory' });
+    await waitFor(() => expect(within(second).getByText(/^Oct 20, 2026/)).toBeInTheDocument());
+    press('x');
+    fireEvent.click(screen.getByRole('button', { name: 'Archive older' }));
+    await screen.findByRole('button', { name: 'Undo' });
+    await act(async () => flushDeferred());
+    expect(api.bulkArchive).toHaveBeenCalledWith(['a1'], true, ['b1'], true);
+  });
+
+  it('keeps a memory an AI corrected meanwhile, and shows its new text (APPS-19)', async () => {
+    view();
+    await screen.findByText('1 of 3');
+    vi.mocked(api.bulkArchive).mockResolvedValue({ archived: 0, total: 1, refused: [], notOlder: ['b1'] });
+    serve({ contradictions: [pair(1, undefined, 'The app moved to SQLite'), pair(2), pair(3)] });
+    press('x');
+    fireEvent.click(screen.getByRole('button', { name: 'Archive older' }));
+    await screen.findByText('1 of 2');
+    act(() => useToasts.getState().dismiss());
+    await act(async () => flushDeferred());
+    expect(toast()).toBe('Not archived: this memory was corrected meanwhile, so it is no longer the older one.');
+    expect(useMemoryStore.getState().hiddenIds.size).toBe(0);
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Second memory' })).toHaveTextContent('The app moved to SQLite'));
+    expect(screen.getByText('1 of 3')).toBeInTheDocument();
   });
 
   it('waits six seconds to archive a secret, then sends once', async () => {
@@ -644,7 +676,7 @@ describe('Review: deferred archive', () => {
     await act(async () => vi.advanceTimersByTimeAsync(UNDO_MS - 2));
     expect(api.bulkArchive).not.toHaveBeenCalled();
     await act(async () => vi.advanceTimersByTimeAsync(1));
-    expect(api.bulkArchive).toHaveBeenCalledExactlyOnceWith(['s1'], false, undefined);
+    expect(api.bulkArchive).toHaveBeenCalledExactlyOnceWith(['s1'], false, undefined, undefined);
     // Archived, it stays hidden, so no list that keeps its own rows shows it again.
     await act(async () => vi.advanceTimersByTimeAsync(1));
     expect(useMemoryStore.getState().hiddenIds.has('s1')).toBe(true);

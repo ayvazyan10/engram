@@ -127,7 +127,7 @@ export const codeRoutes: FastifyPluginAsync = async (app) => {
     schema: { tags: ['code'], body: {
       type: 'object', required: ['ns', 'action', 'a'], additionalProperties: false,
       properties: {
-        ns: requiredString, action: { enum: ['merge', 'rename', 'keep_apart', 'reset'] },
+        ns: requiredString, action: { enum: ['merge', 'unmerge', 'rename', 'keep_apart', 'reset'] },
         a: requiredString, b: requiredString, name: { ...requiredString, maxLength: 60 },
       },
     } },
@@ -148,8 +148,9 @@ export const codeRoutes: FastifyPluginAsync = async (app) => {
         PRIMARY KEY (ns, action, a, b)
       )`);
       const { areas } = areaData(map, ns);
-      if (action === 'reset') {
-        const removed = db.prepare('DELETE FROM code_area_overrides WHERE ns = ? AND (a = ? OR b = ?)').run(ns, a, a);
+      if (action === 'reset' || action === 'unmerge') {
+        const removed = db.prepare(`DELETE FROM code_area_overrides WHERE ns = ? AND (a = ? OR b = ?)
+          ${action === 'unmerge' ? "AND action = 'merge'" : ''}`).run(ns, a, a);
         if (!removed.changes && !areas.has(a)) return false;
       } else {
         if (!areas.has(a) || (pair && !areas.has(b!))) return false;

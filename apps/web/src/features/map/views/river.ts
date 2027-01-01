@@ -16,9 +16,18 @@ export function hash(id: string, seed: number): number {
 /** The prototype exposes retention logarithmically: five orders of magnitude. */
 export const retentionDepth = (retention: number) => Math.max(0, Math.min(1, (Math.log10(Math.max(retention, 1e-12)) + 5) / 5));
 
+/** A loop: a large store has more memories than a call takes arguments. */
+function extent(values: number[]): [number, number] {
+  let low = Infinity, high = -Infinity;
+  for (const value of values) { low = Math.min(low, value); high = Math.max(high, value); }
+  return [low, high];
+}
+
 export function historyWindow(nodes: MapNode[]): TimeWindow {
   const times = nodes.map((n) => Date.parse(n.createdAt)).filter(Number.isFinite);
-  return times.length ? [Math.min(...times) - 2 * DAY, Math.max(...times) + 2 * DAY] : [0, 4 * DAY];
+  if (!times.length) return [0, 4 * DAY];
+  const [first, last] = extent(times);
+  return [first - 2 * DAY, last + 2 * DAY];
 }
 
 export function binRiver(payload: MapPayload, window: TimeWindow, width: number) {
@@ -85,7 +94,7 @@ export function riverLayout(payload: MapPayload, edges: FlowEdge[], window: Time
     bounds: (x: number): [number, number] => [y(spline(s, x / dx + 3.5, 1)), y(spline(s, x / dx + 3.5, 0))],
   }));
   const importance = payload.nodes.map((n) => n.importance);
-  const size = scaleSqrt().domain(importance.length ? [Math.min(...importance), Math.max(...importance)] : [0, 1]).range([1.4, 4.6]);
+  const size = scaleSqrt().domain(importance.length ? extent(importance) : [0, 1]).range([1.4, 4.6]);
   const particles = payload.nodes.filter((n) => {
     const t = Date.parse(n.createdAt);
     return t >= window[0] && t <= window[1] && bins.keys.includes(n.regionId);

@@ -35,7 +35,7 @@ export function sentence(text: string): string {
 }
 
 export type Override = {
-  ns: string; action: 'rename' | 'merge' | 'keep_apart' | 'reset'; a: string; b?: string; name?: string;
+  ns: string; action: 'rename' | 'merge' | 'unmerge' | 'keep_apart' | 'reset'; a: string; b?: string; name?: string;
 };
 
 export function overrides(db: Db, ns: string) {

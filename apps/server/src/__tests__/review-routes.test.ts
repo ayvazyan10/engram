@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { eq, isNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { getDb, schema } from '../../../../packages/core/src/db/index.ts';
-import { packFP16 } from '../../../../packages/core/src/embedding/Embedder.ts';
+import { embed, packFP16 } from '../../../../packages/core/src/embedding/Embedder.ts';
 import { tiersFor } from '../security/rateLimit.js';
 import { memoryStatement } from '../../../../packages/core/src/memory/statement.ts';
 import { compareTexts } from '../../../web/src/lib/dates.ts';
@@ -133,6 +133,21 @@ describe('Review API', () => {
     expect((await post('/api/memory/bulk/archive', { ids: ['b'] })).json()).toEqual({ archived: 1, total: 1 });
   });
 
+  it('archives the older of two only while it is the older one (APPS-19)', async () => {
+    const texts = { old: '2026-01-01', corrected: '2026-01-02', newer: '2026-02-01', gone: '2026-03-01' };
+    for (const [id, day] of Object.entries(texts)) memory(id, { createdAt: `${day}T10:00:00.000Z` });
+    await brain.forget('gone');
+    // An AI corrects one of them while the page still shows its old text and date.
+    await brain.updateMemory('corrected', { content: 'shared words, corrected' });
+    const response = await post('/api/memory/bulk/archive', { ids: ['old', 'corrected', 'newer'], keep: ['newer', 'newer', 'gone'], ifOlder: true });
+    expect(response.json()).toEqual({ archived: 1, total: 3, refused: ['newer'], notOlder: ['corrected'] });
+    const live = getDb().select({ id: schema.memories.id }).from(schema.memories).where(isNull(schema.memories.archivedAt)).all().map((m) => m.id);
+    expect(live.sort()).toEqual(['corrected', 'newer']);
+    expect((await post('/api/memory/bulk/archive', { ids: ['newer'], ifOlder: true })).statusCode).toBe(400);
+    // Chosen by hand ("Keep this one"), the newer text may go.
+    expect((await post('/api/memory/bulk/archive', { ids: ['corrected'], keep: ['newer'] })).json()).toEqual({ archived: 1, total: 1, refused: [] });
+  });
+
   it('excludes archived ends, deleted edges, protected and unimportant memories', async () => {
     memory('a'); memory('b', { archivedAt: now }); memory('pinned', { tags: '["pinned"]' });
     memory('recent', { lastAccessedAt: new Date().toISOString() }); memory('low', { importance: 0.59 });
@@ -246,8 +261,9 @@ describe('Review API', () => {
     const first = await post('/api/memory/redact-memory/redact', { rules: ['github-token'] });
     expect(first.statusCode, first.body).toBe(200); expect(first.json()).toEqual({ id: 'redact-memory', redacted: 3 });
     expect(first.body).not.toContain(secret); expect(first.body).not.toContain(aiSecret);
-    expect(update).toHaveBeenCalledWith('redact-memory', { content: `key [REDACTED]; ai ${aiSecret}`, concept: '[REDACTED]', summary: 'Note [REDACTED]', redaction: true });
+    expect(update).toHaveBeenCalledWith('redact-memory', { redaction: expect.any(Function) });
     const row = getDb().select().from(schema.memories).where(eq(schema.memories.id, 'redact-memory')).get()!;
+    expect(row).toMatchObject({ content: `key [REDACTED]; ai ${aiSecret}`, concept: '[REDACTED]', summary: 'Note [REDACTED]' });
     expect(row.embedding).not.toBeNull(); expect(row.updatedAt).not.toBe(now); expect(row.deviceId).toBeTruthy();
     const second = await post('/api/memory/redact-memory/redact', {});
     expect(second.json()).toEqual({ id: 'redact-memory', redacted: 1 });
@@ -255,6 +271,23 @@ describe('Review API', () => {
     expect((await post('/api/memory/redact-memory/redact', {})).statusCode).toBe(409);
     for (const id of ['missing', 'archived-memory', 'redact-m']) expect((await post(`/api/memory/${id}/redact`, {})).statusCode).toBe(404);
     expect(getDb().select().from(schema.memories).where(eq(schema.memories.id, 'archived-memory')).get()!.content).toBe(secret);
+  });
+
+  it('masks the text another AI corrected while the redaction was embedded, instead of undoing it (APPS-7)', async () => {
+    const correctTo = (content: string) => vi.mocked(embed).mockImplementationOnce(async () => {
+      getDb().update(schema.memories).set({ content }).where(eq(schema.memories.id, 'token')).run();
+      return new Float32Array(384).fill(0.5);
+    });
+    const content = () => getDb().select().from(schema.memories).where(eq(schema.memories.id, 'token')).get()!.content;
+    memory('token', { content: `Deploy token is ${secret}, port 4901.` });
+    correctTo(`Deploy tokens are ${secret} and ${aiSecret}, port 5000.`);
+    expect((await post('/api/memory/token/redact', {})).json()).toEqual({ id: 'token', redacted: 2 });
+    expect(content()).toBe('Deploy tokens are [REDACTED] and [REDACTED], port 5000.');
+
+    getDb().update(schema.memories).set({ content: `Deploy token is ${secret}, port 4901.` }).where(eq(schema.memories.id, 'token')).run();
+    correctTo('The deploy key moved to the vault, port 5000.');
+    expect((await post('/api/memory/token/redact', {})).statusCode).toBe(409);
+    expect(content()).toBe('The deploy key moved to the vault, port 5000.');
   });
 
   it('sends the date that counts with every pair, and a redaction does not move it (A2-06, A2-07)', async () => {

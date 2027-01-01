@@ -68,6 +68,33 @@ describe('ConnectClients', () => {
     expect(screen.getByRole('tabpanel')).toHaveTextContent('[mcp_servers.engram]');
   });
 
+  it('names the database this server uses, and its address when the file may be out of reach (APPS-23)', async () => {
+    vi.mocked(api.stats).mockResolvedValue({ total: 0, byType: {}, bySource: {}, dbPath: '/data/engram.db' });
+    render(<ConnectClients />);
+    expect(await screen.findByText(/This server keeps its memories in/)).toHaveTextContent(
+      'This server keeps its memories in /data/engram.db: your AI needs that path in ENGRAM_DB_PATH or, when it cannot open the file (a server in Docker), the address http://localhost:3000/mcp instead.'
+    );
+    for (const name of ['Claude Desktop', 'Cursor', 'VS Code', 'Codex CLI']) {
+      fireEvent.click(screen.getByRole('tab', { name }));
+      expect(screen.getByRole('tabpanel').querySelector('code')).toHaveTextContent(/ENGRAM_DB_PATH"?( =|:) "\/data\/engram\.db"/);
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    await waitFor(() => expect(writeText.mock.calls[0]![0]).toContain('"/data/engram.db"'));
+  });
+
+  it.each([
+    ['~/.engram/engram.db', '~/.engram/engram.db', false],
+    ['~\\.engram\\engram.db', '~/.engram/engram.db', false],
+    ['~\\memory\\engram.db', '~/memory\\\\engram.db', true],
+  ])('writes the path %s as a config can read it (APPS-23)', async (dbPath, written, said) => {
+    vi.mocked(api.stats).mockResolvedValue({ total: 0, byType: {}, bySource: {}, dbPath });
+    render(<ConnectClients />);
+    await act(() => refreshServerStats());
+    fireEvent.click(screen.getByRole('tab', { name: 'Cursor' }));
+    expect(screen.getByRole('tabpanel').querySelector('code')!.textContent).toContain(`"ENGRAM_DB_PATH": "${written}"`);
+    expect(screen.queryByText(/This server keeps its memories in/) !== null).toBe(said);
+  });
+
   it('moves between clients with the arrow keys, Home and End', () => {
     render(<ConnectClients />);
     const first = screen.getByRole('tab', { name: 'Claude Code' });

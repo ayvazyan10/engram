@@ -139,6 +139,11 @@ export default function MapView({ onCommands, ...sheet }: Props) {
     [lens, model, faults, selectedId, regionId]
   );
   const names = useMemo(() => namesFor(model?.nodes ?? [], given), [model, given]);
+  // Sky, Landscape, River and Pulse show the reader's own names too.
+  const named = useMemo(
+    () => payload && { ...payload, regions: payload.regions.map((r) => (names[r.id] ? { ...r, name: names[r.id]! } : r)) },
+    [payload, names]
+  );
   const regionById = useMemo(() => new Map(model?.regions.map((r) => [r.id, r]) ?? []), [model]);
   const nameOf = useCallback(
     (id: string | null | undefined) => {
@@ -264,8 +269,8 @@ export default function MapView({ onCommands, ...sheet }: Props) {
         <button type="button" aria-pressed={isMap} onClick={() => changeView('map')}>Map</button>
         {VIEWS.map((view) => <button key={view.id} type="button" aria-pressed={active === view} onClick={() => changeView(view.id)}>{view.label}</button>)}
       </div>
-      {active && payload ? (
-        <div className="mp-alternate"><Suspense fallback={<p className="mp-view-loading">Loading…</p>}><active.Component payload={payload} /></Suspense></div>
+      {active && named ? (
+        <div className="mp-alternate"><Suspense fallback={<p className="mp-view-loading">Loading…</p>}><active.Component payload={named} /></Suspense></div>
       ) : ready ? (
         <div
           className="mp-map"

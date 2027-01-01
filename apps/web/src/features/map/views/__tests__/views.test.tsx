@@ -105,7 +105,7 @@ describe('PulseView', () => {
     expect(api.explainRecall).not.toHaveBeenCalled();
   });
   it('shows the idle centre, hint, and three top-region suggestions before any ask', async () => {
-    render(<PulseView payload={payload({ regions: [region('small', { name: 'Small', count: 1 }), region('b', { name: 'Second', count: 3 }), region('a', { name: 'First', count: 4 }), region('c', { name: 'Third', count: 2 })] })} />);
+    render(<PulseView payload={payload({ regions: [region('small', { autoName: 'Small', count: 1 }), region('b', { autoName: 'Second', count: 3 }), region('a', { autoName: 'First', count: 4 }), region('c', { autoName: 'Third', count: 2 })] })} />);
     expect(screen.getByText('Your question')).toBeInTheDocument();
     expect(screen.getByText(/Ask a question to see/)).toBeInTheDocument();
     const suggestions = screen.getByLabelText('Suggested questions');
