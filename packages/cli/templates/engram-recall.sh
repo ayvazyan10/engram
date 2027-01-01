@@ -48,7 +48,7 @@ CWD=$(printf '%s' "$INPUT" | jq -r '.cwd | if . == null then "" elif type == "st
 case "$NAMESPACE_MODE" in
   project)
     # A folder that is gone counts as no project, as in the MCP server.
-    if [ -z "$PROJECT" ] && CWD=$(cd -- "${CWD:-.}" 2>/dev/null && pwd -L); then
+    if [ -z "$PROJECT" ] && CWD=$(cd -- "${CLAUDE_PROJECT_DIR:-${CWD:-.}}" 2>/dev/null && pwd -L); then
       git_cmd=(git)
       if command -v timeout >/dev/null 2>&1; then git_cmd=(timeout 3 git); fi
       if common_dir=$("${git_cmd[@]}" -C "$CWD" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) &&
@@ -81,9 +81,8 @@ PROMPT=$(printf '%s' "$INPUT" | jq -er '.prompt | if type == "string" then . els
 SESSION=$(jq -r '.session_id | strings' <<<"$INPUT") || SESSION=""
 SESSION=${SESSION%$'\r'}
 
-# Skip trivial prompts, slash-commands and bash passthrough (!).
-[ "${#PROMPT}" -lt 12 ] && exit 0
-case "$PROMPT" in /*|!*) exit 0 ;; esac
+# Skip slash commands and bash passthrough, but keep paths such as /var/log/messages.
+[[ "$PROMPT" = !* || "$PROMPT" =~ ^/[[:alnum:]_.:-]+([[:space:]]|$) ]] && exit 0
 # Messages from other sessions, subagents and background tasks are not the
 # user's prompt; their wrapper (sender names, paths) skews similarity too.
 # The host may put a preamble line before the opening tag on its own line.
@@ -94,9 +93,12 @@ START="${PROMPT:0:2000}"
 AFTER_PREAMBLE="${START#*$'\n'}"
 [[ "${AFTER_PREAMBLE%%$'\n'*}" =~ ^[[:space:]]*$WRAPPER[[:space:]]*$ ]] && exit 0
 
-# Counting is for the short-prompt rule below; the first 4000 characters settle it.
+# A short Chinese or Japanese question can have no spaces. Count each such character as a word.
 read -r WORDS TECH < <(jq -r '.prompt as $q |
-  [([$q[:4000] | scan("[\\p{L}\\p{N}]+")] | length), ($q | test("[/._`\\p{N}]"))] | @tsv' <<<"$INPUT") || exit 0
+  "[\\p{Han}\\p{Hiragana}\\p{Katakana}]" as $cjk |
+  select(($q | length) >= 12 or ($q | test($cjk))) |
+  [([$q[:4000] | scan("\($cjk)|(?:(?!\($cjk))[\\p{L}\\p{N}])+")] | length),
+    ($q | test("[/._`\\p{N}]"))] | @tsv' <<<"$INPUT") || exit 0
 
 # Log once even on a failed search. Keep all logging independent of hook output.
 log_recall() {

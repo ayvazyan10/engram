@@ -399,7 +399,7 @@ if [ -f "$response" ]; then cat "$response"; else printf '{}'; fi
       const result = spawnSync('bash', [script], { stdio: [stdin, stdout, 'ignore'], timeout: 5000,
         env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, CALLS: calls, FAIL_CURL: fail ? '1' : '0',
           ENGRAM_HOME: dir, ENGRAM_API_KEY: 'fixture-token', ENGRAM_API: '', ENGRAM_SOURCE: '', ENGRAM_RECALL_MIN_SIM: '',
-          ENGRAM_RECALL_SKIP_TAGS: '', ENGRAM_RECALL_MAX_GAP: gap, PEER: '', ...overrides } });
+          ENGRAM_RECALL_SKIP_TAGS: '', ENGRAM_RECALL_MAX_GAP: gap, PEER: '', CLAUDE_PROJECT_DIR: '', ...overrides } });
       expect(result.error).toBeUndefined();
       return { status: result.status, stdout: fs.readFileSync(outputPath, 'utf8') };
     } finally {
@@ -445,7 +445,7 @@ jq -n --rawfile stdin "$CALLS.stdin" --arg cwd "$PWD" --arg argv "$*" '{$stdin, 
 
   it('runs the standalone writer from the home folder, with the text off argv and the project kept', () => {
     const project = path.join(fs.realpathSync(dir), 'project');
-    const call = standalone(sessionInput());
+    const call = standalone(JSON.stringify({ transcript_path: JSON.parse(sessionInput()).transcript_path }));
     expect(call).toMatchObject({ cwd: path.join(fs.realpathSync(dir), 'home'), mode: 'filter', namespace: project });
     expect(call.argv).not.toContain('xxxx');
     expect(standalone(sessionInput(), { ENGRAM_NAMESPACE: 'mine', ENGRAM_NAMESPACE_MODE: 'isolated' }))
@@ -820,6 +820,46 @@ esac
       expect(bodies()[0]).not.toHaveProperty('namespace');
     });
 
+  it('keeps the Claude Code project after changing folders', () => {
+    const project = path.join(dir, 'parent folder');
+    fs.mkdirSync(project);
+    const memory = path.join(dir, '.claude/projects/-work/memory/deploy.md');
+    fs.mkdirSync(path.dirname(memory), { recursive: true });
+    fs.writeFileSync(memory, 'Deploys go through the release branch.');
+    const input = JSON.stringify({ ...JSON.parse(sessionInput()), prompt: query, tool_name: 'Grep',
+      tool_input: { file_path: memory, pattern: 'deploy' } });
+    const env = { CLAUDE_PROJECT_DIR: project };
+    for (const file of ['engram-session-end.sh', 'engram-recall.sh', 'engram-memory-mirror.sh', 'engram-code-hint.sh']) {
+      const script = installHookScript(path.join(__dirname, '../../templates'), dir, file, 'http://example', dir);
+      fs.writeFileSync(calls + '.bodies', '');
+      expect(execute(script, input, false, '', env).status).toBe(0);
+      const body = bodies()[0];
+      expect(body.namespace ?? body.ns, file).toBe(project);
+    }
+    expect(standalone(input, env).namespace).toBe(project);
+    expect(standalone(input).namespace).toBe(dir);
+  });
+
+  it('counts Han, Hiragana and Katakana individually even in questions under 12 characters', () => {
+    const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-recall.sh', 'http://example');
+    const prompts = ['备份为什么失败', 'どうすればいい', 'バックアップ', 'API备份为什么又失败了呢'];
+    for (const prompt of [...prompts, 'ありがとう', 'See v2']) execute(script, JSON.stringify({ cwd: dir, prompt }));
+    expect(bodies().filter(body => body.namespace).map(body => body.query)).toEqual(prompts);
+    const lines = fs.readFileSync(path.join(dir, 'logs', 'recall.log'), 'utf8').trim().split('\n');
+    expect(lines.map(line => JSON.parse(line).words)).toEqual([7, 7, 6, 11, 5]);
+  });
+
+  it('searches a prompt beginning with a path and skips slash commands', () => {
+    const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-recall.sh', 'http://example');
+    for (const prefix of ['/help', '/plugin:review.code', '!cat']) {
+      execute(script, JSON.stringify({ cwd: dir, prompt: prefix + ' /var/log/nginx/error.log' }));
+    }
+    expect(fs.existsSync(calls)).toBe(false);
+    const prompt = '/var/log/nginx/error.log shows 502 after the migration';
+    execute(script, JSON.stringify({ cwd: dir, prompt }));
+    expect(bodies()[0].query).toBe(prompt);
+  });
+
   it('logs a short phatic prompt without searching', () => {
     const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-recall.sh', 'http://example');
     const prompt = 'Супер! Умничка!';
@@ -1100,7 +1140,7 @@ mv "$LOG.part" "$LOG"
     const result = spawnSync('sh', ['-c', manifest.hooks[event][0].hooks[0].command], {
       cwd: project, input: JSON.stringify({ cwd: project, ...input }), encoding: 'utf8', timeout: 10_000,
       env: { ...process.env, PATH: `${path.join(dir, 'bin')}:${process.env.PATH}`, HOME: home, LOG: log,
-        PROGRAMS: path.join(dir, 'programs'), ENGRAM_DB_PATH: '', CLAUDE_CONFIG_DIR: '', ...env },
+        PROGRAMS: path.join(dir, 'programs'), ENGRAM_DB_PATH: '', CLAUDE_CONFIG_DIR: '', CLAUDE_PROJECT_DIR: '', ...env },
     });
     expect(result.status).toBe(0);
     return log;
@@ -1118,10 +1158,10 @@ mv "$LOG.part" "$LOG"
         'Session summary: We keep the old queue until March.'],
       ['PostToolUse', { tool_input: { file_path: memory } }, 'engram-store-memory-file', memory],
     ] as const) {
-      const log = await plugin(event, input);
+      const log = await plugin(event, input, { CLAUDE_PROJECT_DIR: dir });
       await expect.poll(() => fs.existsSync(log), { timeout: 10_000 }).toBe(true);
-      // SessionStart takes the project from its input. No shell text: npm may hand it to any shell.
-      expect(JSON.parse(fs.readFileSync(log, 'utf8'))).toEqual({ name, cwd: home, input: text, project: event === 'SessionStart' ? null : project });
+      // SessionStart receives the input unchanged and resolves the project itself.
+      expect(JSON.parse(fs.readFileSync(log, 'utf8'))).toEqual({ name, cwd: home, input: text, project: event === 'SessionStart' ? null : dir });
       expect(fs.readFileSync(log + '.npx', 'utf8').split('\n')[0], event).toBe(home);
       fs.rmSync(log);
       fs.rmSync(log + '.npx');
@@ -1133,7 +1173,7 @@ mv "$LOG.part" "$LOG"
     const memory = path.join(account, 'projects/-work/memory/deploy.md');
     const log = await plugin('PostToolUse', { tool_input: { file_path: memory } }, { CLAUDE_CONFIG_DIR: account + '/' });
     await expect.poll(() => fs.existsSync(log), { timeout: 5000 }).toBe(true);
-    expect(JSON.parse(fs.readFileSync(log, 'utf8')).input).toBe(memory);
+    expect(JSON.parse(fs.readFileSync(log, 'utf8'))).toMatchObject({ input: memory, project });
     fs.rmSync(log);
     // The same folder name inside a project is no memory of Claude Code.
     await plugin('PostToolUse', { tool_input: { file_path: memory } });

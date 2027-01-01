@@ -7,8 +7,7 @@
  *   pm2 logs engram
  *   pm2 stop engram
  *
- * Override host/port/data paths via the standard ENGRAM_* env vars
- * (see docs/CONFIGURATION.md) or a .env file of your own.
+ * Set HOST, PORT and ENGRAM_DB_PATH in the shell (see docs/CONFIGURATION.md).
  */
 module.exports = {
   apps: [
@@ -22,7 +21,7 @@ module.exports = {
       max_memory_restart: '1G',
       env: {
         NODE_ENV: 'production',
-        ENGRAM_DB_PATH: require('path').join(require('os').homedir(), '.engram', 'engram.db'),
+        ENGRAM_DB_PATH: process.env.ENGRAM_DB_PATH || require('path').join(require('os').homedir(), '.engram', 'engram.db'),
       },
     },
   ],

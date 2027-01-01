@@ -12,7 +12,7 @@ import { buildForwardHeaders, buildResponseHeaders } from './headers.js';
 
 export interface UpstreamTarget {
   url: URL;
-  /** Deadline for connection setup and the entire upstream response. */
+  /** Deadline for chat requests, idle timeout for transfers passed through. */
   timeoutMs: number;
 }
 
@@ -192,7 +192,7 @@ export function passthrough(
     }
   };
 
-  const proxyReq = protocolFor(target).request(options, (proxyRes) => {
+  const proxyReq = protocolFor(target).request({ ...options, timeout: target.timeoutMs }, (proxyRes) => {
     res.writeHead(proxyRes.statusCode ?? 200, buildResponseHeaders(proxyRes.headers));
     // Without this listener a mid-body reset on the upstream socket is an
     // unhandled 'error' event, which takes the whole proxy process down.
@@ -201,7 +201,7 @@ export function passthrough(
   });
 
   proxyReq.on('error', failClient);
-  setDeadline(proxyReq, target.timeoutMs);
+  proxyReq.once('timeout', () => proxyReq.destroy(new Error('Upstream timed out')));
 
   // Client went away — release the upstream instead of holding its socket.
   res.on('close', () => {

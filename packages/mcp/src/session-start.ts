@@ -130,7 +130,7 @@ export async function runSessionStart(
     const cwd = payload && typeof payload === 'object' && 'cwd' in payload
       && typeof payload.cwd === 'string' && payload.cwd ? payload.cwd : undefined;
     const parts = [
-      await recallContext(cwd, env).catch(() => ''),
+      await recallContext(env['CLAUDE_PROJECT_DIR'] || cwd, env).catch(() => ''),
       await (import(versionModulePath) as Promise<typeof VersionModule>)
         .then((module) => module.versionNotice()).catch(() => ''),
     ];

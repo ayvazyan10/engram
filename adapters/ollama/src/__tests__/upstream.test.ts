@@ -163,6 +163,22 @@ describe('streamRequest', () => {
 });
 
 describe('passthrough', () => {
+  it('keeps a model transfer open while the upstream sends progress', async () => {
+    const { target } = await startServer((_req, res) => {
+      let completed = 0;
+      const timer = setInterval(() => {
+        res.write(JSON.stringify({ completed: ++completed }) + '\n');
+        if (completed === 8) res.end('done');
+      }, 50);
+      res.on('close', () => clearInterval(timer));
+    });
+    const response = await callThrough((req, res) => {
+      req.url = '/api/pull';
+      passthrough({ ...target, timeoutMs: 250 }, req, res);
+    });
+    expect(response.body).toContain('{"completed":8}\ndone');
+  });
+
   it('proxies a non-chat request verbatim', async () => {
     const { target } = await startServer((req, res) => {
       res.writeHead(200, { 'content-type': 'application/json' });

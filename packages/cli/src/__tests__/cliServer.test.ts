@@ -257,6 +257,14 @@ esac
 });
 
 describe('start and stop', () => {
+  it('keeps the database path from the shell when PM2 starts the server', () => {
+    const dbPath = path.join(home, 'custom.db');
+    const result = spawnSync(process.execPath, ['-p', 'require("./ecosystem.config.cjs").apps[0].env.ENGRAM_DB_PATH'], {
+      cwd: path.join(__dirname, '../../../..'), encoding: 'utf8', env: { ...process.env, HOME: home, ENGRAM_DB_PATH: dbPath },
+    });
+    expect(result.stdout.trim()).toBe(dbPath);
+  });
+
   it('stops the server without lsof', async () => {
     fs.writeFileSync(path.join(bin, 'lsof'), '#!/bin/bash\nexit 127\n', { mode: 0o755 });
     expect((await engram(['start'])).status).toBe(0);
@@ -371,6 +379,20 @@ describe('doctor and configure', () => {
       expect(status, output).toBe(missing ? 1 : 0);
       expect(output).toContain(missing ? `Codex CLI cannot start Engram: ${missing} does not exist` : 'MCP: registered for Codex CLI');
     }
+  });
+
+  it('names the refresh commands for copied settings without rewriting clients', async () => {
+    const file = path.join(home, '.claude.json');
+    const entry = '{"mcpServers":{"engram":{"env":{"ENGRAM_DB_PATH":"/old.db"}}}}';
+    fs.writeFileSync(file, entry);
+    for (const [key, value] of Object.entries({ dbPath: '/new.db', namespace: 'work', namespaceMode: 'filter',
+      repoPath: repo, port: '5000', host: 'localhost', indexPath: '/new.index' })) {
+      const { status, output } = await engram(['configure', 'set', key, value]);
+      expect(status, output).toBe(0);
+      expect(output.includes('engram update'), key).toBe(key !== 'indexPath');
+      expect(output.includes('engram setup --source <client>'), key).toBe(!['host', 'port', 'indexPath'].includes(key));
+    }
+    expect(fs.readFileSync(file, 'utf8')).toBe(entry);
   });
 
   it('writes through a linked config.json', async () => {

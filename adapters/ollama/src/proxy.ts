@@ -163,9 +163,11 @@ function readLimitedBody(req: http.IncomingMessage, limit: number): Promise<Body
     let chunks: Buffer[] = [];
     let size = 0;
     let settled = false;
+    const deadline = setTimeout(() => req.destroy(), 300_000);
     const settle = (result: BodyRead) => {
       if (settled) return;
       settled = true;
+      clearTimeout(deadline);
       resolve(result);
     };
 
@@ -402,6 +404,8 @@ const proxy = http.createServer((req, res) => {
   // listener as an unhandled rejection — which Node treats as fatal.
   void handleRequest(req, res).catch((err: unknown) => failRequest(res, err));
 });
+// Node's five-minute request deadline would cut off active model uploads. Keep it for buffered chat bodies only.
+proxy.requestTimeout = 0;
 
 // Defence in depth: a rejection escaping any fire-and-forget path must degrade
 // to a log line, never to a dead proxy that takes every in-flight chat with it.

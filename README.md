@@ -266,7 +266,7 @@ Export copies active records visible to the running server. Import can merge mat
 
 When a reflection cycle is due, the AI connected over MCP does the reasoning via `request_reflection` → `store_reflection`. There are no providers, models, or API keys to configure.
 
-CLI memory commands use the running REST server. Set its database with `engram configure set dbPath <path>`, then restart it. For a directly launched server, set `ENGRAM_DB_PATH`.
+CLI memory commands use the running REST server. `engram configure set dbPath <path>` leaves the existing database in place. Restart the server and [refresh the clients](docs/CONFIGURATION.md#cli-packagescli) with `engram update` for local Claude Code or `engram setup --source <client>` for other clients. For the Claude Code plugin or a directly launched server, set `ENGRAM_DB_PATH`.
 
 ---
 

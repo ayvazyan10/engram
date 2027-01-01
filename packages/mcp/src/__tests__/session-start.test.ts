@@ -140,8 +140,8 @@ describe('sessionLines', () => {
 describe('runSessionStart', () => {
   const env = { ENGRAM_DB_PATH: '/tmp/engram-hook-test/memory.db' };
 
-  it('derives the main repository namespace from a linked worktree payload.cwd', async () => {
-    await runSessionStart('{"cwd":"/work/feature-worktree/nested"}', env, vi.fn());
+  it('uses the main repository of the Claude project worktree even after a change of cwd', async () => {
+    await runSessionStart('{"cwd":"/work/other"}', { ...env, CLAUDE_PROJECT_DIR: '/work/feature-worktree/nested' }, vi.fn());
     expect(mocks.git).toHaveBeenCalledWith('git', [
       '-C', '/work/feature-worktree/nested', 'rev-parse', '--path-format=absolute', '--git-common-dir',
     ], expect.objectContaining({ timeout: 3000 }));

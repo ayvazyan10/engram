@@ -69,7 +69,8 @@ if [ "${ENGRAM_NAMESPACE_MODE:-project}" = project ] && [ -z "$ENGRAM_NAMESPACE"
   git_cmd=(git)
   if command -v timeout >/dev/null 2>&1; then git_cmd=(timeout 3 git); fi
   # A folder that is gone counts as no project, as in the MCP server.
-  if CWD=$(cd -- "$PWD" 2>/dev/null && pwd -L); then
+  CWD=$(jq -r '.cwd | strings' <<<"$INPUT")
+  if CWD=$(cd -- "${CLAUDE_PROJECT_DIR:-${CWD:-$PWD}}" 2>/dev/null && pwd -L); then
     if common_dir=$("${git_cmd[@]}" -C "$CWD" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) &&
         [[ "$common_dir" = /* || "$common_dir" = [A-Za-z]:/* ]]; then
       if [[ $("${git_cmd[@]}" --git-dir "$common_dir" rev-parse --is-bare-repository 2>/dev/null) = true ]]; then

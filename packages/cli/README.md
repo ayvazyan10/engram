@@ -45,7 +45,7 @@ If `~/.claude` exists and the Engram plugin is inactive, local setup also regist
 
 The four REST scripts use `jq`, `curl` and the running API. They respect `ENGRAM_API` and `ENGRAM_API_KEY` when set.
 
-In the default `project` mode,worktrees share their main repository’s namespace. Outside git, the current directory supplies the namespace, with global scope at home and filesystem roots. The prompt hook also searches shared semantic and procedural memories. `engram update` refreshes previously installed hooks. After an update from an older CLI, SessionStart can restore a missing memory-mirror hook.
+In the default `project` mode, hooks use `CLAUDE_PROJECT_DIR` or fall back to the hook’s `cwd`. Worktrees share their main repository’s namespace. Outside git, the project folder supplies the namespace, with global scope at home and filesystem roots. The prompt hook also searches shared semantic and procedural memories. `engram update` refreshes previously installed hooks. After an update from an older CLI, SessionStart can restore a missing memory-mirror hook.
 
 `engram setup` writes a marked block to each supported, configured or detected client's global instruction file. `engram update` refreshes the block. Pass `--no-global-rules` to either command to skip that step. MCP also refreshes its client’s block at startup. Setup with the flag records `ENGRAM_GLOBAL_RULES=0` in its MCP entries, including with `--npx`. See [global instruction paths](https://github.com/ayvazyan10/engram/blob/master/docs/INTEGRATIONS.md#setup). Use `--no-mcp` during setup to skip client registration.
 
@@ -232,7 +232,7 @@ refused rather than written.
 | `ENGRAM_API_KEY` | *(unset)* | Sent with CLI memory requests and by the installed REST hooks |
 | `ENGRAM_GLOBAL_RULES` | enabled | Set to `0` to skip global instruction updates |
 
-`engram start` exports the configured `dbPath` and `indexPath` as `ENGRAM_DB_PATH` and `ENGRAM_INDEX_PATH`. Change them with `engram configure set` and restart the server. `engram map` reads a nonempty `ENGRAM_DB_PATH` first, then the configured `dbPath`. It uses `ENGRAM_NAMESPACE` or the Git project independently of the CLI’s `namespace` setting.
+`engram start` exports the configured `dbPath` and `indexPath` as `ENGRAM_DB_PATH` and `ENGRAM_INDEX_PATH`. Change them with `engram configure set` and restart the server. Changing `dbPath` leaves the old database in place. Refresh local Claude Code with `engram update` and other clients with `engram setup --source <client>`, then restart the clients. For the Claude Code plugin, set `ENGRAM_DB_PATH` where you start Claude Code. `engram map` reads a nonempty `ENGRAM_DB_PATH` first, then the configured `dbPath`. It uses `ENGRAM_NAMESPACE` or the Git project independently of the CLI’s `namespace` setting.
 
 ## Links
 

@@ -146,15 +146,18 @@ Read and change configuration with `engram configure show`, `engram configure se
 
 ### Example
 
-Choose an existing writable directory. With a local build, stop the running server before changing the paths. Restart it and check `dbPath` in the stats output.
+Choose an existing writable directory. Changing `dbPath` leaves the old database where it is. If the new file does not exist, Engram starts with an empty database. To keep your memories, close all clients and stop the server, then copy the database to the new path before starting Engram again.
 
 ```bash
 engram stop  # if the server is running
 engram configure set dbPath /data/engram.db
 engram configure set indexPath /data/engram.db.index
+engram update  # refresh the local Claude Code entry and installed hooks
 engram start
 engram stats --json
 ```
+
+Check `dbPath` in the stats output. For each other client configured by setup, run `engram setup --source <client>` (for example, `engram setup --source cursor`). If you used `--npx`, repeat setup with that flag, including for Claude Code. Restart the clients. The Claude Code plugin reads `ENGRAM_DB_PATH` where you start Claude Code. Set it to `/data/engram.db` for this example. Without it the plugin uses `~/.engram/engram.db`.
 
 ---
 
@@ -789,7 +792,7 @@ pm2 startup
 Alternatively, use the `ecosystem.config.cjs` in the repository root:
 
 ```bash
-pm2 start ecosystem.config.cjs
+ENGRAM_DB_PATH=/data/engram.db pm2 start ecosystem.config.cjs
 ```
 
 ### Monitoring

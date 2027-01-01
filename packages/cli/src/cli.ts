@@ -734,6 +734,15 @@ configCmd.command('set <key> <value>').description('Set a config value').action(
     ? (await import('@engram-ai-memory/core')).redactSyncUrl(parsed.value)
     : parsed.value;
   ok(`${key} = ${display}`);
+  if (key === 'host' || key === 'port') {
+    console.log('  Run engram update to refresh installed Claude Code hooks.');
+  } else if (['dbPath', 'namespace', 'namespaceMode', 'repoPath'].includes(key)) {
+    console.log('  Run engram update for local Claude Code, or engram setup --source <client> for each other client. Keep --npx if used. Restart the clients.');
+    if (key !== 'repoPath') {
+      const variable = key === 'dbPath' ? 'ENGRAM_DB_PATH' : key === 'namespace' ? 'ENGRAM_NAMESPACE' : 'ENGRAM_NAMESPACE_MODE';
+      console.log(`  For the Claude Code plugin, set ${variable} where you start Claude Code.`);
+    }
+  }
 });
 configCmd.command('path').description('Print config file path').action(() => console.log(CONFIG_PATH));
 configCmd.action(showConfig);
