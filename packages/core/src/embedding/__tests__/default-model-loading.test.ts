@@ -42,7 +42,7 @@ afterEach(() => {
 it('downloads each file once, next to the other models', async () => {
   const vector = await embed('hello');
   expect([...vector]).toEqual([Math.fround(0.6), Math.fround(0.8)]);
-  const base = `https://huggingface.co/${DEFAULT_MODEL_ID}/resolve/main/`;
+  const base = `https://huggingface.co/${DEFAULT_MODEL_ID}/resolve/44f0b8af0f487acd0ccf1a7cb7ae7a29a6dfc09c/`;
   expect(fetched.mock.calls.map(([url]) => url)).toEqual(
     ['tokenizer.json', 'tokenizer_config.json', 'onnx/model.onnx'].map((file) => base + file));
   expect(create).toHaveBeenCalledWith(path.join(home, '.engram/models', DEFAULT_MODEL_ID, 'onnx/model.onnx'));
@@ -50,6 +50,11 @@ it('downloads each file once, next to the other models', async () => {
   switchEmbeddingModel(DEFAULT_MODEL_ID);
   await embed('again');
   expect(fetched).toHaveBeenCalledTimes(3);
+});
+
+it('reads a text with separate accents like the usual spelling', async () => {
+  await embed('caf\u0065\u0301');
+  expect(run.mock.calls[0]![0].input_ids.dims).toEqual([1, 6]); // Four letters between the two closing tokens.
 });
 
 it('says which file could not be downloaded, and tries again the next time', async () => {

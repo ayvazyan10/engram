@@ -22,6 +22,8 @@ let embedder: any = null;
 
 /** Default embedding model. Can be overridden via ENGRAM_EMBEDDING_MODEL env var. */
 const DEFAULT_MODEL_ID = 'hotchpotch/bekko-embedding-v1-a25m';
+/** Its files as we measured them. What the branch `main` holds could change, and vectors under the same name with it. */
+const DEFAULT_MODEL_REVISION = '44f0b8af0f487acd0ccf1a7cb7ae7a29a6dfc09c';
 const DEFAULT_EMBEDDING_DIM = 384;
 /** The default model reads this much of a text. It takes up to 8192 tokens, but time and memory grow with the length. */
 const DEFAULT_MODEL_MAX_TOKENS = 1024;
@@ -107,9 +109,9 @@ let embedderLoading: Promise<typeof embedder> | null = null;
  * disk or a stop halfway left a cut model that every later start trusted.
  */
 function modelCache(dir: string) {
-  // Asked for by URL: https://<hub>/<model>/resolve/main/<file>. Local paths are not ours.
+  // Asked for by URL: https://<hub>/<model>/resolve/<revision>/<file>. Local paths are not ours.
   const fileFor = (key: string) => {
-    const [, name, file] = /^https?:\/\/[^/]+\/(.+)\/resolve\/main\/(.+)$/.exec(key) ?? [];
+    const [, name, file] = /^https?:\/\/[^/]+\/(.+)\/resolve\/[^/]+\/(.+)$/.exec(key) ?? [];
     return name && file ? path.join(dir, name, file) : undefined;
   };
   return {
@@ -137,7 +139,7 @@ function modelCache(dir: string) {
 async function loadDefaultModel(cacheDir: string) {
   const cache = modelCache(cacheDir);
   const download = async (file: string): Promise<string> => {
-    const url = `https://huggingface.co/${DEFAULT_MODEL_ID}/resolve/main/${file}`;
+    const url = `https://huggingface.co/${DEFAULT_MODEL_ID}/resolve/${DEFAULT_MODEL_REVISION}/${file}`;
     if (!await cache.match(url)) {
       const response = await fetch(url);
       if (!response.ok) throw new Error(`Could not download ${url}: HTTP ${response.status}`);
@@ -153,7 +155,8 @@ async function loadDefaultModel(cacheDir: string) {
   const session = await InferenceSession.create(await download('onnx/model.onnx'));
 
   return async (text: string): Promise<{ data: Float32Array }> => {
-    let { ids } = tokenizer.encode(text);
+    // macOS file names, for one, spell é as e and an accent. The model knows é, and this tokenizer does not join them.
+    let { ids } = tokenizer.encode(text.normalize('NFC'));
     // The closing token stays when a text is cut.
     if (ids.length > DEFAULT_MODEL_MAX_TOKENS) ids = [...ids.slice(0, DEFAULT_MODEL_MAX_TOKENS - 1), ids.at(-1)!];
     const tensor = (values: number[]) => new Tensor('int64', BigInt64Array.from(values, BigInt), [1, values.length]);

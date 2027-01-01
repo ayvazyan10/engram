@@ -18,7 +18,7 @@ module.exports = {
       instances: 1,
       exec_mode: 'fork',
       watch: false,
-      max_memory_restart: '1G',
+      max_memory_restart: '1500M',
       env: {
         NODE_ENV: 'production',
         ENGRAM_DB_PATH: process.env.ENGRAM_DB_PATH || require('path').join(require('os').homedir(), '.engram', 'engram.db'),
