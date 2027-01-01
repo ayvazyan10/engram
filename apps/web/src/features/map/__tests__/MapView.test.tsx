@@ -3,6 +3,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useRouteStore } from '../../../shell/routeStore.js';
 import MapView from '../MapView.js';
+import MapSheet from '../../list/MapSheet.js';
+import Days from '../../days/Days.js';
 import { useMapStore } from '../mapStore.js';
 import { buildModel } from '../lib/model.js';
 import { useMemoryStore, type MemoryRecord } from '../../../store/memoryStore.js';
@@ -43,7 +45,18 @@ vi.mock('../../../lib/api.js', () => ({
   },
 }));
 
-const props = { loading: false, error: null, onRetry: vi.fn(), onLoadMore: vi.fn(), loadingMore: false, onStore: vi.fn(), onCommands: vi.fn() };
+const area = { left: 0, top: 0, right: 1000, bottom: 800 };
+
+/** The map with what the window puts beside it: they share its state. */
+function View() {
+  return (
+    <>
+      <MapView area={area} />
+      <MapSheet loading={false} error={null} onRetry={vi.fn()} onLoadMore={vi.fn()} loadingMore={false} onRegion={useMapStore.getState().setRegion} />
+      <Days />
+    </>
+  );
+}
 
 function ready(p = payload()) {
   useMapStore.setState({ status: 'ready', error: null, payload: p, model: buildModel(p), scopeKey: '*' });
@@ -98,7 +111,7 @@ beforeEach(() => {
 describe('MapView before the map can be drawn', () => {
   it('says the map is being charted while the server computes it', () => {
     useMapStore.setState({ status: 'pending' });
-    render(<MapView {...props} />);
+    render(<View />);
     expect(screen.getByText(/The map is being charted/)).toBeInTheDocument();
     expect(screen.queryByRole('application')).not.toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Lens' })).not.toBeInTheDocument();
@@ -107,7 +120,7 @@ describe('MapView before the map can be drawn', () => {
   it('says why it failed, and charts again on Try again', async () => {
     useMapStore.setState({ status: 'error', error: 'offline', scopeKey: '*' });
     vi.mocked(api.getMap).mockResolvedValue(payload());
-    render(<MapView {...props} />);
+    render(<View />);
     expect(screen.getByRole('alert')).toHaveTextContent('Could not chart the map: offline');
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.getByRole('application')).toBeInTheDocument());
@@ -115,7 +128,7 @@ describe('MapView before the map can be drawn', () => {
 
   it('invites the first memory on an empty store', () => {
     ready(payload({ nodes: [], regions: [] }));
-    render(<MapView {...props} />);
+    render(<View />);
     expect(screen.getByText(/Nothing charted yet/)).toBeInTheDocument();
   });
 });
@@ -123,7 +136,7 @@ describe('MapView before the map can be drawn', () => {
 describe('MapView', () => {
   it('names the map for a screen reader and draws the store with the server’s threshold', async () => {
     ready();
-    render(<MapView {...props} />);
+    render(<View />);
     expect(map()).toHaveAccessibleName('Memory map, 5 memories in 2 regions');
     expect(map()).toHaveAccessibleDescription(/Arrow keys move between memories/);
     await waitFor(() => expect(drawn.threshold).toBe(0.05));
@@ -137,7 +150,7 @@ describe('MapView', () => {
       total: 1, stored: 1, matching: 1, returned: 1, truncated: false, minStrength: 0, limit: 1,
       edges: [{ id: 'f', sourceId: 'c', targetId: 'd', relationship: 'contradicts', strength: 0.9 }],
     });
-    render(<MapView {...props} />);
+    render(<View />);
     const lenses = screen.getByRole('group', { name: 'Lens' });
     fireEvent.click(within(lenses).getByRole('button', { name: 'Faults' }));
     expect(within(lenses).getByRole('button', { name: 'Faults' })).toHaveAttribute('aria-pressed', 'true');
@@ -155,7 +168,7 @@ describe('MapView', () => {
   it('drops a pin for every search result on the map, weaker ones hollow, and the list holds the same', () => {
     ready();
     useMemoryStore.setState({ searchQuery: 'sync', searchResults: [record('a'), record('off-map')], weakerResults: [record('d')] });
-    render(<MapView {...props} />);
+    render(<View />);
     expect(drawn.pins).toEqual(['a', 'd']);
     expect([...(drawn.weak as Set<string>)]).toEqual(['d']);
     const list = screen.getByRole('region', { name: 'Search results' });
@@ -164,7 +177,7 @@ describe('MapView', () => {
 
   it('opens a memory picked on the map, and brings one opened elsewhere into view', () => {
     ready();
-    render(<MapView {...props} />);
+    render(<View />);
     act(() => (drawn.onPick as (id: string | null) => void)('d'));
     expect(useNeuralStore.getState().selectedNeuronId).toBe('d');
     expect(camera.reveal).toHaveBeenLastCalledWith(3);
@@ -174,7 +187,7 @@ describe('MapView', () => {
 
   it('shows a summary of the memory under the pointer and marks it in the list', () => {
     ready();
-    render(<MapView {...props} />);
+    render(<View />);
     act(() => (drawn.onHover as (id: string, at: [number, number]) => void)('d', [100, 100]));
     expect(screen.getByText('Release by pushing a tag')).toBeInTheDocument();
     expect(useMapStore.getState().hoverId).toBe('d');
@@ -183,27 +196,19 @@ describe('MapView', () => {
   });
 
   it('moves its region labels where the canvas drew them, hiding the ones off the map', () => {
-    const box = (left: number, top: number, width: number, height: number) =>
-      ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
-    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-      if (this.classList.contains('mp-sheet')) return box(600, 0, 400, 800);
-      if (this.classList.contains('mp-field')) return box(20, 18, 440, 94);
-      return box(0, 0, 1000, 800);
-    });
     ready();
-    render(<MapView {...props} />);
+    render(<View />);
     act(() => (drawn.onFrame as (v: { k: number; x: number; y: number }) => void)({ k: 0.6, x: 0, y: 0 }));
     const left = screen.getByRole('button', { name: /Sync · encryption/ });
     expect(left.style.visibility).toBe('');
     expect(left.style.transform).toMatch(/^translate\(\d+px, \d+px\) translate\(-50%, -50%\)$/);
     act(() => (drawn.onFrame as (v: { k: number; x: number; y: number }) => void)({ k: 0.6, x: -2000, y: 0 }));
     expect(left.style.visibility).toBe('hidden');
-    rect.mockRestore();
   });
 
   it('flies to a region from its label, and back out from it', () => {
     ready();
-    render(<MapView {...props} />);
+    render(<View />);
     fireEvent.click(screen.getByRole('button', { name: /Release · npm/ }));
     expect(camera.showRegion).toHaveBeenCalledWith('r2');
     expect(useMapStore.getState()).toMatchObject({ regionId: 'r2', panel: 'regions' });
@@ -215,7 +220,7 @@ describe('MapView', () => {
 
   it('announces a memory that arrives while the map is open', () => {
     ready();
-    render(<MapView {...props} />);
+    render(<View />);
     const grown = payload();
     grown.nodes.push(node('new', { label: 'Fresh from the socket' }));
     act(() => useMapStore.setState({ payload: grown, model: buildModel(grown), arrivals: new Map([['new', 1]]) }));
@@ -227,12 +232,12 @@ describe('MapView', () => {
 describe('MapView keyboard', () => {
   it('starts on the memory nearest the middle, steps with the arrows and says where it is', () => {
     ready();
-    render(<MapView {...props} />);
+    render(<View />);
     fireEvent.keyDown(map(), { key: 'ArrowRight' });
     const first = useMapStore.getState().focusId!;
     expect(first).not.toBeNull();
     expect(live().textContent).toMatch(/: /);
-    useMapStore.setState({ focusId: 'a' });
+    act(() => useMapStore.setState({ focusId: 'a' }));
     fireEvent.keyDown(map(), { key: 'ArrowRight' });
     expect(useMapStore.getState().focusId).toBe('d');
     expect(live()).toHaveTextContent('Procedural, Release · npm: Release by pushing a tag. 1 contradiction.');
@@ -245,7 +250,7 @@ describe('MapView keyboard', () => {
   it('starts on the open memory when there is one, and opens the focused one with Enter', () => {
     ready();
     useNeuralStore.setState({ selectedNeuronId: 'c' });
-    render(<MapView {...props} />);
+    render(<View />);
     fireEvent.keyDown(map(), { key: 'ArrowDown' });
     expect(useMapStore.getState().focusId).toBe('c');
     fireEvent.keyDown(map(), { key: 'ArrowRight' });
@@ -255,7 +260,7 @@ describe('MapView keyboard', () => {
 
   it('zooms with + and -, fits with 0, and leaves modified keys alone', () => {
     ready();
-    render(<MapView {...props} />);
+    render(<View />);
     fireEvent.keyDown(map(), { key: '+' });
     fireEvent.keyDown(map(), { key: '-' });
     fireEvent.keyDown(map(), { key: '0' });
@@ -267,7 +272,7 @@ describe('MapView keyboard', () => {
 
   it('steps through the regions with R and leaves them with Escape', () => {
     ready();
-    render(<MapView {...props} />);
+    render(<View />);
     fireEvent.keyDown(map(), { key: 'r' });
     expect(useMapStore.getState().regionId).toBe('r1');
     expect(live()).toHaveTextContent('Sync · encryption, 3 memories. Region 1 of 2.');
@@ -283,7 +288,7 @@ describe('MapView keyboard', () => {
   it('does not step onto what the Time lens has faded', () => {
     ready();
     useMapStore.setState({ lens: 'time', cutDays: 30, focusId: 'a' });
-    render(<MapView {...props} />);
+    render(<View />);
     fireEvent.keyDown(map(), { key: 'ArrowDown' });
     expect(useMapStore.getState().focusId).not.toBe('c');
   });
@@ -293,7 +298,7 @@ describe('view switcher', () => {
   it('pushes the view route, preserves the memory param, and lists every view', async () => {
     ready();
     useRouteStore.setState({ route: { name: 'map', sub: null, params: { m: 'a' } } });
-    render(<MapView {...props} />);
+    render(<View />);
     const views = within(screen.getByRole('group', { name: 'View' }));
     expect(views.getAllByRole('button').map((b) => b.textContent)).toEqual(['Map', 'Sky', 'Landscape', 'River', 'Pulse']);
     fireEvent.click(views.getByRole('button', { name: 'Sky' }));
@@ -313,9 +318,9 @@ describe('view switcher', () => {
     useMapStore.setState({ lens: 'time' });
     window.history.replaceState(null, '', '#/?view=landscape');
     useRouteStore.setState({ route: { name: 'map', sub: null, params: { view: 'landscape' } } });
-    render(<MapView {...props} />);
+    render(<View />);
     expect(await screen.findByText('Landscape scene')).toBeInTheDocument();
-    expect(screen.queryByRole('slider')).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Lens' })).not.toBeInTheDocument();
     act(() => {
       window.history.replaceState(null, '', '#/?view=sky');
       window.dispatchEvent(new HashChangeEvent('hashchange'));
@@ -325,7 +330,7 @@ describe('view switcher', () => {
       window.history.replaceState(null, '', '#/');
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
-    expect(screen.getByRole('slider')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Lens' })).toBeInTheDocument();
   });
   it('shows a renamed region by its new name in the other views, and keeps the automatic one to ask with (APPS-13)', async () => {
     vi.mocked(api.getGraphEdges).mockResolvedValue({ total: 0, stored: 0, matching: 0, returned: 0, truncated: false, minStrength: 0, limit: 100, edges: [] });
@@ -333,7 +338,7 @@ describe('view switcher', () => {
     ready();
     useMapStore.setState({ names: { r1: 'Deployments' } });
     useRouteStore.setState({ route: { name: 'map', sub: null, params: { view: 'river' } } });
-    render(<MapView {...props} />);
+    render(<View />);
     const regions = within(await screen.findByLabelText('Follow a region', {}, { timeout: 5000 }));
     expect(regions.getAllByRole('button').map((b) => b.textContent)).toEqual(['Deployments', 'release · npm']);
     fireEvent.click(screen.getByRole('button', { name: 'Pulse' }));
@@ -343,7 +348,7 @@ describe('view switcher', () => {
   it('falls back to Map for an unknown view', () => {
     ready();
     useRouteStore.setState({ route: { name: 'map', sub: null, params: { view: 'crystal' } } });
-    render(<MapView {...props} />);
+    render(<View />);
     expect(screen.getByRole('application')).toBeInTheDocument();
     expect(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: 'Map' })).toHaveAttribute('aria-pressed', 'true');
   });

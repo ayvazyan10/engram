@@ -1,7 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
-import Rail from './Rail.js';
-import BottomNav from './BottomNav.js';
+import TopBar from './TopBar.js';
+import StateLine from './StateLine.js';
+import Switch from './switch/Switch.js';
+import { mapView } from './switch/sides.js';
+import { toggleSide } from './switch/switchStore.js';
+import { PHONE_QUERY, useFreeArea } from './frame.js';
 import ScopeSwitch from './ScopeSwitch.js';
 import CommandPalette, { GO_KEYS } from './CommandPalette.js';
 import Toasts, { showToast } from './Toasts.js';
@@ -10,7 +13,10 @@ import StoreMemoryModal from '../components/ui/StoreMemoryModal.js';
 import UnlockGate from '../components/ui/UnlockGate.js';
 // The map is the landing view, so it is in the main chunk rather than split.
 import MapView from '../features/map/MapView.js';
-import { loadMap } from '../features/map/mapStore.js';
+import { loadMap, useMapStore } from '../features/map/mapStore.js';
+import MapSheet from '../features/list/MapSheet.js';
+import Tree from '../features/tree/Tree.js';
+import Days from '../features/days/Days.js';
 import RecallView from '../features/recall/RecallView.js';
 import MemorySheet from '../features/memory/MemorySheet.js';
 import Welcome from '../features/onboarding/Welcome.js';
@@ -26,7 +32,9 @@ import { api, ApiError } from '../lib/api.js';
 import { keyOf } from '../lib/keys.js';
 import { refreshServerStats, useServerStats } from '../lib/serverStats.js';
 import { useWebSocket, asMemoryRecord } from '../hooks/useWebSocket.js';
+import { useMediaQuery } from '../hooks/useMediaQuery.js';
 import './shell.css';
+import './frame.css';
 
 // recharts is the bulk of Insights' weight: fetched only when it opens.
 const InsightsView = lazy(() => import('../features/insights/InsightsView.js'));
@@ -38,7 +46,6 @@ const PAGE_SIZE = 200;
 const SEARCH_INPUT = 'input[aria-label="Search memories"]';
 /** Code's own field: the overview's search, or a file's jump to symbol. */
 const CODE_SEARCH_INPUT = '.cd input[type="search"]';
-const MOD_KEY = /Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘' : 'Ctrl';
 
 const TITLES: Record<Route['name'], string> = {
   map: 'Map',
@@ -52,10 +59,11 @@ const TITLES: Record<Route['name'], string> = {
 };
 
 /**
- * The Atlas shell: rail (desktop) or bottom nav (phone), the scope and command
- * bar, the routed screen, the palette, toasts, the store dialog and the unlock
- * gate. It also owns the loads every screen shares (the memory list and the
- * map) so moving between routes refetches nothing.
+ * The window: one frame (top bar, switch, tree, state line) round the map with
+ * its list and days strip, or round a page; the palette, toasts, the memory
+ * sheet, the store dialog and the unlock gate over it. It also owns the loads
+ * every screen shares (the memory list and the map) so moving between routes
+ * refetches nothing.
  */
 export default function Shell() {
   const { setRecords, appendRecords, storeChanges, projectFilter } = useMemoryStore();
@@ -71,6 +79,14 @@ export default function Shell() {
   const [hasMore, setHasMore] = useState(true);
   const [showStoreModal, setShowStoreModal] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  /** The phone's tree, which lies over the window while it is open. */
+  const [menuOpen, setMenuOpen] = useState(false);
+  const shellRef = useRef<HTMLDivElement>(null);
+  const phone = useMediaQuery(PHONE_QUERY);
+  const lens = useMapStore((s) => s.lens);
+  const onMap = route.name === 'map';
+  const view = mapView(route);
+  const area = useFreeArea(shellRef, phone, `${onMap} ${view} ${lens}`);
 
   /** When the last row that came with a page was stored: how far down the list is loaded. */
   const bottom = useRef('');
@@ -202,7 +218,7 @@ export default function Shell() {
   }, [route.name]);
 
   // An empty store opens on the steps to connect an AI, once per visit; the
-  // map stays reachable from the rail.
+  // map stays reachable from the mark and the switch.
   const welcomed = useRef(false);
   useEffect(() => {
     // Behind the unlock gate nothing was loaded, which is not the same as empty.
@@ -212,21 +228,20 @@ export default function Shell() {
     navigate('/welcome');
   }, [locked, loading, loadError, projectFilter, navigate]);
 
-  /** `/` and the palette's Search: the field is on the map. On Code, `/`
-   *  keeps to Code's own field (`toCode`). */
+  /** `/` and the palette's Search: the one field. On Code, `/` keeps to
+   *  Code's own field (`toCode`). */
   const focusSearch = useCallback((toCode = false) => {
-    const onCode = toCode && useRouteStore.getState().route.name === 'code' && document.querySelector(CODE_SEARCH_INPUT);
-    if (!onCode && useRouteStore.getState().route.name !== 'map') flushSync(() => navigate('/'));
-    const input = document.querySelector<HTMLInputElement>(onCode ? CODE_SEARCH_INPUT : SEARCH_INPUT);
+    const code = toCode && useRouteStore.getState().route.name === 'code' ? document.querySelector<HTMLInputElement>(CODE_SEARCH_INPUT) : null;
+    const input = code ?? document.querySelector<HTMLInputElement>(SEARCH_INPUT);
     input?.focus();
     input?.select();
-  }, [navigate]);
+  }, []);
 
   /**
    * The keyboard, owned in one place. Escape clears the selected memory unless
    * something nearer already handled it (a dialog, the scope list, a field).
-   * ⌘K / Ctrl+K opens the palette from anywhere; `/` and `g` then a letter
-   * work when no field has focus.
+   * ⌘K / Ctrl+K opens the palette from anywhere; `/`, V (the switch) and `g`
+   * then a letter work when no field has focus.
    */
   const pendingGo = useRef(0);
   useEffect(() => {
@@ -244,98 +259,115 @@ export default function Shell() {
       }
       if (typing || paletteOpen || event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.key === 'Escape') {
-        useNeuralStore.getState().selectNeuron(null);
+        if (menuOpen) {
+          setMenuOpen(false);
+          shellRef.current?.querySelector<HTMLElement>('[aria-controls="tree"]')?.focus();
+        } else useNeuralStore.getState().selectNeuron(null);
       } else if (key === '/') {
         event.preventDefault();
         focusSearch(true);
       } else if (Date.now() - pendingGo.current < 1200 && GO_KEYS[key]) {
         pendingGo.current = 0;
         navigate(GO_KEYS[key]!);
+      } else if (key === 'v') {
+        toggleSide();
       } else {
         pendingGo.current = key === 'g' ? Date.now() : 0;
       }
     };
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
-  }, [showStoreModal, locked, paletteOpen, focusSearch, navigate]);
+  }, [showStoreModal, locked, paletteOpen, menuOpen, focusSearch, navigate]);
 
   const openStore = useCallback(() => setShowStoreModal(true), []);
-  const viewProps = { loading, error: loadError, onRetry: loadMemories };
+  const openPalette = useCallback(() => setPaletteOpen(true), []);
 
   return (
-    <div className="at-shell">
-      <Rail reviewCount={reviewCount} />
-
-      <div className="at-stage">
-        {/* The map carries its scope and commands in its own search field. */}
-        {route.name !== 'map' && (
-        <header className="at-bar" data-route={route.name}>
-          {/* A phone has no rail to say where you are; the place name does. */}
-          <span className="at-where" aria-hidden="true">
-            {TITLES[route.name]}
-          </span>
-          {route.name === 'insights' ? (
-            <>
-              <ScopeSwitch fixedNote="Insights count every project." />
-              <nav className="at-tabs" aria-label="Insights">
-                <a href="#/insights" aria-current={route.sub !== 'reflections' ? 'page' : undefined}>Numbers</a>
-                <a href="#/insights/reflections" aria-current={route.sub === 'reflections' ? 'page' : undefined}>Reflections</a>
-              </nav>
-            </>
-          ) : route.name === 'code' ? (
-            <CodeBar />
-          ) : (
-            route.name !== 'settings' && route.name !== 'welcome' && <ScopeSwitch />
-          )}
-          <button type="button" className="at-cmd" onClick={() => setPaletteOpen(true)} aria-keyshortcuts="Control+K Meta+K">
-            <span className="at-cmd-keys" aria-hidden="true">
-              <kbd>{MOD_KEY}</kbd>
-              <kbd>K</kbd>
-            </span>
-            <span>Commands</span>
-          </button>
-        </header>
-        )}
-
-        <main tabIndex={-1} className="at-main" aria-label={TITLES[route.name]}>
-          {route.name === 'map' ? (
-            <MapView
-              {...viewProps}
-              onLoadMore={loadMore}
-              loadingMore={loadingMore}
-              hasMore={hasMore}
-              onStore={openStore}
-              onCommands={() => setPaletteOpen(true)}
-            />
-          ) : route.name === 'recall' ? (
-            <RecallView onStore={openStore} />
-          ) : route.name === 'welcome' ? (
-            <Welcome loading={loading} onRefresh={loadMemories} onDone={() => navigate('/')} />
-          ) : route.name === 'timeline' ? (
-            <div className="at-scroll">
-              <TimelineView />
-            </div>
-          ) : route.name === 'settings' ? (
-            <div className="at-scroll">
-              <SettingsView />
-            </div>
-          ) : route.name === 'review' ? (
-            <ReviewView />
-          ) : route.name === 'code' ? (
-            <Suspense fallback={<p className="at-wait">Loading…</p>}>
-              <CodeView />
-            </Suspense>
-          ) : (
-            <div className="at-scroll">
-              <Suspense fallback={<p className="at-wait">Loading…</p>}>
-                <InsightsView tab={route.sub === 'reflections' ? 'reflections' : 'numbers'} />
-              </Suspense>
-            </div>
-          )}
-        </main>
+    <div ref={shellRef} className="at-shell" data-page={onMap ? undefined : route.name} data-view={view ?? undefined}>
+      <TopBar phone={phone} menuOpen={menuOpen} onMenu={() => setMenuOpen((v) => !v)} waiting={reviewCount} onStore={openStore} />
+      <div className="fr-switch">
+        <Switch />
       </div>
 
-      <BottomNav reviewCount={reviewCount} onCommands={() => setPaletteOpen(true)} />
+      <nav id="tree" className="fr-left" data-open={menuOpen} aria-label="Engram">
+        <Tree onCommands={openPalette} onDone={() => setMenuOpen(false)} />
+      </nav>
+
+      <main tabIndex={-1} className="at-main" aria-label={TITLES[route.name]}>
+        {onMap ? (
+          <MapView area={area} />
+        ) : (
+          <>
+            {(route.name === 'insights' || route.name === 'code') && (
+              <header className="at-bar">
+                {route.name === 'code' ? (
+                  <CodeBar />
+                ) : (
+                  <>
+                    <span className="at-where" aria-hidden="true">
+                      Insights
+                    </span>
+                    <nav className="at-tabs" aria-label="Insights">
+                      <a href="#/insights" aria-current={route.sub !== 'reflections' ? 'page' : undefined}>Numbers</a>
+                      <a href="#/insights/reflections" aria-current={route.sub === 'reflections' ? 'page' : undefined}>Reflections</a>
+                    </nav>
+                    <ScopeSwitch fixedNote="Insights count every project." />
+                  </>
+                )}
+              </header>
+            )}
+            <div className="fr-page">
+              {route.name === 'recall' ? (
+                <RecallView onStore={openStore} />
+              ) : route.name === 'welcome' ? (
+                <Welcome loading={loading} onRefresh={loadMemories} onDone={() => navigate('/')} />
+              ) : route.name === 'timeline' ? (
+                <div className="at-scroll">
+                  <TimelineView />
+                </div>
+              ) : route.name === 'settings' ? (
+                <div className="at-scroll">
+                  <SettingsView />
+                </div>
+              ) : route.name === 'review' ? (
+                <ReviewView />
+              ) : route.name === 'code' ? (
+                <Suspense fallback={<p className="at-wait">Loading…</p>}>
+                  <CodeView />
+                </Suspense>
+              ) : (
+                <div className="at-scroll">
+                  <Suspense fallback={<p className="at-wait">Loading…</p>}>
+                    <InsightsView tab={route.sub === 'reflections' ? 'reflections' : 'numbers'} />
+                  </Suspense>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </main>
+
+      {onMap && (
+        <div className="fr-right">
+          <MapSheet
+            loading={loading}
+            error={loadError}
+            onRetry={loadMemories}
+            onLoadMore={loadMore}
+            loadingMore={loadingMore}
+            hasMore={hasMore}
+            onRegion={useMapStore.getState().setRegion}
+          />
+        </div>
+      )}
+      {/* The map's other views have controls of their own where the strip stands. */}
+      {onMap && !view && (
+        <section className="fr-dock" data-lens={lens} aria-label="Days">
+          <Days />
+        </section>
+      )}
+      <StateLine />
+
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onSearch={() => focusSearch()} onStore={openStore} />
       <MemorySheet />
       <Toasts />

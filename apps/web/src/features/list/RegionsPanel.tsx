@@ -3,8 +3,8 @@ import type { MapNode, MapRegion } from '../../lib/api.js';
 import { useNeuralStore } from '../../store/neuralStore.js';
 import { Icon } from '../../shell/icons.js';
 import { TYPE_NAME, TypeMark } from '../memory/MemoryRow.js';
-import { useMapStore } from './mapStore.js';
-import { namesFor, regionName } from './lenses.js';
+import { useMapStore } from '../map/mapStore.js';
+import { namesFor, regionName } from '../map/lenses.js';
 
 /** A region lists this many of its memories, most important first. */
 const MEMBERS_SHOWN = 120;

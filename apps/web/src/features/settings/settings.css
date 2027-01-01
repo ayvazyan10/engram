@@ -1,7 +1,7 @@
 /**
  * Settings and health. Facts are set as a spec sheet: what it is and what it
  * means on the left, the value in condensed figures on the right. A state
- * carries a word as well as its dot (the dot matches the rail's Live dot).
+ * carries a word as well as its dot (the dot matches the state line's).
  */
 
 .st-page .wc-connect {
@@ -75,8 +75,8 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--pro);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pro) 22%, transparent);
+  background: var(--keep);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--keep) 22%, transparent);
 }
 
 .st-row dd[data-state="bad"] i {

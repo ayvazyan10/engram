@@ -1,0 +1,135 @@
+/** The one field of the window, cut into the top bar. */
+
+.as-field {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.as-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 6px 0 11px;
+  background: var(--well);
+  border: 1px solid var(--edge-well);
+  border-radius: 8px;
+  box-shadow: var(--cut);
+  color: var(--ink-2);
+  transition: border-color var(--dur-hover) linear;
+}
+
+.as-box:hover {
+  border-color: var(--ink-3);
+}
+
+.as-box:has(input:focus-visible) {
+  border-color: var(--accent);
+  box-shadow: var(--cut), 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.as-box > svg {
+  flex: none;
+}
+
+.as-box input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: var(--w-quiet) var(--t-control) var(--font);
+  text-overflow: ellipsis;
+}
+
+/* The box around it shows the focus. */
+.at-shell .as-box input:focus-visible {
+  outline: none;
+}
+
+.as-box input::placeholder {
+  color: var(--ink-2);
+}
+
+.as-ask,
+.as-clear {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--ink-2);
+  font: var(--w-control) var(--t-base) var(--font);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.as-ask {
+  padding: 0 8px;
+}
+
+.as-clear {
+  width: 26px;
+  padding: 0;
+  justify-content: center;
+}
+
+.as-ask:hover,
+.as-clear:hover {
+  background: var(--wash-2);
+  color: var(--ink);
+}
+
+.as-spin {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 1px;
+  border: 2px solid var(--rule);
+  border-top-color: var(--ink);
+  border-radius: 50%;
+  animation: as-spin 0.8s linear infinite;
+}
+
+@keyframes as-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+.as-error {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 9px 12px;
+  background: var(--tool);
+  border: 1px solid var(--edge-tool);
+  border-radius: var(--r-float);
+  box-shadow: var(--lift-tool);
+  color: var(--fault-text);
+  font: var(--w-control) var(--t-base) var(--font);
+}
+
+@media (max-width: 800px) {
+  .as-box {
+    height: 42px;
+    border-radius: 8px;
+  }
+
+  .as-field .as-box kbd {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .as-spin {
+    animation: none;
+  }
+}

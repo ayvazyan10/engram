@@ -1,26 +1,24 @@
 /**
- * Home: the map, the floating search field and lens switch over it, and the
- * side sheet. Specs from the Atlas direction's Home, Map and phone mockups
- * (dir-a, mocks 1, 4, 6).
+ * The centre of the window: the map, its labels, and the tools that float over
+ * it. The map covers the whole window; what floats keeps inside the free part
+ * through the frame's --left, --right, --top, --bot and --dock (shell/frame.css).
  */
 
 .mp-view {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
+  position: absolute;
+  inset: 0;
   overflow: hidden;
 }
 
 /* Until the map is drawn (or when it cannot be): quiet contours and one line saying so. */
 .mp-ground {
   position: absolute;
-  inset: 0 400px 0 0;
+  inset: var(--top) var(--right) var(--bot) var(--left);
   display: grid;
   place-content: center;
   justify-items: center;
   gap: var(--s-4);
-  padding: 120px var(--s-6) var(--s-6);
+  padding: var(--s-6);
 }
 
 .mp-contours {
@@ -30,385 +28,12 @@
   stroke-width: 1.2;
 }
 
-.mp-ground .at-btn {
-  margin-top: var(--s-1);
-}
-
 .mp-ground p {
   margin: 0;
-  max-width: 34ch;
+  max-width: 36ch;
+  color: var(--ink-2);
+  font: var(--w-quiet) var(--t-head) var(--font);
   text-align: center;
-  font-size: 15px;
-  font-style: italic;
-  font-stretch: 125%;
-  font-weight: 520;
-  letter-spacing: 0.035em;
-  line-height: 1.5;
-  color: var(--ink-2);
-}
-
-/* ─── Search field and lens switch ─────────────────────────────────────────── */
-
-.mp-top {
-  position: absolute;
-  left: var(--s-5);
-  top: 18px;
-  z-index: 6;
-  display: flex;
-  align-items: flex-start;
-  gap: var(--s-4);
-  max-width: calc(100% - 400px - 40px);
-  pointer-events: none;
-}
-
-.mp-top > * {
-  pointer-events: auto;
-}
-
-.mp-field {
-  flex: 0 1 auto;
-  width: 440px;
-  min-width: 0;
-  background: var(--raised);
-  border: 1px solid var(--rule);
-  border-radius: var(--r-float);
-  box-shadow: var(--shadow);
-  transition: border-color var(--dur-hover) linear, box-shadow var(--dur-hover) linear;
-}
-
-.mp-field:has(input:focus-visible) {
-  border-color: color-mix(in srgb, var(--ink) 45%, var(--rule));
-  box-shadow: var(--shadow), 0 0 0 3px var(--wash-2);
-}
-
-.mp-q {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 50px;
-  padding: 0 10px 0 14px;
-  color: var(--ink-2);
-}
-
-.mp-q > svg {
-  flex: none;
-}
-
-.mp-q input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  font-size: 16px;
-}
-
-.mp-q input:focus-visible {
-  /* The field around it shows focus. */
-  outline: none;
-}
-
-.mp-q input::placeholder {
-  color: var(--ink-3);
-}
-
-.mp-clear {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: var(--r-control);
-  background: transparent;
-  color: var(--ink-2);
-  cursor: pointer;
-}
-
-.mp-clear:hover {
-  background: var(--wash);
-  color: var(--ink);
-}
-
-.mp-spin {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  margin: 1px;
-  border: 2px solid var(--rule);
-  border-top-color: var(--ink);
-  border-radius: 50%;
-  animation: mp-spin 0.8s linear infinite;
-}
-
-@keyframes mp-spin {
-  to {
-    transform: rotate(1turn);
-  }
-}
-
-.mp-sub {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  min-height: 44px;
-  padding: 0 6px 0 10px;
-  border-top: 1px solid var(--rule);
-  font-size: 12.5px;
-  color: var(--ink-3);
-}
-
-.mp-sub-note {
-  flex: 1;
-  min-width: 0;
-  color: var(--fault-text);
-}
-
-.mp-sub .at-scope {
-  min-height: 28px;
-}
-
-.mp-sub .at-cmd {
-  margin-left: 0;
-  min-height: 30px;
-  font-size: 13px;
-}
-
-/* ─── Side sheet ─────────────────────────────────────────────────────────── */
-
-.mp-sheet {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 7;
-  width: 400px;
-  display: flex;
-  flex-direction: column;
-  background: var(--surface);
-  border-left: 1px solid var(--rule);
-  box-shadow: -10px 0 30px -18px rgba(0, 0, 0, 0.25);
-}
-
-.mp-grab {
-  display: none;
-}
-
-.mp-head {
-  flex: none;
-  padding: 18px 14px 12px 18px;
-  border-bottom: 1px solid var(--rule);
-}
-
-.mp-head-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.mp-head h2 {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: 20px;
-  font-weight: 640;
-  letter-spacing: -0.015em;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.mp-count {
-  display: none;
-}
-
-.mp-store {
-  flex: none;
-  min-height: 30px;
-  padding: 0 10px;
-  font-size: 13px;
-}
-
-.mp-head p {
-  margin: 3px 0 0;
-  font-size: 13.5px;
-  color: var(--ink-2);
-}
-
-.mp-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.mp-body[aria-busy="true"] > * {
-  opacity: 0.55;
-  transition: opacity var(--dur-hover) linear;
-}
-
-/* A folded machine stream: one line, opens to its rows. */
-.mp-group {
-  border-bottom: 1px solid var(--rule);
-}
-
-.mp-group > button {
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 11px 14px 12px 18px;
-  border: 0;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  font-size: 14px;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color var(--dur-hover) linear;
-}
-
-.mp-group > button:hover {
-  background: var(--wash);
-}
-
-.mp-group > button:focus-visible {
-  outline-offset: -2px;
-}
-
-.mp-group > button > svg {
-  flex: none;
-  margin-left: auto;
-  color: var(--ink-3);
-  transition: transform var(--dur-in) var(--ease-out);
-}
-
-.mp-group > button[aria-expanded="true"] > svg {
-  transform: rotate(180deg);
-}
-
-.mp-group-t {
-  min-width: 0;
-}
-
-.mp-group-t b {
-  font-weight: 640;
-}
-
-.mp-group-t small {
-  display: block;
-  margin-top: 2px;
-  font-size: 12.5px;
-  color: var(--ink-3);
-}
-
-.mp-stack {
-  flex: none;
-  display: inline-flex;
-  width: 18px;
-}
-
-.mp-stack i {
-  width: 10px;
-  height: 14px;
-  margin-left: -6px;
-  border: 1.5px solid var(--ink-2);
-  border-radius: 2px;
-  background: var(--raised);
-}
-
-.mp-stack i:first-child {
-  margin-left: 0;
-}
-
-.mp-group-rows {
-  border-top: 1px solid var(--rule);
-  background: var(--paper);
-  animation: mp-open var(--dur-in) var(--ease-out);
-}
-
-.mp-group-rows .mm-row {
-  padding-left: 30px;
-}
-
-.mp-group-rows .mm-row:last-child {
-  border-bottom: 0;
-}
-
-@keyframes mp-open {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-}
-
-.mp-weak {
-  padding: 18px 18px 10px;
-  border-bottom: 1px solid var(--rule);
-}
-
-.mp-weak h3 {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 640;
-  color: var(--ink-2);
-}
-
-.mp-weak p {
-  margin: 3px 0 0;
-  font-size: 12.5px;
-  line-height: 1.4;
-  color: var(--ink-3);
-}
-
-.mp-recall {
-  padding: 16px 18px 24px;
-}
-
-.mp-recall p {
-  margin: 0 0 12px;
-  max-width: 48ch;
-  font-size: 14px;
-  line-height: 1.5;
-  color: var(--ink-2);
-}
-
-.mp-recall div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-2);
-}
-
-.mp-note {
-  padding: 16px 18px;
-}
-
-.mp-note p {
-  margin: 0 0 12px;
-  font-size: 14px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.mp-more {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-3);
-  padding: 8px 10px 16px 18px;
-  font-size: 12.5px;
-  font-stretch: 87%;
-  font-variant-numeric: tabular-nums;
-  color: var(--ink-3);
-}
-
-.mp-more .mm-quiet {
-  margin: 0;
 }
 
 /* ─── The map ────────────────────────────────────────────────────────────── */
@@ -420,9 +45,13 @@
   touch-action: none;
 }
 
-/* Focus on the map is the ring on the focused memory, plus this inset edge. */
-.mp-map:focus-visible {
+/* Focus on the map is the ring on the focused memory, plus an edge round the free part. */
+.mp-map:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: var(--top) var(--right) var(--bot) var(--left);
   box-shadow: inset 0 0 0 2px var(--focus);
+  pointer-events: none;
 }
 
 .mp-canvas {
@@ -444,60 +73,40 @@
   overflow: hidden;
 }
 
-/* Place names: expanded italic, set on a halo of paper so contours never cut them. */
+/* Place names on a small plate, so that the ground never cuts them. */
 .mp-lbl {
   position: absolute;
   left: 0;
   top: 0;
-  padding: 2px 5px;
+  display: flex;
+  gap: 5px;
+  padding: 1px 7px;
   border: 0;
-  border-radius: 3px;
-  background: none;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--tool) 90%, transparent);
   color: var(--ink);
-  font: inherit;
-  font-size: 13px;
-  font-style: italic;
-  font-stretch: 125%;
-  font-weight: 560;
-  letter-spacing: 0.035em;
-  line-height: 1.25;
+  font: var(--w-control) var(--t-small) var(--font);
+  line-height: 20px;
   white-space: nowrap;
-  text-align: center;
-  text-shadow: 0 0 3px var(--paper), 0 0 6px var(--paper), 0 0 10px var(--paper);
   cursor: pointer;
   pointer-events: auto;
-  transition: color var(--dur-hover) linear, background-color var(--dur-hover) linear;
-}
-
-.mp-lbl[data-big] {
-  font-size: 15px;
 }
 
 .mp-lbl small {
-  display: block;
-  font-size: 11.5px;
-  font-style: normal;
-  font-stretch: 75%;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  font-variant-numeric: tabular-nums;
   color: var(--ink-2);
+  font-size: inherit;
+  font-weight: var(--w-quiet);
+  font-variant-numeric: tabular-nums;
 }
 
 .mp-lbl:hover {
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
+  background: var(--control-hover);
 }
 
-.mp-lbl[aria-pressed="true"] {
-  background: var(--ink);
-  color: var(--paper);
-  text-shadow: none;
-}
-
+.mp-lbl[aria-pressed="true"],
 .mp-lbl[aria-pressed="true"] small {
-  color: var(--paper);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .mp-tip {
@@ -509,8 +118,7 @@
   background: var(--ink);
   color: var(--on-ink);
   box-shadow: var(--shadow);
-  font-size: 12.5px;
-  line-height: 1.4;
+  font: var(--w-quiet) var(--t-small) var(--font);
   pointer-events: none;
   animation: mp-tip-in var(--dur-hover) linear;
 }
@@ -521,12 +129,11 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
   margin-bottom: 2px;
-  font-weight: 640;
+  font-weight: var(--w-name);
 }
 
 .mp-tip span {
   opacity: 0.78;
-  font-stretch: 87%;
 }
 
 @keyframes mp-tip-in {
@@ -535,88 +142,134 @@
   }
 }
 
-/* ─── Lens switch ────────────────────────────────────────────────────────── */
+/* ─── Tools over the map ─────────────────────────────────────────────────── */
+
+.mp-tools {
+  position: absolute;
+  left: calc(var(--left) + 12px);
+  top: calc(var(--top) + 12px);
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  /* The zoom buttons stand at the other end of the row. */
+  max-width: calc(100% - var(--left) - var(--right) - 148px);
+  pointer-events: none;
+}
+
+.mp-lens,
+.mp-zoom,
+.mp-legend {
+  background: var(--tool);
+  border: 1px solid var(--edge-tool);
+  border-radius: var(--r-float);
+  box-shadow: var(--lift-tool);
+}
 
 .mp-lens {
-  flex: none;
   display: flex;
   gap: 2px;
-  padding: 4px;
-  background: var(--raised);
-  border: 1px solid var(--rule);
-  border-radius: var(--r-float);
-  box-shadow: var(--shadow);
+  min-width: 0;
+  padding: 3px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  pointer-events: auto;
 }
 
 .mp-lens button {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 7px;
-  min-height: 34px;
-  padding: 0 14px;
+  height: 28px;
+  padding: 0 11px;
   border: 0;
-  border-radius: 7px;
-  background: transparent;
+  border-radius: 5px;
+  background: none;
   color: var(--ink-2);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
+  font: var(--w-control) var(--t-base) var(--font);
+  white-space: nowrap;
   cursor: pointer;
-  transition: color var(--dur-hover) linear, background-color var(--dur-hover) linear;
 }
 
 .mp-lens button:hover {
   color: var(--ink);
-  background: var(--wash);
 }
 
 .mp-lens button[aria-pressed="true"] {
-  background: var(--ink);
-  color: var(--on-ink);
+  background: var(--rule);
+  color: var(--ink);
 }
 
-/* ─── Legend, zoom, Time scrubber ────────────────────────────────────────── */
+.mp-zoom {
+  position: absolute;
+  right: calc(var(--right) + 12px);
+  top: calc(var(--top) + 12px);
+  z-index: 4;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+}
+
+.mp-zoom button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--ink-2);
+  font: var(--w-control) var(--t-head) var(--font);
+  cursor: pointer;
+}
+
+.mp-zoom button:hover {
+  background: var(--control-hover);
+  color: var(--ink);
+}
 
 .mp-legend {
   position: absolute;
-  left: var(--s-5);
-  bottom: 16px;
-  z-index: 4;
-  display: flex;
-  align-items: center;
-  gap: var(--s-4);
-  max-width: calc(100% - 400px - 120px);
-  padding: 8px 12px;
-  background: var(--scrim);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
-  border: 1px solid var(--rule);
-  border-radius: 8px;
-  font-size: 12.5px;
+  right: calc(var(--right) + 12px);
+  bottom: calc(var(--bot) + var(--dock) + 22px);
+  z-index: 3;
+  max-width: 226px;
+  padding: 9px 12px 10px;
+  background: color-mix(in srgb, var(--tool) 90%, transparent);
+  color: var(--ink);
+  font: var(--w-quiet) var(--t-base) var(--font);
+}
+
+.mp-legend summary {
+  margin-top: 6px;
   color: var(--ink-2);
+  cursor: pointer;
+}
+
+.mp-legend summary:hover {
+  color: var(--ink);
 }
 
 .mp-legend ul {
-  display: flex;
-  gap: 14px;
+  display: grid;
+  gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
-  white-space: nowrap;
 }
 
 .mp-legend li {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 9px;
 }
 
 .mp-legend p {
-  margin: 0;
-  max-width: 330px;
-  font-stretch: 87%;
-  line-height: 1.3;
-  color: var(--ink-3);
+  margin: 7px 0 0;
+  color: var(--ink-2);
+  font: var(--w-quiet) var(--t-small) var(--font);
 }
 
 .mp-fault-mark {
@@ -626,588 +279,80 @@
   stroke-dasharray: 3.5 2.5;
 }
 
-.mp-zoom {
+/* ─── The other views ────────────────────────────────────────────────────── */
+
+.mp-alternate {
   position: absolute;
-  right: calc(400px + 16px);
-  bottom: 16px;
-  z-index: 4;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--raised);
-  border: 1px solid var(--rule);
-  border-radius: 8px;
-  box-shadow: var(--shadow);
+  inset: var(--top) var(--right) var(--bot) var(--left);
 }
 
-/* The memory sheet is wider than the list sheet; the zoom steps out from under it. */
-.at-shell:has(.mm-sheet) .mp-zoom {
-  right: calc(440px + 16px);
+.mp-view-loading {
+  margin: 80px 20px;
+  color: var(--ink-2);
 }
 
-.mp-zoom button {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 34px;
-  border: 0;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  font-size: 19px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.mp-zoom button + button {
-  border-top: 1px solid var(--rule);
-}
-
-.mp-zoom button:hover {
-  background: var(--wash);
-}
-
-.mp-zoom button:focus-visible {
-  outline-offset: -3px;
-}
-
-.mp-scrub {
-  position: absolute;
-  left: var(--s-5);
-  bottom: 16px;
-  z-index: 4;
-  box-sizing: border-box;
-  width: min(620px, calc(100% - 400px - 110px));
-  padding: 9px 12px 8px;
-  background: var(--scrim);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
-  border: 1px solid var(--rule);
-  border-radius: 8px;
-  animation: mp-rise var(--dur-in) var(--ease-out);
-}
-
-.mp-scrub svg {
-  display: block;
-  width: 100%;
-  height: 26px;
-}
-
-.mp-scrub rect {
-  fill: color-mix(in srgb, var(--ink-3) 45%, transparent);
-  transition: fill var(--dur-hover) linear;
-}
-
-.mp-scrub rect[data-in="true"] {
-  fill: var(--ink);
-}
-
-/* Today is on the right, as on the bars: the slider counts days back from it. */
-.mp-scrub input {
-  direction: rtl;
-  display: block;
-  width: 100%;
-  margin: 3px 0 2px;
-  accent-color: var(--ink);
-}
-
-.mp-scrub-l {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--s-2);
-  font-size: 12px;
-  font-stretch: 87%;
-  font-variant-numeric: tabular-nums;
-  color: var(--ink-3);
-}
-
-.mp-scrub-l b {
-  font-weight: 640;
-  color: var(--ink);
-}
-
-@keyframes mp-rise {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
+/* No room for a key beside the map's own names. */
+@media (max-width: 1180px) {
+  .mp-legend {
+    display: none;
   }
 }
 
-/* ─── Sheet: list modes, regions ─────────────────────────────────────────── */
-
-.mp-panels {
-  display: inline-flex;
-  gap: 2px;
-  margin-top: 12px;
-  padding: 3px;
-  border-radius: 8px;
-  background: var(--wash);
-}
-
-.mp-panels button {
-  min-height: 30px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ink-2);
-  font: inherit;
-  font-size: 13.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.mp-panels button:hover {
-  color: var(--ink);
-}
-
-.mp-panels button[aria-pressed="true"] {
-  background: var(--raised);
-  color: var(--ink);
-  box-shadow: 0 1px 2px rgba(15, 42, 38, 0.12);
-}
-
-.mp-body .mm-row[data-hover] {
-  background: var(--wash);
-}
-
-.mp-region {
-  box-sizing: border-box;
-  display: block;
-  width: 100%;
-  padding: 13px 18px 12px;
-  border: 0;
-  border-bottom: 1px solid var(--rule);
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color var(--dur-hover) linear;
-}
-
-.mp-region:hover {
-  background: var(--wash);
-}
-
-.mp-region:focus-visible {
-  outline-offset: -2px;
-}
-
-.mp-region-h {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.mp-region-n {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 15px;
-  font-style: italic;
-  font-stretch: 125%;
-  font-weight: 560;
-  letter-spacing: 0.02em;
-}
-
-.mp-region-h b {
-  font-stretch: 75%;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Size as a bar: solid for what was written, hollow for reflections. */
-.mp-region-bar {
-  display: flex;
-  gap: 2px;
-  height: 6px;
-  margin: 8px 0 6px;
-}
-
-.mp-region-bar i {
-  flex-basis: 0;
-  border-radius: 2px;
-  background: var(--ink);
-}
-
-.mp-region-bar i.hollow {
-  background: transparent;
-  box-shadow: inset 0 0 0 1.2px var(--ink-2);
-}
-
-.mp-region .mm-row-m {
-  margin-top: 0;
-}
-
-.mp-rd-h {
-  padding: 12px 18px 14px;
-  border-bottom: 1px solid var(--rule);
-}
-
-.mp-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin: 0 0 6px -8px;
-}
-
-.mp-rd-title {
-  display: flex;
-  align-items: baseline;
-  gap: var(--s-2);
-}
-
-.mp-rd-title h3 {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: 23px;
-  font-style: italic;
-  font-stretch: 125%;
-  font-weight: 440;
-  letter-spacing: 0.01em;
-  line-height: 1.2;
-  overflow-wrap: anywhere;
-}
-
-.mp-rd-title .mm-quiet {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin: 0;
-}
-
-.mp-rd-h p {
-  margin: 6px 0 0;
-  font-size: 13.5px;
-  color: var(--ink-2);
-}
-
-.mp-rename {
-  display: grid;
-  gap: 6px;
-}
-
-.mp-rename label {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--ink-2);
-}
-
-.mp-rename input {
-  min-height: 38px;
-  padding: 0 10px;
-  border: 1px solid var(--rule);
-  border-radius: var(--r-control);
-  background: var(--raised);
-  color: var(--ink);
-  font: inherit;
-  font-size: 17px;
-  font-style: italic;
-  font-stretch: 125%;
-}
-
-.mp-rename span {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-2);
-  margin-top: 4px;
-}
-
-.mp-rename .mm-quiet {
-  margin: 0;
-}
-
-.mp-rd-types {
-  padding: 14px 18px 8px;
-  border-bottom: 1px solid var(--rule);
-}
-
-.mp-meter {
-  display: grid;
-  grid-template-columns: 96px minmax(0, 1fr) 40px;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 8px;
-  font-size: 13px;
-  color: var(--ink-2);
-}
-
-.mp-meter > span:first-child {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.mp-meter-bar {
-  position: relative;
-  height: 6px;
-  overflow: hidden;
-  border-radius: 3px;
-  background: var(--wash);
-}
-
-.mp-meter-bar i {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: 3px;
-}
-
-.mp-meter-bar i[data-type="semantic"] {
-  background: var(--sem);
-}
-
-.mp-meter-bar i[data-type="episodic"] {
-  background: var(--epi);
-}
-
-.mp-meter-bar i[data-type="procedural"] {
-  background: var(--pro);
-}
-
-.mp-meter b {
-  text-align: right;
-  font-stretch: 75%;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--ink);
-}
-
-p.mp-more {
-  margin: 0;
-}
-
-@media (max-width: 720px) {
-  .mp-ground {
-    inset: 0 0 56% 0;
-    gap: var(--s-3);
-    padding: 116px var(--s-4) var(--s-4);
+@media (max-width: 800px) {
+  .mp-ground,
+  .mp-map:focus-visible::after {
+    bottom: calc(var(--bot) + var(--list, 46%));
   }
 
   .mp-contours {
     width: 44%;
   }
 
-  .mp-ground p {
-    font-size: 13.5px;
-  }
-
-
-  .mp-q {
-    height: 46px;
-  }
-
-  /* With one project and no error, the row under the field has nothing to hold. */
-  .mp-sub:not(:has(.at-scope-wrap, [role="alert"])) {
-    display: none;
-  }
-
-  /* A bottom sheet that rests at three heights; drag or tap the handle. */
-  .mp-sheet {
-    top: auto;
-    left: 0;
-    width: auto;
-    height: 46%;
-    border-left: 0;
-    border-top: 1px solid var(--rule);
-    border-radius: var(--r-sheet) var(--r-sheet) 0 0;
-    box-shadow: 0 -8px 30px -14px rgba(0, 0, 0, 0.3);
-    transition: height var(--dur-in) var(--ease-out);
-  }
-
-  .mp-sheet[data-snap="0"] {
-    height: max(30%, 240px);
-  }
-
-  .mp-sheet[data-snap="2"] {
-    height: calc(100% - 180px);
-  }
-
-  .mp-sheet[data-dragging] {
-    transition: none;
-  }
-
-  .mp-grab {
-    display: block;
-    flex: none;
-    width: 100%;
-    padding: 9px 0 6px;
-    border: 0;
-    background: transparent;
-    cursor: grab;
-    touch-action: none;
-  }
-
-  .mp-grab i {
-    display: block;
-    width: 40px;
-    height: 5px;
-    margin: 0 auto;
-    border-radius: 3px;
-    background: var(--rule);
-  }
-
-  .mp-head {
-    padding: 2px 12px 10px 18px;
-  }
-
-  .mp-head h2 {
-    display: block;
-    font-size: 17px;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-
-  .mp-count {
-    display: block;
-    flex: none;
-    font-size: 13px;
-    font-stretch: 87%;
-    font-variant-numeric: tabular-nums;
-    color: var(--ink-3);
-  }
-
-  .mp-head p {
-    display: none;
-  }
-
-  .mp-store {
-    padding: 0 8px;
-  }
-
-  .mp-store span {
-    display: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mp-spin {
-    animation: none;
-    border-top-color: var(--ink-2);
-  }
-}
-
-/* Phone: the map above the bottom sheet; the lens switch and the fit button
-   sit just above its edge, so the top keeps only the search field. */
-@media (max-width: 720px) {
-  .mp-top {
-    position: static;
-  }
-
-  .mp-field {
-    position: absolute;
+  .mp-tools {
     left: 12px;
     right: 12px;
-    top: 12px;
-    z-index: 6;
-    width: auto;
+    top: calc(var(--top) + 10px);
+    flex-wrap: nowrap;
+    max-width: none;
+    overflow-x: auto;
+    scrollbar-width: none;
+    pointer-events: auto;
   }
 
-  .mp-lens {
-    position: absolute;
-    left: 12px;
-    bottom: calc(var(--mp-sheet-h, 0px) + 12px);
-    z-index: 5;
-    padding: 3px;
-  }
-
-  .mp-lens button {
-    min-height: 30px;
-    padding: 0 11px;
-    font-size: 13px;
-  }
-
-  .mp-legend {
-    display: none;
+  .mp-tools .mp-lens {
+    flex: none;
   }
 
   /* Pinch and double-tap zoom; only the way back to the whole map stays. */
   .mp-zoom {
     right: 12px;
-    bottom: calc(var(--mp-sheet-h, 0px) + 12px);
+    top: auto;
+    bottom: calc(var(--bot) + var(--list, 0px) + 12px);
   }
 
   .mp-zoom button:not(:last-child) {
     display: none;
   }
 
-  .mp-zoom button {
-    width: 38px;
-    height: 38px;
-  }
-
-  /* The scrubber sits above the lens switch; the bars need more room than a phone has. */
-  .mp-scrub {
-    left: 12px;
-    right: 12px;
-    width: auto;
-    bottom: calc(var(--mp-sheet-h, 0px) + 70px);
-    padding: 6px 10px;
-  }
-
-  .mp-scrub svg {
-    display: none;
-  }
-
-  .mp-lbl {
-    font-size: 11.5px;
-  }
-
-  .mp-lbl[data-big] {
-    font-size: 12.5px;
-  }
-
+  /* Names of regions only: their counts are in the list. */
   .mp-lbl small {
     display: none;
+  }
+
+  /* A finger needs a taller target than the name: no plate there, only a halo. */
+  .mp-lbl:not([aria-pressed="true"]) {
+    align-items: center;
+    background: none;
+    text-shadow: 0 0 3px var(--paper), 0 0 3px var(--paper), 0 0 6px var(--paper);
   }
 
   .mp-tip {
     max-width: min(280px, calc(100vw - 24px));
   }
-
-  .mp-panels {
-    margin-top: 8px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mp-tip,
-  .mp-scrub {
+  .mp-tip {
     animation: none;
   }
-}
-
-@media (max-width: 720px) {
-  .mp-view[data-lens="time"] .mp-sheet[data-snap="2"] { height: calc(100% - 280px); }
-
-  /* On Map the scope is at the search field's left, unlike the shell bar. */
-  .mp-field .at-scope-pop { left: 0; right: auto; }
-}
-
-/* View navigation stays above the map tools; extra views scroll inside the control. */
-.mp-view-switch.mp-lens {
-  position: absolute;
-  top: 12px;
-  left: 20px;
-  bottom: auto;
-  z-index: 8;
-  max-width: calc(100% - 440px);
-  box-sizing: border-box;
-  overflow-x: auto;
-}
-.mp-view-switch button { flex: none; white-space: nowrap; }
-.mp-top { top: 66px; }
-.mp-alternate { position: absolute; inset: 0 400px 0 0; min-width: 0; }
-.mp-view-loading { margin: 80px 20px; color: var(--ink-2); }
-@media (max-width: 720px) {
-  .mp-view-switch.mp-lens { left: 12px; right: 12px; max-width: calc(100% - 24px); width: max-content; }
-  .mp-field { top: 62px; }
-  .mp-alternate { right: 0; }
-  /* The 3D view needs its vertical scene and scrubber on a phone. */
-  .mp-view:not([data-view="map"]) > .mp-sheet { display: none; }
 }

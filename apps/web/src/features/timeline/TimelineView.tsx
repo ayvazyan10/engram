@@ -12,7 +12,7 @@ import { useRouteStore } from '../../shell/routeStore.js';
 import { useScopeChoices } from '../../shell/ScopeSwitch.js';
 import { Icon } from '../../shell/icons.js';
 import { MemoryRow } from '../memory/MemoryRow.js';
-import { foldStreams, type SheetItem } from '../map/MapSheet.js';
+import { foldStreams, type SheetItem } from '../list/MapSheet.js';
 import './timeline.css';
 
 /** The server's page cap for GET /memory. */

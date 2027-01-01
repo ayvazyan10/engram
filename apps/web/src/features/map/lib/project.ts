@@ -71,20 +71,6 @@ export function contains(area: Rect, sx: number, sy: number, margin = 0): boolea
 }
 
 /**
- * The part of the view the map can use: the whole view less the side sheet
- * (desktop, on the right) or the bottom sheet (phone), and less `top` for the
- * search field floating over it.
- */
-export function visibleArea(width: number, height: number, sheet: Rect | null, top: number): Rect {
-  const area = { left: 0, top, right: width, bottom: height };
-  if (!sheet) return area;
-  const atRight = sheet.left > width / 3 && sheet.top < height / 3;
-  if (atRight) area.right = Math.max(area.left + 1, sheet.left);
-  else area.bottom = Math.max(area.top + 1, sheet.top);
-  return area;
-}
-
-/**
  * Part of the way from one view to another, `t` in [0, 1] already eased.
  * The point under the area's centre moves in a straight line and the zoom
  * moves in log space, so a glide neither swings wide nor rushes its zoom.

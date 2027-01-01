@@ -147,7 +147,7 @@
 }
 
 .wc-pin circle {
-  fill: var(--pro);
+  fill: var(--keep);
 }
 
 .wc-pin svg {

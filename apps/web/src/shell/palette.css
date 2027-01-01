@@ -1,0 +1,195 @@
+/** The command palette (Ctrl+K). */
+
+.at-pal-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 110px var(--s-4) var(--s-4);
+  background: var(--scrim);
+  animation: at-fade var(--dur-in) linear;
+}
+
+.at-pal {
+  width: min(560px, 100%);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--raised);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  animation: at-rise var(--dur-in) var(--ease-out);
+}
+
+.at-pal [cmdk-root] {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.at-pal-q {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 54px;
+  padding: 0 var(--s-4);
+  border-bottom: 1px solid var(--rule);
+  color: var(--ink-2);
+}
+
+.at-pal-q input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 17px;
+  outline: none;
+}
+
+.at-pal-q input:focus-visible {
+  /* The open palette is the focus; a ring around its one field is noise. */
+  outline: none;
+}
+
+.at-pal-q input::placeholder {
+  color: var(--ink-3);
+}
+
+.at-pal [cmdk-list] {
+  max-height: min(440px, calc(100dvh - 220px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+}
+
+.at-pal [cmdk-group-heading] {
+  padding: 10px 12px 4px;
+  font-size: 12.5px;
+  font-weight: 640;
+  color: var(--ink-3);
+}
+
+.at-pal [cmdk-item] {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 42px;
+  padding: 0 12px;
+  border-radius: 7px;
+  color: var(--ink);
+  font-size: 14.5px;
+  cursor: pointer;
+  scroll-margin: 6px;
+}
+
+.at-pal [cmdk-item] svg {
+  flex: none;
+  color: var(--ink-2);
+}
+
+.at-pal [cmdk-item][data-selected="true"] {
+  background: var(--wash-2);
+}
+
+.at-pal-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.at-pal-current {
+  margin-left: auto;
+  font-size: 12.5px;
+  font-stretch: 87%;
+  color: var(--ink-3);
+}
+
+.at-keys {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+}
+
+.at-pal-current + .at-keys {
+  margin-left: var(--s-2);
+}
+
+.at-pal [cmdk-empty] {
+  padding: 14px 12px;
+  color: var(--ink-3);
+}
+
+/* Code results: the parts a name shares with the query, in Review's highlighter. */
+.at-pal mark {
+  background: color-mix(in srgb, #FFE45C 60%, transparent);
+  color: inherit;
+  border-radius: 2px;
+  box-shadow: inset 0 -1.5px 0 #FFE45C;
+  padding: 0 1px;
+}
+
+:root[data-theme="dark"] .at-pal mark {
+  background: rgba(232, 207, 58, 0.26);
+  box-shadow: inset 0 -1.5px 0 #E9CF4A;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .at-pal mark {
+    background: rgba(232, 207, 58, 0.26);
+    box-shadow: inset 0 -1.5px 0 #E9CF4A;
+  }
+}
+
+.at-pal-note {
+  padding: 4px 12px 6px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+.at-pal-note b {
+  color: var(--ink);
+  font-weight: 640;
+}
+
+.at-pal-two em {
+  display: block;
+  font-style: normal;
+  font-size: 12.5px;
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@keyframes at-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes at-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (max-width: 720px) {
+  .at-pal-scrim {
+    padding-top: calc(var(--s-4) + env(safe-area-inset-top));
+  }
+
+  /* No keyboard to press them with. */
+  .at-pal kbd,
+  .at-keys {
+    display: none;
+  }
+}

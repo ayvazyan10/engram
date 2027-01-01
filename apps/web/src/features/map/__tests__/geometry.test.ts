@@ -11,7 +11,6 @@ import {
   toLayout,
   toLayoutPoint,
   toScreen,
-  visibleArea,
 } from '../lib/project.js';
 import { buildIndex, pick, step } from '../lib/hitTest.js';
 import { placeLabels } from '../lib/labels.js';
@@ -54,12 +53,6 @@ describe('project: world, layout and screen', () => {
     expect(toLayoutPoint(view, 300, 150)).toEqual([10, 20]);
     expect(contains(area, 300, 150)).toBe(true);
     expect(contains(area, 105, 150, 10)).toBe(false);
-  });
-
-  it('keeps the map clear of a side sheet on the right, or a bottom sheet, and of the field on top', () => {
-    expect(visibleArea(1000, 800, { left: 600, top: 0, right: 1000, bottom: 800 }, 120)).toEqual({ left: 0, top: 120, right: 600, bottom: 800 });
-    expect(visibleArea(390, 800, { left: 0, top: 450, right: 390, bottom: 800 }, 110)).toEqual({ left: 0, top: 110, right: 390, bottom: 450 });
-    expect(visibleArea(390, 800, null, 0)).toEqual({ left: 0, top: 0, right: 390, bottom: 800 });
   });
 
   it('glides from one view to another through the middle, ending exactly on both', () => {

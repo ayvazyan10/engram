@@ -1,0 +1,186 @@
+/** The left column: tabs, sections of rows, and the foot. Its place in the window is frame.css. */
+
+.tr-tabs {
+  flex: none;
+  display: flex;
+  gap: 18px;
+  height: 40px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.tr-tabs button {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: var(--w-control) var(--t-base) var(--font);
+  cursor: pointer;
+}
+
+.tr-tabs button:hover,
+.tr-tabs button[aria-selected="true"] {
+  color: var(--ink);
+}
+
+.tr-tabs button[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: var(--ink);
+}
+
+.tr-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.tr-sec {
+  padding: 10px 0 8px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.tr-sec:last-child {
+  border-bottom: 0;
+}
+
+.tr-sec h2 {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 1px 14px 4px;
+  color: var(--ink-2);
+  font: var(--w-control) var(--t-base) var(--font);
+}
+
+.tr-row {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: calc(100% - 12px);
+  height: 26px;
+  margin: 0 6px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: none;
+  color: var(--ink);
+  font: var(--w-quiet) var(--t-base) var(--font);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+/* How much is new in a region: a quiet block behind its whole row, not a line under its name. */
+.tr-row::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 1px auto 1px 0;
+  width: var(--share, 0);
+  border-radius: 4px;
+  background: var(--wash-2);
+}
+
+.tr-row:hover {
+  background: var(--wash-2);
+}
+
+.tr-row svg {
+  flex: none;
+  color: var(--ink-2);
+}
+
+.tr-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tr-n,
+.tr-row kbd {
+  margin-left: auto;
+}
+
+.tr-n {
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.tr-row:is([aria-pressed="true"], [aria-current="page"]) {
+  background: var(--accent-wash);
+  border-color: var(--accent-line);
+}
+
+.tr-row:is([aria-pressed="true"], [aria-current="page"]) :is(svg, .tr-n) {
+  color: var(--ink);
+}
+
+.tr-row[data-hot] svg {
+  stroke: var(--fault);
+}
+
+.tr-row[data-hot] .tr-n {
+  color: var(--fault-text);
+  font-weight: var(--w-name);
+}
+
+.at-shell .tr-row:focus-visible {
+  outline-offset: -1px;
+}
+
+.tr-more {
+  padding: 4px 22px;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: var(--w-quiet) var(--t-small) var(--font);
+  cursor: pointer;
+}
+
+.tr-more:hover {
+  color: var(--ink);
+}
+
+.tr-note {
+  margin: 0;
+  padding: 3px 14px 6px;
+  color: var(--ink-2);
+  font: var(--w-quiet) var(--t-base) var(--font);
+}
+
+.tr-foot {
+  flex: none;
+  padding: 6px 0;
+  border-top: 1px solid var(--rule);
+}
+
+.tr-phone {
+  display: none;
+}
+
+@media (max-width: 800px) {
+  .tr-tabs {
+    height: 48px;
+  }
+
+  .tr-row {
+    height: 44px;
+  }
+
+  .tr-phone {
+    display: block;
+  }
+
+  .tr-foot .tr-row kbd {
+    display: none;
+  }
+}

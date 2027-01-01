@@ -83,26 +83,30 @@ describe('Atlas text contrast', () => {
       expect(contrast(rgb(t['on-ink']!), rgb(t.ink!))).toBeGreaterThanOrEqual(4.5);
       for (const [stylesheet, selector] of [[shellCss, '.at-badge'], [reviewCss, '.rv-btn.danger']]) {
         const block = stylesheet!.split(`${selector} {`)[1]!.split('}')[0]!;
-        const foreground = block.match(/color:\s*(#[\da-f]{6})/i)![1]!;
         expect(block).toContain('background: var(--fault)');
-        expect(contrast(rgb(foreground), rgb(t.fault!))).toBeGreaterThanOrEqual(4.5);
+        expect(block).toContain('color: var(--on-fault)');
       }
+      expect(contrast(rgb(t['on-fault']!), rgb(t.fault!))).toBeGreaterThanOrEqual(4.5);
+      // What is selected, and the green of what stays.
+      expect(contrast(rgb(t.ink!), rgb(t['accent-wash']!))).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(rgb(t['on-accent']!), rgb(t.accent!))).toBeGreaterThanOrEqual(4.5);
+      for (const bg of ['paper', 'surface', 'raised']) expect(contrast(rgb(t.keep!), rgb(t[bg]!))).toBeGreaterThanOrEqual(4.5);
       for (let n = 1; n <= 4; n++) expect(contrast(rgb(t[`heat-ink-${n}`]!), rgb(t[`heat-${n}`]!))).toBeGreaterThanOrEqual(4.5);
     }
   });
 });
 
 describe('fault graphics and text roles', () => {
-  it('restores vivid orange graphics in all three token blocks', () => {
-    expect(colourBlocks.map((t) => t.fault)).toEqual(['#DF500C', '#E86518', '#E86518']);
-    expect(colourBlocks.map((t) => t['fault-text'])).toEqual(['#A43808', '#FF975E', '#FF975E']);
+  it('keeps a vivid red for graphics, and a legible one for text, in all three token blocks', () => {
+    expect(colourBlocks.map((t) => t.fault)).toEqual(['#D23F31', '#FF6B5E', '#FF6B5E']);
+    expect(colourBlocks.map((t) => t['fault-text'])).toEqual(['#B02E22', '#FF8A7E', '#FF8A7E']);
     for (const t of colourBlocks) {
       for (const bg of ['paper', 'surface', 'raised']) expect(contrast(rgb(t.fault!), rgb(t[bg]!))).toBeGreaterThanOrEqual(3);
     }
   });
 
   it('uses fault-text for text, retaining fault for graphics and the decorative warning glyph', () => {
-    for (const file of ['features/map/map.css', 'features/memory/memory.css', 'features/onboarding/onboarding.css',
+    for (const file of ['features/ask/ask.css', 'features/tree/tree.css', 'shell/frame.css', 'features/memory/memory.css', 'features/onboarding/onboarding.css',
       'features/timeline/timeline.css', 'features/recall/recall.css', 'shell/shell.css', 'features/insights/insights.css']) {
       const source = readFileSync(join(__dirname, '../..', file), 'utf8');
       expect(source, file).toContain('color: var(--fault-text)');

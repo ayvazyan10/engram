@@ -116,12 +116,14 @@ export function resetPolicyCache(): void {
  * link and the selection in step). It stays mounted through its exit, takes
  * focus when it opens, keeps Tab inside, and hands focus back to whatever
  * opened it when it closes. Whatever closes it or opens another memory in its
- * place (Escape, the rail, Back, a link) waits while the Edit form holds
+ * place (Escape, the tree, Back, a link) waits while the Edit form holds
  * unsaved changes: the sheet stays and asks.
  */
 export default function MemorySheet() {
   const openId = useNeuralStore((s) => s.selectedNeuronId);
   const [shown, setShown] = useState<{ id: string; closing: boolean } | null>(openId ? { id: openId, closing: false } : null);
+  const isOpen = useRef(false);
+  isOpen.current = shown !== null;
   const opener = useRef<HTMLElement | null>(null);
   const [dirty, setDirty] = useState(false);
   const held = dirty && shown !== null && openId !== shown.id;
@@ -135,6 +137,8 @@ export default function MemorySheet() {
       });
       return;
     }
+    // Nothing was open: nothing closes, and the focus is the reader's.
+    if (!isOpen.current) return;
     setShown((prev) => (prev ? { ...prev, closing: true } : null));
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const timer = setTimeout(() => {
@@ -142,7 +146,8 @@ export default function MemorySheet() {
       const back = opener.current;
       opener.current = null;
       if (back?.isConnected) back.focus();
-      else document.querySelector<HTMLElement>('input[aria-label="Search memories"], main')?.focus();
+      // On a page the field would swallow the page's own keys.
+      else document.querySelector<HTMLElement>('.at-shell:not([data-page]) input[aria-label="Search memories"], main')?.focus();
     }, reduced ? 0 : EXIT_MS);
     return () => clearTimeout(timer);
   }, [openId, held]);

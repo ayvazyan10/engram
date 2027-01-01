@@ -1,13 +1,13 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import MapSheet from '../MapSheet.js';
-import { NAMES_KEY, useMapStore } from '../mapStore.js';
-import { buildModel } from '../lib/model.js';
+import { NAMES_KEY, useMapStore } from '../../map/mapStore.js';
+import { buildModel } from '../../map/lib/model.js';
 import { useMemoryStore, type MemoryRecord } from '../../../store/memoryStore.js';
 import { useNeuralStore } from '../../../store/neuralStore.js';
 import { resetServerStats } from '../../../lib/serverStats.js';
 import { api } from '../../../lib/api.js';
-import { payload } from './payload.js';
+import { payload } from '../../map/__tests__/payload.js';
 
 vi.mock('../../../lib/api.js', () => ({
   api: { stats: vi.fn(), search: vi.fn() },
@@ -15,7 +15,7 @@ vi.mock('../../../lib/api.js', () => ({
 }));
 
 const onRegion = vi.fn();
-const props = { loading: false, error: null, onRetry: vi.fn(), onLoadMore: vi.fn(), loadingMore: false, onStore: vi.fn(), onRegion };
+const props = { loading: false, error: null, onRetry: vi.fn(), onLoadMore: vi.fn(), loadingMore: false, onRegion };
 
 function record(id: string): MemoryRecord {
   return { id, type: 'semantic', content: `Memory ${id}`, summary: null, importance: 0.5, source: null, concept: null, tags: '[]', createdAt: '2026-10-18T00:00:00.000Z' };

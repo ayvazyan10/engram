@@ -9,6 +9,7 @@ import { useMemoryStore } from '../store/memoryStore.js';
 import { api, type CodeHit } from '../lib/api.js';
 import { useCodeProject, useCodeStore } from '../features/code/codeStore.js';
 import { Marked, at, hitHref } from '../features/code/parts.js';
+import './palette.css';
 
 /** Code results the palette lists, and the pause after typing before it asks. */
 const CODE_SHOWN = 6;

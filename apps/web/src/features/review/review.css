@@ -46,7 +46,7 @@
 
 .rv-head {
   grid-area: 1 / 1;
-  padding: var(--s-1) var(--s-6) var(--s-4);
+  padding: var(--s-5) var(--s-6) var(--s-4);
 }
 
 .rv-title-row {
@@ -58,12 +58,8 @@
 
 .rv-title {
   margin: 0;
-  font-size: 40px;
-  line-height: 1;
-  font-weight: 300;
-  font-style: italic;
-  font-stretch: 125%;
-  letter-spacing: -0.03em;
+  font: var(--w-name) var(--t-display) var(--font);
+  letter-spacing: var(--track-title);
 }
 
 .rv-count {
@@ -366,7 +362,7 @@
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
-  padding: var(--s-1) var(--s-8) var(--s-10);
+  padding: var(--s-5) var(--s-8) var(--s-10);
   background-image:
     linear-gradient(var(--wash) 1px, transparent 1px),
     linear-gradient(90deg, var(--wash) 1px, transparent 1px);
@@ -717,7 +713,7 @@
 
 .rv-btn.danger {
   background: var(--fault);
-  color: #0B1618;
+  color: var(--on-fault);
 }
 
 .rv-col .rv-btn {

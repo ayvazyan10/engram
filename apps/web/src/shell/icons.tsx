@@ -20,7 +20,6 @@ const PATHS = {
   moon: (<path d="M19 14.5A7.5 7.5 0 019.5 5a7.5 7.5 0 109.5 9.5z" />),
   sun: (<><circle cx="12" cy="12" r="4" /><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4" /></>),
   contrast: (<><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 010 16z" fill="currentColor" stroke="none" /></>),
-  more: (<><circle cx="6" cy="12" r="1.3" /><circle cx="12" cy="12" r="1.3" /><circle cx="18" cy="12" r="1.3" /></>),
   chev: (<path d="M7 10l5 5 5-5" />),
   check: (<path d="M5 12.5l4.5 4.5L19 7.5" />),
   close: (<path d="M6 6l12 12M18 6L6 18" />),
@@ -28,6 +27,14 @@ const PATHS = {
   archive: (<><path d="M4 6.5h16v3H4z" /><path d="M5.5 9.5v9h13v-9M10 13h4" /></>),
   fault: (<><path d="M3 15c3-1 4-5 7-5s3 3 5 3 4-3 6-4" strokeDasharray="2.6 2.4" /><path d="M3 19.5h18" opacity=".5" /></>),
   back: (<path d="M14.5 6l-6 6 6 6" />),
+  clash: (<><path d="M3 12h6M21 12h-6" /><path d="M6.5 8l4 4-4 4M17.5 8l-4 4 4 4" /></>),
+  lock: (<><path d="M5.5 11h13v9h-13z" /><path d="M8 11V7.5a4 4 0 018 0V11" /></>),
+  twin: (<><path d="M4 8.5h12v12H4z" /><path d="M8.5 8.5V4H20v12h-4" /></>),
+  fade: (<><path d="M3 19h18" /><path d="M6 19V8M10.5 19v-7M15 19v-3.5M19.5 19v-1.5" /></>),
+  folder: (<path d="M3 5.5h6.5l2 2.7H21v11H3z" />),
+  area: (<path d="M3 18.5L9 9l4 5.5 2.5-4L21 18.5z" />),
+  bulb: (<><path d="M9 17a6.5 6.5 0 116 0v1.8H9z" /><path d="M10 21.5h4" /></>),
+  menu: (<path d="M4 7h16M4 12h16M4 17h16" />),
   plug: (<><path d="M9 3.5v4M15 3.5v4" /><path d="M6.5 7.5h11v3a5.5 5.5 0 01-11 0z" /><path d="M12 16v4.5" /></>),
 } satisfies Record<string, ReactElement>;
 

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import TimelineView, { dayLabel, endOfPickedDay, groupByDay, PAGE_SIZE } from '../TimelineView.js';
-import { foldStreams } from '../../map/MapSheet.js';
+import { foldStreams } from '../../list/MapSheet.js';
 import { api } from '../../../lib/api.js';
 import { resetServerStats } from '../../../lib/serverStats.js';
 import { useMemoryStore, type MemoryRecord } from '../../../store/memoryStore.js';

@@ -127,7 +127,6 @@ export default function ScopeSwitch({ fixedNote }: { fixedNote?: string }) {
           }
         }}
       >
-        <Icon name="layers" size={14} />
         <span className="at-scope-label">{currentLabel}</span>
         <Icon name="chev" size={14} />
       </button>

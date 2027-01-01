@@ -65,7 +65,7 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   column-gap: var(--s-6);
-  padding: var(--s-1) var(--s-6) 0 30px;
+  padding: var(--s-5) var(--s-6) 0 30px;
 }
 
 .cd-title-row {
@@ -78,12 +78,8 @@
 
 .cd-title {
   margin: 0;
-  font-size: 40px;
-  line-height: 1.05;
-  font-weight: 300;
-  font-style: italic;
-  font-stretch: 125%;
-  letter-spacing: -0.03em;
+  font: var(--w-name) var(--t-display) var(--font);
+  letter-spacing: var(--track-title);
   overflow-wrap: anywhere;
 }
 

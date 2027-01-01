@@ -175,7 +175,7 @@ export function summaryTotal(summary: ReviewSummary | null): number {
   return summary ? QUEUES.reduce((sum, q) => sum + summary[q.id], 0) : 0;
 }
 
-/** The rail and bottom-nav badge: everything waiting in Review for the
+/** What the tree and the phone's badge say: everything waiting in Review for the
  *  current scope, asked again whenever the scope changes. */
 export function useReviewCount(): number {
   const filter = useMemoryStore((s) => s.projectFilter);

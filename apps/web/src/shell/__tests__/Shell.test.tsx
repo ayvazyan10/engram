@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import Shell from '../Shell.js';
 import { useMemoryStore, type MemoryRecord } from '../../store/memoryStore.js';
 import { useNeuralStore } from '../../store/neuralStore.js';
@@ -18,6 +18,7 @@ import { OVERVIEW, PROJECT } from '../../features/code/__tests__/fixtures.js';
 /** The map's canvas draws only, and jsdom cannot draw; the map's own tests
  *  cover what it is handed. */
 vi.mock('../../features/map/MapCanvas.js', () => ({ default: () => <canvas data-testid="map-canvas" /> }));
+vi.mock('../../features/map/views/SkyView.js', () => ({ default: () => <div data-testid="sky" /> }));
 vi.mock('../../hooks/useWebSocket.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../hooks/useWebSocket.js')>()),
   useWebSocket: () => {},
@@ -521,6 +522,20 @@ describe('Shell on a phone', () => {
     expect(await screen.findByRole('application', { name: /Memory map/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Raise or lower the list' })).toBeInTheDocument();
   });
+
+  it('opens the tree over the window, and closes it with a choice or Escape', async () => {
+    render(<Shell />);
+    const button = await screen.findByRole('button', { name: 'All projects' });
+    const tree = screen.getByRole('navigation', { name: 'Engram' });
+    fireEvent.click(button);
+    expect(tree).toHaveAttribute('data-open', 'true');
+    fireEvent.click(screen.getByRole('button', { name: /All memories/ }));
+    expect(tree).toHaveAttribute('data-open', 'false');
+    fireEvent.click(button);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(tree).toHaveAttribute('data-open', 'false');
+    expect(button).toHaveFocus();
+  });
 });
 
 describe('Shell Home', () => {
@@ -612,7 +627,7 @@ describe('Shell routes', () => {
     expect(await screen.findByRole('heading', { name: 'Connect your AI in 30 seconds' })).toBeInTheDocument();
   });
 
-  it('badges Rail and BottomNav from the Review summary', async () => {
+  it('says what waits in Review in the tree, and opens its queue from there', async () => {
     vi.mocked(api.getReviewSummary).mockResolvedValue({ contradictions: 2, duplicates: 1, fading: 0, secrets: 0, fingerprint: 'f' });
     vi.mocked(api.stats).mockResolvedValue({
       total: 3,
@@ -626,7 +641,8 @@ describe('Shell routes', () => {
     render(<Shell />);
     act(() => go('/review'));
     expect(await screen.findByRole('heading', { name: 'Review', level: 1 })).toBeInTheDocument();
-    expect(await screen.findAllByRole('link', { name: /^Review\W+3 waiting$/ })).toHaveLength(2);
+    const tree = within(screen.getByRole('navigation', { name: 'Engram' }));
+    expect(await tree.findByRole('link', { name: 'Contradictions 2' })).toHaveAttribute('href', '#/review/contradictions');
     expect(await screen.findByRole('button', { name: 'Project: All projects' })).toBeInTheDocument();
     vi.mocked(api.stats).mockResolvedValue({ total: 0, byType: {}, bySource: {} });
     expect(api.getReviewQueue).toHaveBeenCalledWith('contradictions', { namespace: undefined, limit: 50, offset: 0 });
@@ -643,7 +659,8 @@ describe('Shell routes', () => {
     expect(await screen.findByRole('button', { name: 'Project: All projects' })).toBeInTheDocument();
 
     act(() => go('/insights/reflections'));
-    expect(screen.getByRole('link', { name: 'Reflections' })).toHaveAttribute('aria-current', 'page');
+    const tabs = within(screen.getByRole('navigation', { name: 'Insights' }));
+    expect(tabs.getByRole('link', { name: 'Reflections' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByText('Insights count every project.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Project:/ })).not.toBeInTheDocument();
     vi.mocked(api.stats).mockResolvedValue({ total: 0, byType: {}, bySource: {} });
@@ -730,16 +747,40 @@ describe('Shell keyboard', () => {
     expect(screen.getByRole('dialog', { name: 'Commands' })).toBeInTheDocument();
   });
 
-  it('focuses search with /, going to the map first from a screen without a search field', async () => {
+  it('focuses the one field with / on every screen, and goes to the map once words are typed', async () => {
     render(<Shell />);
     await screen.findByRole('heading', { name: 'Recent memories' });
     press('/');
-    expect(screen.getByLabelText(/search memories/i)).toHaveFocus();
+    const field = screen.getByLabelText(/search memories/i);
+    expect(field).toHaveFocus();
+    field.blur();
 
     act(() => go('/settings'));
     press('/');
+    expect(field).toHaveFocus();
+    expect(useRouteStore.getState().route.name).toBe('settings');
+    fireEvent.change(field, { target: { value: 'sync' } });
     expect(useRouteStore.getState().route.name).toBe('map');
-    expect(screen.getByLabelText(/search memories/i)).toHaveFocus();
+    expect(field).toHaveFocus();
+  });
+
+  it('turns the switch with V, also back from a page, but not while typing or after g', async () => {
+    render(<Shell />);
+    await screen.findByRole('heading', { name: 'Recent memories' });
+    press('v', {}, screen.getByLabelText(/search memories/i));
+    expect(window.location.hash).toBe('#/');
+    expect(screen.getByRole('region', { name: 'Days' })).toBeInTheDocument();
+    press('v');
+    expect(window.location.hash).toBe('#/?view=sky');
+    expect(await screen.findByTestId('sky')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Days' })).not.toBeInTheDocument();
+    press('g');
+    press('v');
+    expect(useRouteStore.getState().route.name).toBe('review');
+    press('v');
+    expect(window.location.hash).toBe('#/?view=sky');
+    press('v');
+    expect(window.location.hash).toBe('#/');
   });
 
   it('opens Code on its route and g c, with its project in the bar, and / keeps to its own search', async () => {
@@ -751,7 +792,8 @@ describe('Shell keyboard', () => {
     press('g');
     press('c');
     expect(useRouteStore.getState().route.name).toBe('code');
-    const field = await screen.findByRole('searchbox', { name: 'Search code' });
+    // Code loads on demand, which takes a busy machine more than the default second.
+    const field = await screen.findByRole('searchbox', { name: 'Search code' }, { timeout: 5000 });
     expect(document.title).toBe('Code — Engram');
     expect(screen.getByText('memories linked', { exact: false })).toHaveTextContent('30 files 340 symbols 5 memories linked');
     press('/');

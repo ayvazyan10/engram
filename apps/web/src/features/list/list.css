@@ -1,0 +1,524 @@
+/**
+ * The list in the right column: recent memories, search results, regions. Its
+ * place in the window is frame.css; on a phone it is a sheet over the map.
+ */
+
+.mp-sheet {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.mp-grab {
+  display: none;
+}
+
+.mp-head {
+  flex: none;
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.mp-head-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mp-head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font: var(--w-name) var(--t-place) var(--font);
+  letter-spacing: var(--track-title);
+}
+
+.mp-count {
+  display: none;
+}
+
+.mp-head p {
+  margin: 3px 0 0;
+  color: var(--ink-2);
+  font: var(--w-quiet) var(--t-base) var(--font);
+}
+
+.mp-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.mp-body[aria-busy="true"] > * {
+  opacity: 0.55;
+  transition: opacity var(--dur-hover) linear;
+}
+
+/* A folded machine stream: one line, opens to its rows. */
+.mp-group {
+  border-bottom: 1px solid var(--rule);
+}
+
+.mp-group > button {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 14px 12px 16px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-hover) linear;
+  font: var(--w-quiet) var(--t-base) var(--font);
+}
+
+.mp-group > button:hover {
+  background: var(--wash);
+}
+
+.mp-group > button:focus-visible {
+  outline-offset: -2px;
+}
+
+.mp-group > button > svg {
+  flex: none;
+  margin-left: auto;
+  color: var(--ink-3);
+  transition: transform var(--dur-in) var(--ease-out);
+}
+
+.mp-group > button[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
+}
+
+.mp-group-t {
+  min-width: 0;
+}
+
+.mp-group-t b {
+  font-weight: var(--w-name);
+}
+
+.mp-group-t small {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-3);
+  font: var(--w-quiet) var(--t-small) var(--font);
+}
+
+.mp-stack {
+  flex: none;
+  display: inline-flex;
+  width: 18px;
+}
+
+.mp-stack i {
+  width: 10px;
+  height: 14px;
+  margin-left: -6px;
+  border: 1.5px solid var(--ink-2);
+  border-radius: 2px;
+  background: var(--raised);
+}
+
+.mp-stack i:first-child {
+  margin-left: 0;
+}
+
+.mp-group-rows {
+  border-top: 1px solid var(--rule);
+  background: var(--paper);
+  animation: mp-open var(--dur-in) var(--ease-out);
+}
+
+.mp-group-rows .mm-row {
+  padding-left: 30px;
+}
+
+.mp-group-rows .mm-row:last-child {
+  border-bottom: 0;
+}
+
+@keyframes mp-open {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.mp-weak {
+  padding: 16px 16px 10px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.mp-weak h3 {
+  margin: 0;
+  color: var(--ink-2);
+  font: var(--w-name) var(--t-base) var(--font);
+}
+
+.mp-weak p {
+  margin: 3px 0 0;
+  color: var(--ink-3);
+  font: var(--w-quiet) var(--t-small) var(--font);
+}
+
+.mp-recall {
+  padding: 16px 16px 24px;
+}
+
+.mp-recall p {
+  margin: 0 0 12px;
+  max-width: 48ch;
+  color: var(--ink-2);
+  font: var(--w-quiet) var(--t-base) var(--font);
+}
+
+.mp-recall div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.mp-note {
+  padding: 16px 16px;
+}
+
+.mp-note p {
+  margin: 0 0 12px;
+  overflow-wrap: anywhere;
+  font: var(--w-quiet) var(--t-base) var(--font);
+}
+
+.mp-more {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: 8px 10px 16px 16px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+  font: var(--w-quiet) var(--t-small) var(--font);
+}
+
+.mp-more .mm-quiet {
+  margin: 0;
+}
+
+/* ─── List modes, regions ────────────────────────────────────────────────── */
+
+.mp-panels {
+  display: inline-flex;
+  gap: 2px;
+  margin-top: 12px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--wash);
+}
+
+.mp-panels button {
+  min-height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+  font: var(--w-name) var(--t-base) var(--font);
+}
+
+.mp-panels button:hover {
+  color: var(--ink);
+}
+
+.mp-panels button[aria-pressed="true"] {
+  background: var(--raised);
+  color: var(--ink);
+}
+
+.mp-body .mm-row[data-hover] {
+  background: var(--wash);
+}
+
+.mp-region {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  padding: 13px 16px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-hover) linear;
+  font: inherit;
+}
+
+.mp-region:hover {
+  background: var(--wash);
+}
+
+.mp-region:focus-visible {
+  outline-offset: -2px;
+}
+
+.mp-region-h {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mp-region-n {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--w-control) var(--t-head) var(--font);
+}
+
+.mp-region-h b {
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--w-name);
+}
+
+/* Size as a bar: solid for what was written, hollow for reflections. */
+.mp-region-bar {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  margin: 8px 0 6px;
+}
+
+.mp-region-bar i {
+  flex-basis: 0;
+  border-radius: 2px;
+  background: var(--ink);
+}
+
+.mp-region-bar i.hollow {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.2px var(--ink-2);
+}
+
+.mp-region .mm-row-m {
+  margin-top: 0;
+}
+
+.mp-rd-h {
+  padding: 12px 16px 14px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.mp-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 6px -8px;
+}
+
+.mp-rd-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+}
+
+.mp-rd-title h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font: var(--w-name) var(--t-place) var(--font);
+  letter-spacing: var(--track-title);
+}
+
+.mp-rd-title .mm-quiet {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+}
+
+.mp-rd-h p {
+  margin: 6px 0 0;
+  color: var(--ink-2);
+  font: var(--w-quiet) var(--t-base) var(--font);
+}
+
+.mp-rename {
+  display: grid;
+  gap: 6px;
+}
+
+.mp-rename label {
+  color: var(--ink-2);
+  font: var(--w-name) var(--t-small) var(--font);
+}
+
+.mp-rename input {
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-control);
+  background: var(--raised);
+  color: var(--ink);
+  font: var(--w-quiet) var(--t-head) var(--font);
+}
+
+.mp-rename span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  margin-top: 4px;
+}
+
+.mp-rename .mm-quiet {
+  margin: 0;
+}
+
+.mp-rd-types {
+  padding: 14px 16px 8px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.mp-meter {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) 40px;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  color: var(--ink-2);
+  font: var(--w-quiet) var(--t-base) var(--font);
+}
+
+.mp-meter > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mp-meter-bar {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--wash);
+}
+
+.mp-meter-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 3px;
+}
+
+.mp-meter-bar i[data-type="semantic"] {
+  background: var(--sem);
+}
+
+.mp-meter-bar i[data-type="episodic"] {
+  background: var(--epi);
+}
+
+.mp-meter-bar i[data-type="procedural"] {
+  background: var(--pro);
+}
+
+.mp-meter b {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  font-weight: var(--w-name);
+}
+
+p.mp-more {
+  margin: 0;
+}
+
+@media (max-width: 800px) {
+  /* A bottom sheet that rests at three heights; drag or tap the handle. */
+  .mp-sheet {
+    top: auto;
+    height: 46%;
+    background: var(--surface);
+    border-top: 1px solid var(--edge-control);
+    border-radius: 14px 14px 0 0;
+    box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.3);
+    transition: height var(--dur-in) var(--ease-out);
+    pointer-events: auto;
+  }
+
+  .mp-sheet[data-snap="0"] {
+    height: max(30%, 200px);
+  }
+
+  .mp-sheet[data-snap="2"] {
+    height: 100%;
+  }
+
+  .mp-sheet[data-dragging] {
+    transition: none;
+  }
+
+  .mp-grab {
+    display: block;
+    flex: none;
+    width: 100%;
+    padding: 8px 0 6px;
+    border: 0;
+    background: none;
+    cursor: grab;
+    touch-action: none;
+  }
+
+  /* A bar to pull across the whole width, not a 44px button (global.css). */
+  #root .mp-sheet .mp-grab.mp-grab {
+    min-height: 24px;
+  }
+
+  .mp-grab i {
+    display: block;
+    width: 36px;
+    height: 4px;
+    margin: 0 auto;
+    border-radius: 2px;
+    background: var(--contour);
+  }
+
+  .mp-head {
+    padding: 2px 16px 10px;
+  }
+
+  .mp-head h2 {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .mp-count {
+    display: block;
+    flex: none;
+    color: var(--ink-2);
+    font: var(--w-quiet) var(--t-base) var(--font);
+  }
+
+  .mp-head p {
+    display: none;
+  }
+
+  .mp-panels {
+    margin-top: 6px;
+  }
+}

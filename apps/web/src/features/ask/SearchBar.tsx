@@ -2,8 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../lib/api.js';
 import { asMemoryRecord } from '../../hooks/useWebSocket.js';
 import { useMemoryStore, type MemoryRecord, type ProjectFilter } from '../../store/memoryStore.js';
-import ScopeSwitch from '../../shell/ScopeSwitch.js';
+import { useRouteStore } from '../../shell/routeStore.js';
+import { mapView } from '../../shell/switch/sides.js';
+import { goTo } from '../../shell/switch/switchStore.js';
 import { Icon } from '../../shell/icons.js';
+import './ask.css';
 
 /** The search the field asks for, and the looser second pass when it finds
  *  fewer than three (questions in plain words often score under 0.3). */
@@ -13,8 +16,6 @@ const WEAK_TOP_K = 10;
 const WEAK_THRESHOLD = 0.15;
 /** Typing pauses this long before the search runs by itself. */
 const TYPE_PAUSE_MS = 300;
-
-const MOD_KEY = /Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘' : 'Ctrl';
 
 function records(rows: unknown[]): MemoryRecord[] {
   return rows.map(asMemoryRecord).filter((r): r is MemoryRecord => r !== null);
@@ -37,12 +38,12 @@ export async function searchWithFallback(
 }
 
 /**
- * The Map's floating search field, with the project scope and the command
- * palette under it. It searches as you type (after a short pause) or at
- * once on Enter; Escape clears. A project change re-runs the search, and a
- * reply that a newer search has overtaken is dropped.
+ * The one field of the window. It searches as you type (after a short pause)
+ * or at once on Enter, and shows the map, where the results are pins and a
+ * list; Ask takes the words to Recall instead. Escape clears. A project change
+ * re-runs the search, and a reply that a newer search has overtaken is dropped.
  */
-export default function SearchBar({ onCommands }: { onCommands: () => void }) {
+export default function SearchBar() {
   const { searchQuery, isSearching, projectFilter, setSearchQuery, setSearchResults, setSearching, setHighlightedIds } =
     useMemoryStore();
   const [input, setInput] = useState(searchQuery);
@@ -110,6 +111,9 @@ export default function SearchBar({ onCommands }: { onCommands: () => void }) {
       clear();
       return;
     }
+    // The results are on the map, whatever screen the words were typed over.
+    const { route } = useRouteStore.getState();
+    if (route.name !== 'map' || mapView(route)) goTo('relief');
     pause.current = setTimeout(() => {
       pause.current = null;
       if (query !== (asked.current ?? useMemoryStore.getState().searchQuery)) void run(query);
@@ -137,9 +141,9 @@ export default function SearchBar({ onCommands }: { onCommands: () => void }) {
   }, [setSearching]);
 
   return (
-    <div className="mp-field" role="search">
-      <div className="mp-q">
-        {isSearching ? <span className="mp-spin" aria-hidden="true" /> : <Icon name="search" size={20} />}
+    <div className="as-field" role="search">
+      <div className="as-box">
+        {isSearching ? <span className="as-spin" aria-hidden="true" /> : <Icon name="search" size={18} />}
         <input
           ref={inputRef}
           value={input}
@@ -156,16 +160,16 @@ export default function SearchBar({ onCommands }: { onCommands: () => void }) {
               } else inputRef.current?.blur();
             }
           }}
-          placeholder="Search your memories"
+          placeholder="Search, or ask what your AI knows"
           aria-label="Search memories"
           aria-keyshortcuts="/"
           spellCheck={false}
           autoComplete="off"
         />
-        {input ? (
+        {input && (
           <button
             type="button"
-            className="mp-clear"
+            className="as-clear"
             onClick={() => {
               clear();
               inputRef.current?.focus();
@@ -175,25 +179,17 @@ export default function SearchBar({ onCommands }: { onCommands: () => void }) {
           >
             <Icon name="close" size={16} />
           </button>
-        ) : (
-          <kbd aria-hidden="true" title="Press / to search">
-            /
-          </kbd>
         )}
+        <a className="as-ask" href={`#/recall${input.trim() ? `?${new URLSearchParams({ q: input.trim() })}` : ''}`} title="What my AI would be told">
+          Ask
+          {!input && <kbd aria-hidden="true">/</kbd>}
+        </a>
       </div>
-      <div className="mp-sub">
-        <ScopeSwitch />
-        <span className="mp-sub-note" role={error ? 'alert' : undefined}>
+      {error && (
+        <p className="as-error" role="alert">
           {error}
-        </span>
-        <button type="button" className="at-cmd" onClick={onCommands} aria-keyshortcuts="Control+K Meta+K">
-          <span className="at-cmd-keys" aria-hidden="true">
-            <kbd>{MOD_KEY}</kbd>
-            <kbd>K</kbd>
-          </span>
-          <span>Commands</span>
-        </button>
-      </div>
+        </p>
+      )}
     </div>
   );
 }

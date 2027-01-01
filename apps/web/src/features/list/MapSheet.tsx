@@ -8,9 +8,9 @@ import { formatRelative } from '../../lib/dates.js';
 import { useScopeChoices } from '../../shell/ScopeSwitch.js';
 import { Icon } from '../../shell/icons.js';
 import { MemoryRow } from '../memory/MemoryRow.js';
-import { useMapStore, type SheetPanel } from './mapStore.js';
+import { useMapStore, type SheetPanel } from '../map/mapStore.js';
 import RegionsPanel from './RegionsPanel.js';
-import './map.css';
+import './list.css';
 
 /** A run of machine-written memories this long or longer folds into one line. */
 const FOLD_MIN = 3;
@@ -109,7 +109,6 @@ interface Props {
    *  cannot end the list, since an MCP write raises it with no row to load.
    *  Left out, the census decides. */
   hasMore?: boolean;
-  onStore: () => void;
   /** Opens a region on the map (and here), or closes it with null. */
   onRegion: (id: string | null) => void;
 }
@@ -123,14 +122,14 @@ const PANELS: { panel: SheetPanel; label: string }[] = [
 const SNAPS = [0.3, 0.46, 1] as const;
 
 /**
- * The Map's side sheet (a draggable bottom sheet on a phone), the list twin
- * of the map. Recent: the newest memories, machine streams folded, loading
+ * The list beside the map (a draggable bottom sheet on a phone), its twin in
+ * words. Recent: the newest memories, machine streams folded, loading
  * older ones on scroll. Regions: the map's places, each a button. Results:
  * what the search found (the pins on the map), then any weaker matches, and
  * always the way to ask what the AI would be told instead. Pointing at a row
  * rings its memory on the map, and pointing at a mark marks its row.
  */
-export default function MapSheet({ loading, error, onRetry, onLoadMore, loadingMore, hasMore = true, onStore, onRegion }: Props) {
+export default function MapSheet({ loading, error, onRetry, onLoadMore, loadingMore, hasMore = true, onRegion }: Props) {
   const { records, searchQuery, searchScope, searchResults, weakerResults, isSearching, projectFilter, hiddenIds } = useMemoryStore();
   const openId = useNeuralStore((s) => s.selectedNeuronId);
   const selectNeuron = useNeuralStore((s) => s.selectNeuron);
@@ -287,10 +286,6 @@ export default function MapSheet({ loading, error, onRetry, onLoadMore, loadingM
         <div className="mp-head-row">
           <h2>{head}</h2>
           <small className="mp-count">{count}</small>
-          <button type="button" className="at-btn sec mp-store" onClick={onStore} aria-label="Store a memory">
-            <Icon name="plus" size={16} />
-            <span>Store a memory</span>
-          </button>
         </div>
         <p aria-live="polite">{lede}</p>
         {!searchQuery && (

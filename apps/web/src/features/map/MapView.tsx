@@ -6,28 +6,21 @@ import { formatRelative } from '../../lib/dates.js';
 import { keyOf } from '../../lib/keys.js';
 import { TYPE_NAME } from '../memory/MemoryRow.js';
 import { loadPolicy } from '../memory/MemorySheet.js';
-import SearchBar from './SearchBar.js';
-import MapSheet from './MapSheet.js';
 import MapCanvas, { type MapCanvasHandle } from './MapCanvas.js';
 import { toHash, useRouteStore } from '../../shell/routeStore.js';
-import { LensBar, Legend, TimeScrubber, ZoomControls } from './MapControls.js';
+import { LensBar, Legend, ZoomControls } from './MapControls.js';
 import { loadFaults, loadMap, useMapStore } from './mapStore.js';
-import { describeNode, faultLines, honesty, namesFor, pickable, regionName, spanDays, type LensState } from './lenses.js';
+import { describeNode, faultLines, honesty, namesFor, pickable, regionName, type LensState } from './lenses.js';
 import { step, type Direction } from './lib/hitTest.js';
 import { placeLabels } from './lib/labels.js';
-import { toLayoutPoint, visibleArea, type Rect, type View } from './lib/project.js';
+import { toLayoutPoint, type Rect, type View } from './lib/project.js';
+import { PHONE_QUERY } from '../../shell/frame.js';
 import './map.css';
 
 interface Props {
-  loading: boolean;
-  error: string | null;
-  onRetry: () => void;
-  onLoadMore: () => void;
-  loadingMore: boolean;
-  /** False once the list has reached its end (see Shell's loadMore). */
-  hasMore?: boolean;
-  onStore: () => void;
-  onCommands: () => void;
+  /** The part of the window the frame leaves free (shell/frame.ts). The map is
+   *  drawn over the whole window and keeps what matters inside this. */
+  area: Rect;
 }
 
 const VIEWS = [
@@ -40,20 +33,15 @@ const VIEWS = [
 const ARROWS: Record<string, Direction> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 /** The server's default archive threshold, used until its policy arrives. */
 const DEFAULT_THRESHOLD = 0.05;
-/** Room kept clear of the legend along the bottom of a desktop map. */
-const LEGEND_ROOM = 56;
-const PHONE_ROOM = 52;
-/** And of the Time scrubber above it. */
-const PHONE_SCRUB_ROOM = 64;
-const NO_AREA: Rect = { left: 0, top: 0, right: 0, bottom: 0 };
 
 /**
- * Home: the map of every memory, placed by meaning, under the floating search
- * field and lens switch, with the side sheet as its list twin. Search drops
- * pins; a region label flies there; the keyboard walks from memory to memory
- * and a live region says where it is.
+ * The centre of the window: the map of every memory, placed by meaning, and
+ * its tools. The list beside it (features/list), the tree and the field share
+ * its state through mapStore and memoryStore. Search drops pins; an opened
+ * region is flown to; the keyboard walks from memory to memory and a live
+ * region says where it is.
  */
-export default function MapView({ onCommands, ...sheet }: Props) {
+export default function MapView({ area }: Props) {
   const route = useRouteStore((s) => s.route);
   const active = VIEWS.find((view) => view.id === route.params.view);
   const isMap = !active;
@@ -64,19 +52,16 @@ export default function MapView({ onCommands, ...sheet }: Props) {
     useRouteStore.getState().navigate(toHash({ ...route, params }));
   };
   const { status, error, model, payload, lens, cutDays, regionId, focusId, hoverId, names: given, arrivals, faults, faultError, faultsTruncated } = useMapStore();
-  const { setLens, setCut, setRegion, setFocus, setHover } = useMapStore.getState();
+  const { setLens, setRegion, setFocus, setHover } = useMapStore.getState();
   const { searchQuery, searchScope, searchResults, weakerResults, projectFilter, hiddenIds } = useMemoryStore();
   const selectedId = useNeuralStore((s) => s.selectedNeuronId);
   const selectNeuron = useNeuralStore((s) => s.selectNeuron);
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
-  const phone = useMediaQuery('(max-width: 720px)');
-  const timeLens = lens === 'time';
+  const phone = useMediaQuery(PHONE_QUERY);
   const [threshold, setThreshold] = useState(DEFAULT_THRESHOLD);
-  const [area, setArea] = useState<Rect>(NO_AREA);
   const [tip, setTip] = useState<{ id: string; at: [number, number] } | null>(null);
   const [said, say] = useState('');
   const [now] = useState(() => Date.now());
-  const viewRef = useRef<HTMLDivElement>(null);
   const canvas = useRef<MapCanvasHandle>(null);
   const lastView = useRef<View>({ k: 1, x: 0, y: 0 });
   const labelEls = useRef(new Map<string, HTMLButtonElement>());
@@ -94,34 +79,6 @@ export default function MapView({ onCommands, ...sheet }: Props) {
   useEffect(() => {
     if (lens === 'faults' && faults === null && model) void loadFaults();
   }, [lens, faults, model]);
-
-  // The usable map: the view less the sheet and the floating field.
-  useLayoutEffect(() => {
-    const view = viewRef.current!;
-    const measure = () => {
-      const box = view.getBoundingClientRect();
-      const s = view.querySelector('.mp-sheet')?.getBoundingClientRect();
-      const field = view.querySelector('.mp-field')?.getBoundingClientRect();
-      const top = (field?.bottom ?? box.top) - box.top + 12;
-      const sheetRect =
-        s && s.width > 0 ? { left: s.left - box.left, top: s.top - box.top, right: s.right - box.left, bottom: s.bottom - box.top } : null;
-      const next = visibleArea(box.width, box.height, sheetRect, top);
-      // Keep clear of the legend (desktop) or the lens switch (phone) along the bottom.
-      next.bottom = Math.max(next.top + 1, next.bottom - (phone ? PHONE_ROOM + (timeLens ? PHONE_SCRUB_ROOM : 0) : LEGEND_ROOM));
-      view.style.setProperty('--mp-sheet-h', `${sheetRect && sheetRect.top > box.height / 3 ? box.height - sheetRect.top : 0}px`);
-      setArea((prev) =>
-        prev.left === next.left && prev.top === next.top && prev.right === next.right && prev.bottom === next.bottom ? prev : next
-      );
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(view);
-    const sheetEl = view.querySelector('.mp-sheet');
-    if (sheetEl) observer.observe(sheetEl);
-    const fieldEl = view.querySelector('.mp-field');
-    if (fieldEl) observer.observe(fieldEl);
-    return () => observer.disconnect();
-  }, [phone, timeLens, isMap]);
 
   const scopedSearch = searchQuery && searchScope === projectFilter;
   const hits = useMemo(
@@ -193,14 +150,15 @@ export default function MapView({ onCommands, ...sheet }: Props) {
     if (i !== undefined) canvas.current?.reveal(i);
   }, [selectedId, model]);
 
-  const openRegion = useCallback(
-    (id: string | null) => {
-      setRegion(id);
-      if (id) canvas.current?.showRegion(id);
-      else canvas.current?.fit();
-    },
-    [setRegion]
-  );
+  // A region opened anywhere (its label, the tree, the list, before the map was
+  // here) is flown to, and left again. A column that comes or goes moves the
+  // middle of the free part, so the region is shown anew.
+  const shownRegion = useRef<string | null>(null);
+  useEffect(() => {
+    if (regionId) canvas.current?.showRegion(regionId);
+    else if (shownRegion.current) canvas.current?.fit();
+    shownRegion.current = regionId;
+  }, [regionId, area.left, area.right]);
 
   const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!model || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -237,11 +195,11 @@ export default function MapView({ onCommands, ...sheet }: Props) {
       const at = model.regions.findIndex((r) => r.id === regionId);
       const n = (at + 1) % model.regions.length;
       const next = model.regions[n]!;
-      openRegion(next.id);
+      setRegion(next.id);
       say(`${regionName(next, names)}, ${next.count.toLocaleString('en-US')} memories. Region ${n + 1} of ${model.regions.length}.`);
     } else if (event.key === 'Escape' && regionId) {
       event.preventDefault();
-      openRegion(null);
+      setRegion(null);
       say('All regions.');
     }
   };
@@ -263,11 +221,14 @@ export default function MapView({ onCommands, ...sheet }: Props) {
             }`;
 
   return (
-    <div ref={viewRef} className="mp-view" data-lens={lens} data-view={active?.id ?? 'map'}>
+    <div className="mp-view" data-lens={lens} data-view={active?.id ?? 'map'}>
       <h1 className="at-sr">Memory map</h1>
-      <div className="mp-view-switch mp-lens" role="group" aria-label="View">
-        <button type="button" aria-pressed={isMap} onClick={() => changeView('map')}>Map</button>
-        {VIEWS.map((view) => <button key={view.id} type="button" aria-pressed={active === view} onClick={() => changeView(view.id)}>{view.label}</button>)}
+      <div className="mp-tools">
+        <div className="mp-lens" role="group" aria-label="View">
+          <button type="button" aria-pressed={isMap} onClick={() => changeView('map')}>Map</button>
+          {VIEWS.map((view) => <button key={view.id} type="button" aria-pressed={active === view} onClick={() => changeView(view.id)}>{view.label}</button>)}
+        </div>
+        {isMap && ready && <LensBar lens={lens} onLens={setLens} />}
       </div>
       {active && named ? (
         <div className="mp-alternate"><Suspense fallback={<p className="mp-view-loading">Loading…</p>}><active.Component payload={named} /></Suspense></div>
@@ -319,7 +280,7 @@ export default function MapView({ onCommands, ...sheet }: Props) {
                 data-big={r.count >= count / 8 || undefined}
                 aria-pressed={regionId === r.id}
                 tabIndex={-1}
-                onClick={() => openRegion(regionId === r.id ? null : r.id)}
+                onClick={() => setRegion(regionId === r.id ? null : r.id)}
               >
                 {regionName(r, names)}
                 <small>{r.count.toLocaleString('en-US')} memories</small>
@@ -349,18 +310,9 @@ export default function MapView({ onCommands, ...sheet }: Props) {
         <Ground status={status} error={error} scoped={projectFilter !== undefined} onRetry={() => void loadMap(projectFilter)} />
       )}
 
-      {isMap && <div className="mp-top">
-        <SearchBar onCommands={onCommands} />
-        {ready && <LensBar lens={lens} onLens={setLens} />}
-      </div>}
-
       {isMap && ready && payload && (
         <>
-          {lens === 'time' ? (
-            <TimeScrubber created={model.created} now={now} span={spanDays(model.created, now)} cut={cutDays} onCut={setCut} />
-          ) : (
-            <Legend note={honesty(payload)} faults={faultNote} />
-          )}
+          {lens !== 'time' && <Legend note={honesty(payload)} faults={faultNote} />}
           <ZoomControls onZoom={(f) => canvas.current?.zoomBy(f)} onFit={() => canvas.current?.fit()} />
         </>
       )}
@@ -368,7 +320,6 @@ export default function MapView({ onCommands, ...sheet }: Props) {
       <p className="at-sr" aria-live="polite">
         {said}
       </p>
-      <MapSheet {...sheet} onRegion={openRegion} />
     </div>
   );
 }

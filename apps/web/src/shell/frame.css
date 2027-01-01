@@ -1,0 +1,377 @@
+/**
+ * The frame of the window: the top bar, the switch, the left column, the
+ * centre, the right column, the days strip and the state line. It owns where
+ * things stand; what stands there has its own folder and stylesheet, and reads
+ * the measures below instead of repeating them.
+ */
+:root {
+  --left: 268px;
+  --right: 316px;
+  --top: 56px;
+  --bot: 28px;
+  --dock: 110px;
+}
+
+@media (max-width: 1280px) {
+  :root {
+    --left: 244px;
+    --right: 288px;
+  }
+}
+
+@media (min-width: 1700px) {
+  :root {
+    --left: 312px;
+    --right: 368px;
+  }
+}
+
+/* A phone: two rows on top, the switch under the thumb, no columns. */
+@media (max-width: 800px) {
+  :root {
+    --left: 0px;
+    --right: 0px;
+    --top: calc(100px + env(safe-area-inset-top));
+    --bot: calc(68px + env(safe-area-inset-bottom));
+    --dock: 0px;
+  }
+}
+
+/* ─── The top bar ────────────────────────────────────────────────────────── */
+
+.fr-top {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  height: var(--top);
+  background: var(--bar);
+  border-bottom: 1px solid var(--edge-bar);
+  box-shadow: var(--lift-bar);
+}
+
+.fr-brand {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: var(--left);
+  min-width: 0;
+  padding: 0 14px;
+}
+
+.fr-brand > a {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--ink);
+  font: var(--w-name) var(--t-control) var(--font);
+  text-decoration: none;
+}
+
+.fr-switch-room {
+  flex: none;
+  width: 334px;
+}
+
+.fr-switch {
+  position: absolute;
+  left: calc(var(--left) + 12px);
+  top: 8px;
+  z-index: 8;
+  width: 310px;
+}
+
+.fr-do {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  width: var(--right);
+  padding-right: 12px;
+}
+
+.fr-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 12px 0 9px;
+  background: var(--control);
+  border: 1px solid var(--edge-control);
+  border-radius: var(--r-control);
+  box-shadow: var(--lift-control);
+  color: var(--ink);
+  font: var(--w-control) var(--t-base) var(--font);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.fr-btn:hover {
+  background: var(--control-hover);
+}
+
+.fr-btn:active {
+  transform: translateY(1px);
+}
+
+.fr-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--r-control);
+  color: var(--ink-2);
+}
+
+.fr-icon:hover,
+.fr-icon[aria-current="page"] {
+  background: var(--control-hover);
+  color: var(--ink);
+}
+
+/* ─── Columns, centre, strip ─────────────────────────────────────────────── */
+
+.fr-left,
+.fr-right {
+  position: absolute;
+  top: var(--top);
+  bottom: var(--bot);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  box-shadow: var(--lift-panel);
+}
+
+.fr-left {
+  left: 0;
+  width: var(--left);
+  border-right: 1px solid var(--edge-bar);
+}
+
+.fr-right {
+  right: 0;
+  width: var(--right);
+  border-left: 1px solid var(--edge-bar);
+}
+
+/* The map lies under the whole window; a page takes the centre and the right column. */
+.at-main {
+  position: absolute;
+  inset: 0;
+}
+
+.at-shell[data-page] .at-main {
+  inset: var(--top) 0 var(--bot) var(--left);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.fr-page {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.fr-dock {
+  position: absolute;
+  left: calc(var(--left) + 12px);
+  right: calc(var(--right) + 12px);
+  bottom: calc(var(--bot) + 12px);
+  z-index: 4;
+  height: var(--dock);
+  background: var(--tool);
+  border: 1px solid var(--edge-tool);
+  border-radius: var(--r-sheet);
+  box-shadow: var(--lift-tool);
+}
+
+/* ─── The state line ─────────────────────────────────────────────────────── */
+
+.fr-state {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  height: var(--bot);
+  padding: 0 14px;
+  overflow: hidden;
+  background: var(--bar-foot);
+  border-top: 1px solid var(--edge-bar);
+  color: var(--ink-2);
+  font: var(--w-quiet) var(--t-base) var(--font);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.fr-state b {
+  color: var(--ink);
+  font-weight: var(--w-control);
+}
+
+.fr-state > span:first-child:not(.fr-keys)::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 7px;
+  border-radius: 3px;
+  background: var(--keep);
+  vertical-align: 2px;
+}
+
+.fr-state > [data-bad]:first-child::before {
+  background: var(--fault);
+}
+
+.fr-state [data-bad] b {
+  color: var(--fault-text);
+}
+
+.fr-keys {
+  display: flex;
+  gap: 16px;
+  margin-left: auto;
+}
+
+@media (max-width: 1280px) {
+  .fr-store span {
+    display: none;
+  }
+
+  .fr-store {
+    width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+
+/* Between a phone and a small laptop the columns leave the bar little: the buttons give way to the field. */
+@media (max-width: 1280px) and (min-width: 801px) {
+  .fr-do {
+    width: auto;
+    padding-left: 12px;
+  }
+}
+
+@media (max-width: 1000px) and (min-width: 801px) {
+  .fr-switch {
+    width: 226px;
+  }
+
+  .fr-switch-room {
+    width: 250px;
+  }
+
+  .fr-keys {
+    display: none;
+  }
+}
+
+@media (max-width: 800px) {
+  .fr-top {
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 2px 4px;
+    padding: calc(4px + env(safe-area-inset-top)) 12px 8px;
+  }
+
+  .fr-brand {
+    flex: 1;
+    width: auto;
+    padding: 0;
+  }
+
+  .fr-switch-room {
+    display: none;
+  }
+
+  .fr-do {
+    width: auto;
+    gap: 0;
+    padding: 0;
+  }
+
+  .fr-store,
+  .fr-icon {
+    width: 44px;
+    height: 44px;
+  }
+
+  .fr-store {
+    background: none;
+    border: 0;
+    box-shadow: none;
+    color: var(--ink-2);
+  }
+
+  .fr-top .as-field {
+    order: 1;
+    flex: 0 0 100%;
+  }
+
+  .fr-switch {
+    left: 0;
+    right: 0;
+    top: auto;
+    bottom: 0;
+    width: auto;
+    height: var(--bot);
+    padding: 10px 12px env(safe-area-inset-bottom);
+    background: var(--bar-foot);
+    border-top: 1px solid var(--edge-bar);
+  }
+
+  .fr-state {
+    display: none;
+  }
+
+  /* The tree opens over the window and closes again with a choice. */
+  .fr-left {
+    z-index: 12;
+    width: 100%;
+    border: 0;
+    visibility: hidden;
+  }
+
+  .fr-left[data-open="true"] {
+    visibility: visible;
+  }
+
+  /* Only the list in it is there: the map above answers the finger. */
+  .fr-right {
+    left: 0;
+    width: auto;
+    background: none;
+    border: 0;
+    box-shadow: none;
+    pointer-events: none;
+  }
+
+  /* The strip has no room here, but the Time lens needs its slider: it stands on the list. */
+  .fr-dock {
+    display: none;
+  }
+
+  .fr-dock[data-lens="time"] {
+    display: block;
+    left: 12px;
+    right: 72px;
+    bottom: calc(var(--bot) + var(--list, 0px) + 12px);
+    height: auto;
+  }
+
+  /* The 3D view needs its height on a phone. */
+  .at-shell[data-view] .fr-right {
+    display: none;
+  }
+}

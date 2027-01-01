@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import MapSheet, { foldStreams, streamOf } from '../MapSheet.js';
-import SearchBar, { searchWithFallback } from '../SearchBar.js';
+import SearchBar, { searchWithFallback } from '../../ask/SearchBar.js';
 import { highlight } from '../../memory/MemoryRow.js';
 import { useMemoryStore, type MemoryRecord } from '../../../store/memoryStore.js';
 import { useNeuralStore } from '../../../store/neuralStore.js';
@@ -43,7 +43,7 @@ const mc = (status: string, overrides: Partial<MemoryRecord> = {}) =>
   memory({ type: 'episodic', source: 'mission-control', content: `[Mission Control] ${status} — task "x" finished.`, ...overrides });
 const reflection = (kind: string) => memory({ source: 'reflection', content: '# Trend Analysis', tags: `["reflection","reflection:${kind}"]` });
 
-const props = { loading: false, error: null, onRetry: vi.fn(), onLoadMore: vi.fn(), loadingMore: false, onStore: vi.fn(), onRegion: vi.fn() };
+const props = { loading: false, error: null, onRetry: vi.fn(), onLoadMore: vi.fn(), loadingMore: false, onRegion: vi.fn() };
 
 beforeEach(() => {
   seq = 0;
@@ -178,13 +178,6 @@ describe('MapSheet: Recent', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(onRetry).toHaveBeenCalled();
   });
-
-  it('offers Store a memory', () => {
-    const onStore = vi.fn();
-    render(<MapSheet {...props} onStore={onStore} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Store a memory' }));
-    expect(onStore).toHaveBeenCalled();
-  });
 });
 
 describe('MapSheet: Results', () => {
@@ -266,7 +259,7 @@ describe('SearchBar with the sheet', () => {
   function renderBoth() {
     return render(
       <>
-        <SearchBar onCommands={vi.fn()} />
+        <SearchBar />
         <MapSheet {...props} />
       </>
     );
