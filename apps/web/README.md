@@ -14,9 +14,17 @@ The Atlas dashboard provides a map of memories, search and recall, a memory
 sheet for inspection and editing, review queues, a timeline, insights, settings,
 and an onboarding guide for connecting an AI.
 
+Everything lives in one window: the top bar (project, switch, the one field,
+Store a memory, Settings), the tree on the left (what waits for you, projects,
+regions, code, reflections), the map in the centre with its list on the right
+and the days strip below, and a state line. The other screens open in the same
+frame. The switch beside the field turns the map between its two sides; click
+it, drag it, or press `V`. On a phone the switch is at the bottom and the tree
+opens from the project's name.
+
 Open **Code** at `#/code` to choose an indexed project, explore areas and imports, inspect file outlines, search for definitions and see callers, impact and linked memories. You can rename, merge, keep apart or reset areas. See [Code map](../../docs/CONFIGURATION.md#code-map) for indexing instructions.
 
-The Map switcher lazily loads **Sky** (a WebGL memory sky), **Landscape** (retention terrain with a Now / +7 / +30 / +90-day decay preview), **River** (braided history by region, with brush-to-zoom and region following) and **Pulse** (a read-only recall explanation of ranks, graph pulls, token budget and exclusions) using the `view` query parameter, for example `#/?view=sky`.
+The view buttons on the map lazily load **Sky** (a WebGL memory sky), **Landscape** (retention terrain with a Now / +7 / +30 / +90-day decay preview), **River** (braided history by region, with brush-to-zoom and region following) and **Pulse** (a read-only recall explanation of ranks, graph pulls, token budget and exclusions) using the `view` query parameter, for example `#/?view=sky`.
 
 ## Tech Stack
 
@@ -62,20 +70,71 @@ The built dashboard is served automatically by the Engram server at `http://loca
 ```
 src/
 ├── components/ui/      # Shared dialogs, error boundary and API-key gate
-├── features/           # Atlas screens and memory sheet
-├── shell/              # Navigation, routes, commands and colour mode
-├── styles/             # Atlas tokens, fonts and global interaction styles
+├── features/           # The map, its list, the tree, the days strip, the field, and every screen
+├── shell/              # The frame, the switch, routes, commands and colour mode
+├── styles/             # Tokens, fonts and global interaction styles
 ├── hooks/              # Real-time events and media-query subscriptions
 ├── lib/                # REST client, socket connection and formatting
 └── store/              # Shared memory, auth, analytics and graph state
 ```
 
+### The frame and who owns what
+
+`shell/Shell.tsx` puts the parts together and owns the shared loads.
+`shell/frame.css` owns where each part stands; a part never positions itself
+outside its slot and reads the frame's measures: `--left`, `--right`, `--top`,
+`--bot` (the bars and columns), `--dock` (the strip's height) and, on a phone,
+`--list` (how high the list stands). One folder, one stylesheet, one owner:
+
+| Part | Folder | Stylesheet | Props |
+|------|--------|------------|-------|
+| Centre: the map, its tools, the other views | `features/map/` | `map.css`, `views/*.css` | `MapView({ area })` |
+| Left: the tree | `features/tree/` | `tree.css` | `Tree({ onCommands, onDone })` |
+| Right: recent, results, regions | `features/list/` | `list.css` | `MapSheet({ loading, error, onRetry, onLoadMore, loadingMore, hasMore, onRegion })` |
+| Right, over it: the open memory | `features/memory/` | `memory.css` | `MemorySheet()` |
+| Under the map: days, the Time lens's slider | `features/days/` | `days.css` | `Days()` |
+| The field | `features/ask/` | `ask.css` | `SearchBar()` |
+| The answer an AI would get | `features/recall/` | `recall.css` | `RecallView({ onStore })` |
+| Review | `features/review/` | `review.css` | `ReviewView()` |
+| The other screens, each its own | `features/{timeline,insights,code,settings,onboarding}/` | same name | none, or `{ tab }` / `{ loading, onRefresh, onDone }` |
+| Palette and dialogs | `shell/CommandPalette.tsx`, `components/ui/` | `palette.css`, `ui.css` | |
+| The frame, the switch, shared buttons and menus | `shell/` | `frame.css`, `switch/switch.css`, `shell.css` | |
+
+The parts never import each other's components to talk. They share state:
+
+- `features/map/mapStore.ts`: `model`, `payload`, `lens`, `cutDays`, `regionId`
+  (set it anywhere and the map flies there), `panel`, `hoverId`, `focusId`,
+  `names`, `arrivals`.
+- `store/memoryStore.ts`: `records`, `searchQuery`, `searchResults`,
+  `weakerResults`, `projectFilter`, `hiddenIds`.
+- `store/neuralStore.ts`: `selectedNeuronId`, the open memory, kept in step with
+  `?m=` by the shell.
+- `features/review/queues.ts`: `summary`, the counts of what waits, and the
+  queues themselves.
+- `shell/switch/switchStore.ts`: `p` (0 on the first side, 1 on the second),
+  `to`, `dragging`, `place` (the map as it was left). `p` changes every frame
+  while the switch moves: read it with `useSwitch.subscribe`, or select only what
+  flips at its ends, so that React does not render for it.
+
+The switch's two sides are the entries of `shell/switch/sides.ts`: a word and a
+`?view=` value. To put another view on the second side, change its entry there,
+list its `?view=` value, and add the view to `VIEWS` in `features/map/MapView.tsx`.
+
+`area` is the part of the window that no bar, column or strip covers
+(`shell/frame.ts`). The map is drawn under the whole window and keeps what
+matters inside `area`.
+
 ## Colour mode
 
-Atlas uses `src/styles/tokens.css` as the source for colour, typography, spacing,
-radius and motion. Auto follows the system colour scheme; Light and Dark are
-explicit overrides. `src/shell/theme.ts` persists the choice and sets the
-`data-theme` attribute before React renders.
+`src/styles/tokens.css` is the source for colour, type, depth, spacing, radius
+and motion. A component names a face only as `--font` or `--font-mono`, a size
+with its line height as `--t-*`, a weight as `--w-*`, and the surface, edge and
+shadow of its level (bar, panel, tool, control, field) by token, so the look is
+changed in that one file. A hue has one meaning: blue is selected or asked now,
+green stays, red is disputed or dangerous; memory types are told by shape and
+brightness. Auto follows the system colour scheme; Light and Dark are explicit
+overrides. `src/shell/theme.ts` persists the choice and sets the `data-theme`
+attribute before React renders.
 
 ## API Integration
 
