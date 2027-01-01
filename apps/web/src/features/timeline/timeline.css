@@ -1,95 +1,90 @@
 /**
- * Timeline: days as stations down the page. The day names are set like places
- * on the map (expanded italic), times and counts in the condensed figures, and
- * the rows are the Map sheet's own rows. Values come from tokens.css.
+ * Timeline: the day stands on the ground at the left and stays in sight while
+ * its memories, the map list's own rows, pass on a panel beside it.
  */
 
 .tl-page {
   max-width: 1040px;
   margin: 0 auto;
-  padding: var(--s-4) var(--s-6) var(--s-12);
+  padding: 18px 24px 40px;
 }
 
 .tl-head {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: var(--s-6);
   flex-wrap: wrap;
-  padding-bottom: var(--s-4);
+  gap: 12px 24px;
+  padding-bottom: 18px;
+}
+
+.tl-head .at-display {
+  margin-bottom: 2px;
+  font: var(--w-name) var(--t-title) var(--font);
 }
 
 .tl-head .at-lede {
-  margin-bottom: 0;
+  max-width: 78ch;
+  margin: 0;
+  font: var(--w-quiet) var(--t-base) var(--font);
 }
 
 .tl-jump {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 600;
+  align-items: center;
+  gap: 10px;
   color: var(--ink-2);
+  font: var(--w-quiet) var(--t-base) var(--font);
 }
 
 .tl-jump-row {
   display: flex;
-  gap: var(--s-2);
+  gap: 6px;
 }
 
 .tl-jump input {
-  min-height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--rule);
+  height: 34px;
+  padding: 0 8px 0 10px;
+  background: var(--well);
+  border: 1px solid var(--edge-well);
   border-radius: var(--r-control);
-  background: var(--raised);
   color: var(--ink);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 560;
-  font-stretch: 87%;
+  font: var(--w-control) var(--t-base) var(--font);
   font-variant-numeric: tabular-nums;
-  color-scheme: inherit;
 }
 
 /* ─── Days ───────────────────────────────────────────────────────────────── */
 
 .tl-day {
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
-  border-top: 1px solid var(--rule);
+  grid-template-columns: 168px minmax(0, 1fr);
+  margin-bottom: 12px;
 }
 
 .tl-day-h {
   position: sticky;
   top: 0;
   align-self: start;
-  padding: 16px var(--s-4) 16px 0;
+  padding: 12px 16px 12px 0;
 }
 
 .tl-day-h h2 {
   margin: 0;
-  font-size: 17px;
-  font-weight: 560;
-  font-style: italic;
-  font-stretch: 125%;
-  letter-spacing: 0.02em;
-  line-height: 1.25;
+  font: var(--w-name) var(--t-head) var(--font);
 }
 
 .tl-day-h small {
-  display: block;
-  margin-top: 4px;
-  font-size: 13px;
-  font-weight: 560;
-  font-stretch: 75%;
+  color: var(--ink-2);
+  font: var(--w-quiet) var(--t-small) var(--font);
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.01em;
-  color: var(--ink-3);
 }
 
 .tl-rows {
-  border-left: 1px solid var(--rule);
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--edge-tool);
+  border-radius: var(--r-sheet);
+  overflow: hidden;
 }
 
 .tl-row {
@@ -98,50 +93,45 @@
   align-items: start;
 }
 
+.tl-row + .tl-row,
+.tl-row + .tl-fold,
+.tl-fold + .tl-row,
+.tl-fold + .tl-fold {
+  border-top: 1px solid var(--rule);
+}
+
 .tl-row > time,
 .tl-fold > button > time {
-  padding: 13px 0 0 var(--s-3);
-  font-size: 13px;
-  font-weight: 560;
-  font-stretch: 75%;
+  padding: 13px 0 0 16px;
+  color: var(--ink-2);
+  font: var(--w-quiet) var(--t-base) var(--font);
   font-variant-numeric: tabular-nums;
-  color: var(--ink-3);
 }
 
+/* The line between rows runs under the time too, so it is the grid row's. */
 .tl-row .mm-row {
   padding-left: 10px;
-}
-
-.tl-row:last-child .mm-row,
-.tl-fold:last-child {
   border-bottom: 0;
 }
 
 /* ─── A folded machine stream ────────────────────────────────────────────── */
 
-.tl-fold {
-  border-bottom: 1px solid var(--rule);
-}
-
 .tl-fold > button {
-  box-sizing: border-box;
   display: grid;
   grid-template-columns: 58px 38px minmax(0, 1fr) auto;
   align-items: start;
   width: 100%;
   padding: 0 14px 12px 0;
+  background: none;
   border: 0;
-  background: transparent;
   color: var(--ink);
-  font: inherit;
-  font-size: 14px;
+  font: var(--w-quiet) var(--t-control) var(--font);
   text-align: left;
   cursor: pointer;
-  transition: background-color var(--dur-hover) linear;
 }
 
 .tl-fold > button:hover {
-  background: var(--wash);
+  background: var(--wash-2);
 }
 
 .tl-fold > button:focus-visible {
@@ -150,7 +140,7 @@
 
 .tl-fold > button > svg {
   margin-top: 13px;
-  color: var(--ink-3);
+  color: var(--ink-2);
   transition: transform var(--dur-in) var(--ease-out);
 }
 
@@ -167,9 +157,9 @@
   width: 10px;
   height: 14px;
   margin-left: -6px;
-  border: 1.5px solid var(--ink-2);
+  background: var(--surface);
+  border: 1px solid var(--ink-2);
   border-radius: var(--r-mark);
-  background: var(--raised);
 }
 
 .tl-stack i:first-child {
@@ -178,28 +168,24 @@
 
 .tl-fold-t {
   min-width: 0;
-  padding-top: 11px;
+  padding-top: 12px;
 }
 
 .tl-fold-t b {
-  font-weight: 640;
+  font-weight: var(--w-control);
 }
 
 .tl-fold-t small {
   display: block;
   margin-top: 2px;
-  font-size: 12.5px;
-  color: var(--ink-3);
+  color: var(--ink-2);
+  font: var(--w-quiet) var(--t-small) var(--font);
 }
 
 .tl-fold-rows {
   border-top: 1px solid var(--rule);
-  background: var(--wash);
+  background: var(--wash-2);
   animation: tl-open var(--dur-in) var(--ease-out);
-}
-
-.tl-fold-rows .tl-row:last-child .mm-row {
-  border-bottom: 0;
 }
 
 @keyframes tl-open {
@@ -211,121 +197,93 @@
 
 /* ─── States and the end of the list ─────────────────────────────────────── */
 
-.tl-note {
-  padding: var(--s-5) 0 var(--s-5) 200px;
-}
-
-.tl-note p {
-  margin: 0 0 var(--s-3);
-  color: var(--fault-text);
-}
-
+.tl-note,
 .tl-more,
-.tl-end {
+.tl-end,
+.tl-empty {
+  margin: 0 0 0 168px;
+  padding: 10px 0;
+  color: var(--ink-2);
+  font: var(--w-quiet) var(--t-base) var(--font);
+  font-variant-numeric: tabular-nums;
+}
+
+.tl-more {
   display: flex;
   align-items: center;
-  gap: var(--s-3);
-  margin: 0;
-  padding: var(--s-4) 0 0 200px;
-  border-top: 1px solid var(--rule);
-  font-size: 13px;
-  font-stretch: 87%;
-  color: var(--ink-3);
+  gap: 12px;
 }
 
 .tl-more .mm-quiet {
   margin: 0;
 }
 
+.tl-note p {
+  margin: 0 0 12px;
+  color: var(--fault-text);
+}
+
 .tl-empty {
-  max-width: 46ch;
-  padding: var(--s-10) 0 var(--s-6) 200px;
-  border-top: 1px solid var(--rule);
+  padding: 20px 24px 24px;
+  background: var(--surface);
+  border: 1px solid var(--edge-tool);
+  border-radius: var(--r-sheet);
 }
 
 .tl-empty h2 {
-  margin: 0 0 var(--s-2);
-  font-size: 24px;
-  font-weight: 300;
-  font-style: italic;
-  font-stretch: 125%;
-  letter-spacing: -0.01em;
+  margin: 0 0 4px;
+  color: var(--ink);
+  font: var(--w-name) var(--t-title) var(--font);
+  letter-spacing: var(--track-title);
 }
 
 .tl-empty p {
-  margin: 0 0 var(--s-4);
-  font-size: 15px;
-  line-height: 1.5;
-  color: var(--ink-2);
+  margin: 0 0 16px;
+  font: var(--w-quiet) var(--t-control) var(--font);
 }
 
-@media (max-width: 720px) {
-  .tl-page {
-    padding: var(--s-2) 0 var(--s-10);
-  }
-
-  .tl-head {
-    padding: 0 var(--s-4) var(--s-4);
-  }
-
-  .tl-head .at-display {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-
-  .tl-jump {
-    width: 100%;
-  }
-
-  .tl-jump input {
-    min-width: 0;
-    flex: 1;
-  }
-
+@media (max-width: 1000px) {
   .tl-day {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /* Over its rows now, so it needs a ground of its own. */
   .tl-day-h {
     z-index: 1;
     display: flex;
     align-items: baseline;
-    justify-content: space-between;
-    padding: 10px var(--s-4);
+    gap: 10px;
+    padding: 10px 0 8px;
     background: var(--paper);
-    border-bottom: 1px solid var(--rule);
-  }
-
-  .tl-day-h small {
-    margin: 0;
-  }
-
-  .tl-rows {
-    border-left: 0;
-  }
-
-  .tl-row,
-  .tl-fold > button {
-    grid-template-columns: 50px minmax(0, 1fr);
-  }
-
-  .tl-fold > button {
-    grid-template-columns: 50px 38px minmax(0, 1fr) auto;
-  }
-
-  .tl-row > time,
-  .tl-fold > button > time {
-    padding-left: var(--s-4);
   }
 
   .tl-note,
   .tl-more,
   .tl-end,
   .tl-empty {
-    padding-left: var(--s-4);
-    padding-right: var(--s-4);
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 800px) {
+  .tl-page {
+    padding: 14px 12px 24px;
+  }
+
+  .tl-jump input {
+    height: 44px;
+  }
+
+  .tl-row {
+    grid-template-columns: 52px minmax(0, 1fr);
+  }
+
+  .tl-fold > button {
+    grid-template-columns: 52px 38px minmax(0, 1fr) auto;
+  }
+
+  .tl-row > time,
+  .tl-fold > button > time {
+    padding-left: 12px;
   }
 }
