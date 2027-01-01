@@ -243,7 +243,7 @@ interface Props {
 }
 
 /**
- * First run, over uncharted ground: connect a client, then wait, live, for
+ * First run, over empty ground: connect a client, then wait, live, for
  * the first memory it stores. From Settings, on a store that already holds
  * memories, the same steps wait for the next one instead.
  */
@@ -354,26 +354,24 @@ export default function Welcome({ loading, onRefresh, onDone }: Props) {
   );
 }
 
-/** Blank survey paper: a graticule, a dotted coast, a compass and the word for it. */
+/** The steps of one hill, from its foot up, each a little smaller and nearer the light. */
+const HILL = 'M-318 30C-330-58-232-92-176-152S-40-246 62-232 214-170 262-98 352 46 300 132 150 226 42 214-86 262-178 218-308 124-318 30Z';
+const STEPS = [1, 0.82, 0.63, 0.44, 0.25];
+
+/** The ground before any memory stands on it: two hills of the relief, empty. */
 function Uncharted() {
-  const lines: string[] = [];
-  for (let x = 40; x < 1280; x += 80) lines.push(`M${x} 0V800`);
-  for (let y = 40; y < 800; y += 80) lines.push(`M0 ${y}H1280`);
   return (
-    <svg className="wc-paper" viewBox="0 0 1280 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
-      <path className="wc-grat" d={lines.join('')} />
-      <path
-        className="wc-coast"
-        d="M110 690c60-40 40-120 120-150s150 30 210-20 40-150 140-170 170 50 230 10 60-120 150-110 120 90 110 160-80 110-40 170 120 70 110 120"
-      />
-      <g className="wc-rose" transform="translate(1170 690)">
-        <circle r="26" />
-        <path d="M0-36V36M-36 0H36" />
-        <path className="wc-needle" d="M0-22l5 22-5 22-5-22z" />
-      </g>
-      <text className="wc-word" x="150" y="660">
-        Uncharted
-      </text>
+    <svg className="wc-ground" viewBox="0 0 1170 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+      {[
+        { x: 190, y: 560, k: 1.25 },
+        { x: 1010, y: 190, k: 1 },
+      ].map((hill) => (
+        <g key={hill.x} transform={`translate(${hill.x} ${hill.y}) scale(${hill.k})`}>
+          {STEPS.map((size, i) => (
+            <path key={size} d={HILL} style={{ fill: `var(--terrain-${i + 2})` }} transform={`translate(${i * -14} ${i * -12}) scale(${size})`} />
+          ))}
+        </g>
+      ))}
     </svg>
   );
 }

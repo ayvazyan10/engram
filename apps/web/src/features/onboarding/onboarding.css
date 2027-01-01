@@ -1,109 +1,67 @@
 /**
- * Welcome: a floating card over blank survey paper (dir-a mock 5), and the
- * client picker it shares with Settings. Values come from tokens.css.
+ * Welcome: the steps on a panel over the empty relief, and the client picker
+ * it shares with Settings.
  */
 
 .wc-stage {
-  position: relative;
   flex: 1;
   min-width: 0;
   overflow-y: auto;
-  padding: var(--s-6) var(--s-6) var(--s-12);
+  padding: 24px;
 }
 
-.wc-paper {
+.wc-ground {
   position: fixed;
-  inset: 0 0 0 72px;
-  width: calc(100% - 72px);
-  height: 100%;
+  top: var(--top);
+  left: var(--left);
+  width: calc(100% - var(--left));
+  height: calc(100% - var(--top) - var(--bot));
+  opacity: 0.7;
   pointer-events: none;
 }
 
-.wc-grat {
-  fill: none;
-  stroke: var(--rule);
-  stroke-width: 1;
-  opacity: 0.55;
-}
-
-.wc-coast {
-  fill: none;
-  stroke: var(--contour);
-  stroke-width: 1.4;
-  stroke-dasharray: 3 6;
-}
-
-.wc-rose {
-  fill: none;
-  stroke: var(--ink-2);
-  stroke-width: 1.3;
-}
-
-.wc-rose path:first-of-type {
-  opacity: 0.5;
-}
-
-.wc-needle {
-  fill: var(--ink-2);
-  stroke: none;
-}
-
-.wc-word {
-  font-family: var(--font);
-  font-size: 14px;
-  font-style: italic;
-  font-weight: 500;
-  font-stretch: 125%;
-  letter-spacing: 0.04em;
-  fill: var(--ink-3);
+.wc-ground path {
+  stroke: var(--paper);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
 }
 
 .wc-card {
   position: relative;
-  max-width: 640px;
-  margin: var(--s-4) auto 0;
-  padding: var(--s-7) var(--s-8) var(--s-8);
-  background: var(--raised);
-  border: 1px solid var(--rule);
-  border-radius: var(--r-float);
-  box-shadow: var(--shadow);
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 24px 28px 28px;
+  background: var(--tool);
+  border: 1px solid var(--edge-tool);
+  border-radius: var(--r-sheet);
+  box-shadow: var(--lift-tool);
 }
 
 .wc-title {
   margin: 0;
-  font-size: 34px;
-  line-height: 1.05;
-  font-weight: 300;
-  font-style: italic;
-  font-stretch: 125%;
-  letter-spacing: -0.02em;
+  font: var(--w-name) var(--t-display) var(--font);
+  letter-spacing: var(--track-title);
 }
 
 .wc-lede {
-  margin: var(--s-3) 0 0;
-  max-width: 54ch;
-  font-size: 15px;
-  line-height: 1.55;
+  margin: 4px 0 0;
   color: var(--ink-2);
+  font: var(--w-quiet) var(--t-read) var(--font);
+  text-wrap: pretty;
 }
 
 .wc-steps {
-  margin: var(--s-6) 0 0;
+  margin: 20px 0 0;
   padding: 0;
   list-style: none;
 }
 
 .wc-steps > li {
   display: grid;
-  grid-template-columns: 26px minmax(0, 1fr);
-  gap: var(--s-3);
-  padding: var(--s-5) 0;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 12px;
+  padding: 18px 0;
   border-top: 1px solid var(--rule);
-}
-
-.wc-steps > li:first-child {
-  border-top: 0;
-  padding-top: 0;
 }
 
 .wc-steps > li:last-child {
@@ -111,10 +69,8 @@
 }
 
 .wc-steps h2 {
-  margin: 1px 0 var(--s-3);
-  font-size: 17px;
-  font-weight: 640;
-  letter-spacing: -0.005em;
+  margin: 2px 0 10px;
+  font: var(--w-name) var(--t-head) var(--font);
 }
 
 .wc-num {
@@ -122,28 +78,21 @@
   place-items: center;
   width: 24px;
   height: 24px;
-  border: 1px solid var(--ink-2);
-  border-radius: 50%;
-  font-size: 13px;
-  font-weight: 600;
-  font-stretch: 75%;
-  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--edge-control);
+  border-radius: 5px;
   color: var(--ink-2);
+  font: var(--w-name) var(--t-base) var(--font);
 }
 
 /* The first memory lands as a pin: the one arrival moment on this screen. */
 .wc-pin {
-  width: 26px;
   height: 34px;
   margin-top: -8px;
   border: 0;
-  border-radius: 0;
 }
 
 .wc-pin path {
   fill: var(--ink);
-  stroke: var(--raised);
-  stroke-width: 3;
 }
 
 .wc-pin circle {
@@ -155,10 +104,10 @@
 }
 
 .wc-arrived {
-  margin: 0 0 var(--s-4);
-  border: 1px solid var(--rule);
-  border-radius: var(--r-control);
+  margin: 0 0 14px;
   overflow: hidden;
+  border: 1px solid var(--edge-control);
+  border-radius: 7px;
   animation: wc-rise calc(260ms * var(--motion)) var(--ease-out) calc(80ms * var(--motion)) both;
 }
 
@@ -180,37 +129,38 @@
   }
 }
 
-.wc-p {
-  margin: -4px 0 var(--s-3);
-  font-size: 14px;
+.wc-p,
+.wc-wait {
   color: var(--ink-2);
+  font: var(--w-quiet) var(--t-control) var(--font);
+}
+
+.wc-p {
+  margin: -6px 0 12px;
 }
 
 .wc-wait {
   display: flex;
-  gap: var(--s-3);
+  gap: 14px;
   align-items: flex-start;
   margin: 0;
-  font-size: 14.5px;
-  line-height: 1.5;
-  color: var(--ink-2);
 }
 
 .wc-pulse {
   position: relative;
   flex: none;
-  width: 10px;
-  height: 10px;
-  margin: 6px 4px 0;
+  width: 8px;
+  height: 8px;
+  margin: 5px 0 0 5px;
   border-radius: 50%;
-  background: var(--ink);
+  background: var(--accent);
 }
 
 .wc-pulse::after {
-  content: '';
+  content: "";
   position: absolute;
   inset: -5px;
-  border: 1.5px solid var(--ink);
+  border: 1.5px solid var(--accent);
   border-radius: 50%;
   animation: wc-ping 1.8s var(--ease-out) infinite;
 }
@@ -242,136 +192,121 @@
 }
 
 .wc-clients button {
-  min-height: 32px;
-  padding: 0 12px;
-  border: 1px solid var(--rule);
+  min-height: 30px;
+  padding: 0 11px;
+  background: var(--control);
+  border: 1px solid var(--edge-control);
   border-radius: var(--r-control);
-  background: var(--raised);
+  box-shadow: var(--lift-control);
   color: var(--ink);
-  font: inherit;
-  font-size: 13.5px;
-  font-weight: 600;
+  font: var(--w-control) var(--t-base) var(--font);
   cursor: pointer;
-  transition: background-color var(--dur-hover) linear;
 }
 
 .wc-clients button:hover {
-  background: var(--wash);
+  background: var(--control-hover);
 }
 
 .wc-clients button[aria-selected="true"] {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--on-ink);
+  background: var(--accent-wash);
+  border-color: var(--accent-line);
 }
 
 .wc-panel {
-  margin-top: var(--s-4);
+  margin-top: 12px;
 }
 
 .wc-ways {
-  margin-bottom: var(--s-2);
+  margin-bottom: 10px;
 }
 
-.wc-connect .wc-note {
-  margin: 0 0 var(--s-3);
-  max-width: 60ch;
-  overflow-wrap: anywhere;
-  font-size: 13px;
-  line-height: 1.45;
+.wc-connect :is(.wc-note, .wc-where p) {
+  max-width: 78ch;
+  margin: 0 0 8px;
   color: var(--ink-2);
+  font: var(--w-quiet) var(--t-base) var(--font);
+  overflow-wrap: anywhere;
 }
 
 .wc-where {
   display: flex;
   align-items: flex-end;
-  gap: var(--s-3);
-  margin-bottom: var(--s-2);
+  gap: 12px;
 }
 
-.wc-connect .wc-where p {
+.wc-where p {
   flex: 1;
   min-width: 0;
-  max-width: none;
-  margin: 0;
-  font-size: 13.5px;
-  line-height: 1.45;
-  color: var(--ink-2);
 }
 
 .wc-where .at-btn {
   min-height: 30px;
-  font-size: 13px;
+  margin-bottom: 8px;
 }
 
 .wc-code {
   margin: 0;
-  padding: var(--s-3) 14px;
-  border: 1px solid var(--rule);
-  border-radius: var(--r-control);
-  background: var(--paper);
-  color: var(--ink);
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  line-height: 1.6;
+  padding: 10px 12px;
+  background: var(--well);
+  border: 1px solid var(--edge-well);
+  border-radius: 7px;
+  font: var(--w-quiet) var(--t-base) var(--font-mono);
+  line-height: 20px;
   /* Long paths and keys must fit the phone as well as prose. */
   overflow-wrap: anywhere;
   white-space: pre-wrap;
-  overflow-x: auto;
 }
 
 .wc-alert {
-  margin: var(--s-2) 0 0;
-  font-size: 13px;
+  margin: 8px 0 0;
   color: var(--fault-text);
+  font: var(--w-quiet) var(--t-base) var(--font);
 }
 
 .wc-facts {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--s-2) var(--s-8);
-  margin: var(--s-4) 0 0;
-  font-size: 12.5px;
-  color: var(--ink-3);
+  gap: 6px 32px;
+  margin: 12px 0 0;
+  color: var(--ink-2);
+  font: var(--w-quiet) var(--t-small) var(--font);
 }
 
 .wc-facts dd {
-  margin: 2px 0 0;
-  font-size: 13.5px;
-  font-weight: 600;
-  font-stretch: 87%;
+  margin: 0;
   color: var(--ink);
+  font: var(--w-control) var(--t-base) var(--font);
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 800px) {
   .wc-stage {
-    padding: 0 0 var(--s-10);
-  }
-
-  .wc-paper {
-    display: none;
+    padding: 12px;
   }
 
   .wc-card {
-    margin: 0;
-    padding: var(--s-7) var(--s-4) var(--s-6);
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-    background: var(--paper);
+    padding: 16px 14px 20px;
   }
 
   .wc-title {
-    font-size: 30px;
+    font: var(--w-name) var(--t-title) var(--font);
   }
 
-  .wc-where {
-    flex-direction: column;
-    align-items: stretch;
+  /* The number beside its heading only: the steps need the whole width. */
+  .wc-steps > li {
+    display: block;
+    position: relative;
   }
 
-  .wc-where .at-btn {
-    align-self: flex-start;
+  .wc-steps h2 {
+    padding-left: 34px;
+  }
+
+  .wc-num {
+    position: absolute;
+  }
+
+  .wc-pin {
+    margin-top: -6px;
   }
 }

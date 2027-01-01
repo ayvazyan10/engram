@@ -1,4 +1,4 @@
-/** The command palette (Ctrl+K). */
+/** The command palette (Ctrl+K): a tool over the dimmed window. */
 
 .at-pal-scrim {
   position: fixed;
@@ -7,7 +7,7 @@
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: 110px var(--s-4) var(--s-4);
+  padding: 96px 16px 16px;
   background: var(--scrim);
   animation: at-fade var(--dur-in) linear;
 }
@@ -18,10 +18,10 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--raised);
-  border: 1px solid var(--rule);
-  border-radius: 12px;
-  box-shadow: var(--shadow);
+  background: var(--tool);
+  border: 1px solid var(--edge-control);
+  border-radius: var(--r-sheet);
+  box-shadow: var(--lift-tool);
   animation: at-rise var(--dur-in) var(--ease-out);
 }
 
@@ -36,8 +36,8 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 54px;
-  padding: 0 var(--s-4);
+  height: 48px;
+  padding: 0 12px 0 15px;
   border-bottom: 1px solid var(--rule);
   color: var(--ink-2);
 }
@@ -45,21 +45,20 @@
 .at-pal-q input {
   flex: 1;
   min-width: 0;
+  height: 100%;
+  background: none;
   border: 0;
-  background: transparent;
   color: var(--ink);
-  font: inherit;
-  font-size: 17px;
-  outline: none;
+  font: var(--w-quiet) var(--t-read) var(--font);
 }
 
-.at-pal-q input:focus-visible {
-  /* The open palette is the focus; a ring around its one field is noise. */
+/* The open palette is the focus; a ring around its one field is noise. */
+.at-shell .at-pal-q input:focus-visible {
   outline: none;
 }
 
 .at-pal-q input::placeholder {
-  color: var(--ink-3);
+  color: var(--ink-2);
 }
 
 .at-pal [cmdk-list] {
@@ -70,21 +69,21 @@
 }
 
 .at-pal [cmdk-group-heading] {
-  padding: 10px 12px 4px;
-  font-size: 12.5px;
-  font-weight: 640;
-  color: var(--ink-3);
+  padding: 9px 10px 4px;
+  color: var(--ink-2);
+  font: var(--w-control) var(--t-small) var(--font);
 }
 
 .at-pal [cmdk-item] {
   display: flex;
   align-items: center;
-  gap: var(--s-3);
-  min-height: 42px;
-  padding: 0 12px;
-  border-radius: 7px;
+  gap: 10px;
+  min-height: 32px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: var(--r-control);
   color: var(--ink);
-  font-size: 14.5px;
+  font: var(--w-quiet) var(--t-base) var(--font);
   cursor: pointer;
   scroll-margin: 6px;
 }
@@ -94,8 +93,10 @@
   color: var(--ink-2);
 }
 
+/* What Enter does. */
 .at-pal [cmdk-item][data-selected="true"] {
-  background: var(--wash-2);
+  background: var(--accent-wash);
+  border-color: var(--accent-line);
 }
 
 .at-pal-label {
@@ -106,67 +107,51 @@
 }
 
 .at-pal-current {
+  flex: none;
   margin-left: auto;
-  font-size: 12.5px;
-  font-stretch: 87%;
-  color: var(--ink-3);
+  color: var(--ink-2);
+  font: var(--w-quiet) var(--t-small) var(--font);
 }
 
 .at-keys {
-  margin-left: auto;
+  flex: none;
   display: flex;
   gap: 4px;
+  margin-left: auto;
 }
 
 .at-pal-current + .at-keys {
-  margin-left: var(--s-2);
+  margin-left: 0;
 }
 
-.at-pal [cmdk-empty] {
-  padding: 14px 12px;
-  color: var(--ink-3);
-}
-
-/* Code results: the parts a name shares with the query, in Review's highlighter. */
-.at-pal mark {
-  background: color-mix(in srgb, #FFE45C 60%, transparent);
-  color: inherit;
-  border-radius: 2px;
-  box-shadow: inset 0 -1.5px 0 #FFE45C;
-  padding: 0 1px;
-}
-
-:root[data-theme="dark"] .at-pal mark {
-  background: rgba(232, 207, 58, 0.26);
-  box-shadow: inset 0 -1.5px 0 #E9CF4A;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .at-pal mark {
-    background: rgba(232, 207, 58, 0.26);
-    box-shadow: inset 0 -1.5px 0 #E9CF4A;
-  }
-}
-
-.at-pal-note {
-  padding: 4px 12px 6px;
-  font-size: 13.5px;
-  line-height: 1.5;
+.at-pal :is([cmdk-empty], .at-pal-note) {
+  padding: 10px;
   color: var(--ink-2);
+  font: var(--w-quiet) var(--t-base) var(--font);
 }
 
 .at-pal-note b {
   color: var(--ink);
-  font-weight: 640;
+  font-weight: var(--w-name);
+}
+
+/* The parts a name shares with what was typed. */
+.at-pal mark {
+  border-radius: 3px;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.at-pal-two {
+  padding: 5px 0 6px;
 }
 
 .at-pal-two em {
   display: block;
-  font-style: normal;
-  font-size: 12.5px;
-  color: var(--ink-3);
   overflow: hidden;
   text-overflow: ellipsis;
+  color: var(--ink-2);
+  font: var(--w-quiet) var(--t-small) var(--font);
 }
 
 @keyframes at-fade {
@@ -182,13 +167,17 @@
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 800px) {
   .at-pal-scrim {
-    padding-top: calc(var(--s-4) + env(safe-area-inset-top));
+    padding: calc(12px + env(safe-area-inset-top)) 12px 12px;
+  }
+
+  .at-pal [cmdk-item] {
+    min-height: 44px;
   }
 
   /* No keyboard to press them with. */
-  .at-pal kbd,
+  .at-shell .at-pal kbd,
   .at-keys {
     display: none;
   }

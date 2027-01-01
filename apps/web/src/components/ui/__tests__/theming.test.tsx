@@ -29,7 +29,7 @@ describe('Atlas shared surfaces', () => {
     const save = getComputedStyle(screen.getByRole('button', { name: /store memory/i }));
     expect(save.background).toBe('var(--ink)');
     expect(save.color).toBe('var(--on-ink)');
-    expect(getComputedStyle(screen.getByRole('textbox', { name: /what do you want/i })).backgroundColor).toBe('var(--raised)');
+    expect(getComputedStyle(screen.getByRole('textbox', { name: /what do you want/i })).backgroundColor).toBe('var(--well)');
   });
 
   it('StoreMemoryModal allows the global focus ring on every field', () => {
@@ -45,6 +45,6 @@ describe('Atlas shared surfaces', () => {
     const unlock = getComputedStyle(screen.getByRole('button', { name: /unlock/i }));
     expect(unlock.background).toBe('var(--ink)');
     expect(unlock.color).toBe('var(--on-ink)');
-    expect(getComputedStyle(screen.getByLabelText('API key')).backgroundColor).toBe('var(--raised)');
+    expect(getComputedStyle(screen.getByLabelText('API key')).backgroundColor).toBe('var(--well)');
   });
 });
