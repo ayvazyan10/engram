@@ -1,8 +1,7 @@
-/** The switch between the two sides of the map: a milled plate in a slot. Where it stands is frame.css. */
+/** The switch between the sides of the map: a milled plate in a slot. Where it stands is frame.css. */
 
 .sw {
   position: relative;
-  display: flex;
   height: 40px;
   padding: 0 3px;
   background: var(--slot);
@@ -18,9 +17,17 @@
   cursor: grabbing;
 }
 
+/* How wide each side is follows the plate: written as it moves. */
+.sw-row {
+  display: flex;
+  height: 100%;
+  contain: layout;
+}
+
 .sw button {
   position: relative;
-  flex: 1;
+  flex: none;
+  min-width: 0;
   height: 100%;
   padding: 0;
   border: 0;
@@ -43,20 +50,18 @@
 }
 
 .sw button:hover,
-.sw:not([data-away])[data-at="relief"] [data-side="relief"],
-.sw:not([data-away])[data-at="second"] [data-side="second"] {
+.sw:not([data-away]) [data-under] {
   color: var(--ink);
 }
 
-.sw:not([data-away])[data-at="relief"] [data-side="relief"],
-.sw:not([data-away])[data-at="second"] [data-side="second"] {
+.sw:not([data-away]) [data-under] {
   font-weight: var(--w-name);
 }
 
 .sw-plate,
 .sw-tile {
   position: absolute;
-  left: 0;
+  left: 3px;
   background: var(--plate);
   pointer-events: none;
   will-change: transform;
@@ -72,7 +77,7 @@
 
 /* Over the words: as the plate crosses, the drawing passes in front of them. */
 .sw-tile {
-  left: 1px;
+  left: 4px;
   top: 4px;
   bottom: 4px;
   width: 52px;
@@ -87,7 +92,7 @@
   background: var(--plate-press);
 }
 
-/* Beside the two sides the plate waits, unlit, where the reader came from. */
+/* Beside its sides the plate waits, unlit, where the reader came from. */
 .sw[data-away] .sw-plate {
   opacity: 0.5;
 }
@@ -108,8 +113,19 @@
   stroke-linejoin: round;
 }
 
-.sw-tile path:first-child {
+.sw-tile :is(path, circle) {
+  stroke-linecap: round;
+}
+
+.sw-axis {
+  fill: none;
   stroke: var(--ring-shore);
+}
+
+.sw-core,
+.sw-knot {
+  fill: var(--ring);
+  stroke: none;
 }
 
 /* The slot shows the focus of the side inside it. */
