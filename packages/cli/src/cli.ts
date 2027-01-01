@@ -42,7 +42,6 @@ import { B, D, G, C, R, Y, X, ok, fail, step, warn, detail } from './ui.js';
 import {
   reportSyncFailure, reportGlobalInstallFailure, reportInstallFailure,
 } from './reporters.js';
-import type { PgSyncClient } from '@engram-ai-memory/core';
 import type { EngramConfig } from './engramConfig.js';
 import { registerMapCommands } from './codemapCommands.js';
 import { modelHint, registerModelCommands } from './modelCommands.js';
@@ -839,7 +838,7 @@ cloudCmd
   });
 
 /** Work on the sync database itself, outside of a sync. */
-async function withSyncDatabase<T>(syncUrl: string, work: (client: PgSyncClient, encryptionKey?: string) => Promise<T>): Promise<T> {
+async function withSyncDatabase<T>(syncUrl: string, work: (client: import('@engram-ai-memory/core').PgSyncClient, encryptionKey?: string) => Promise<T>): Promise<T> {
   const { createPgSyncConnection, PgSyncClient } = await import('@engram-ai-memory/core');
   const { syncEncryptionKey } = await import('./syncOptions.js');
   const key = syncEncryptionKey();
