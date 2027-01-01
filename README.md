@@ -450,7 +450,7 @@ Install Node.js 22+ and use the [Claude Desktop JSON example](docs/INTEGRATIONS.
 | `ENGRAM_UPSTREAM` | `http://localhost:11434` | Proxy upstream URL. Overrides the legacy `OLLAMA_TARGET` |
 | `ENGRAM_API` | `http://localhost:4901` (proxy) | Engram API used by the proxy and local REST hooks. Hooks default to the configured server URL |
 | `ENGRAM_PROXY_HOST` | `127.0.0.1` | Ollama proxy bind address — **loopback only by default**. The proxy has no authentication, so a wider bind hands any peer on the network an endpoint that drives your GPU. |
-| `ENGRAM_MAX_BODY_BYTES` | `10485760` | Ceiling on a proxied request body; over it the proxy answers `413`. |
+| `ENGRAM_MAX_BODY_BYTES` | `10485760` | Ceiling on a buffered chat or generate request body (proxy). Over it the proxy answers `413`. Other paths pass through at any size. |
 | `ENGRAM_TOOL_RETRY` | `true` | Retry once when a model answers a tool-enabled user message in prose without calling a tool (proxy) |
 
 In `project` mode, inside a git repository stdio MCP scopes to the main repository's absolute top-level path, shared by its worktrees, and reads that project's memories plus global ones; outside a repository it uses `filter` scoped to the resolved current working directory, except at a filesystem root (`/` or a Windows drive root) or exactly the user's home directory, where the default is global memories only. Stdio MCP also falls back to global scope if its working directory has been deleted. `filter` scopes to `ENGRAM_NAMESPACE`, and `isolated` together with `ENGRAM_NAMESPACE` sets a fixed local namespace that rejects overrides and cross-namespace queries. `engram start` maps its `project` setting to `none` for the REST server and dashboard, so they see every project. Memories with a NULL namespace are global.
@@ -499,7 +499,7 @@ Use light or dark mode (or follow the system), open commands with **⌘K / Ctrl+
 
 ## Performance
 
-The first six figures and the previously reported 27–37× startup speedup are historical and **not reproduced on 0.18.1**. The embedding timing used the older `Xenova/all-MiniLM-L6-v2` model. No benchmark results, machine details or complete settings for these figures are checked in. Latency, throughput and total storage vary with workload and model. The dashboard row lists enforced build limits.
+The first six figures and the previously reported 27–37× startup speedup are historical and **not reproduced on 0.23.0**. The embedding timing used the older `Xenova/all-MiniLM-L6-v2` model. No benchmark results, machine details or complete settings for these figures are checked in. Latency, throughput and total storage vary with workload and model. The dashboard row lists enforced build limits.
 
 | Metric | Value | Approach |
 |---|---|---|

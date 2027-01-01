@@ -308,7 +308,7 @@ Fixed windows keyed by client address, on `/api/*` and `/mcp`. Static assets and
 
 Setting a tier's limit to `0` disables that tier. A non-numeric value falls back to the default.
 
-Answers carry `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` for the tier with the least left, except the recall stream. Exceeding a tier returns `429` with these headers for that tier, plus `Retry-After`.
+Answers carry `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` for the tier with the least left. Exceeding a tier returns `429` with these headers for that tier, plus `Retry-After`.
 
 ### Response headers
 
@@ -781,11 +781,11 @@ curl -sS http://localhost:4901/api/memory/batch \
   -d '{"memories":[{"content":"Example fact","type":"semantic"}]}'
 ```
 
-The batch endpoint embeds inputs in batches, then stores them in order so each record can deduplicate or link against earlier records. Each new memory and its auto-links commit together. A later failure can leave earlier records committed. The historical figure of 10,000+ records/sec for WAL-mode SQLite has no committed benchmark for this path and was not reproduced on 0.18.1.
+The batch endpoint embeds all inputs first, then stores them in order so each record can deduplicate or link against earlier records. Each new memory and its auto-links commit together. A later failure can leave earlier records committed. The historical figure of 10,000+ records/sec for WAL-mode SQLite has no committed benchmark for this path and was not reproduced on 0.23.0.
 
 ### Recall latency
 
-To investigate slow recall, compare your own measurements with your latency target. The earlier p99 < 100 ms figure was a target, with no recorded 0.18.1 result.
+To investigate slow recall, compare your own measurements with your latency target. The earlier p99 < 100 ms figure was a target, with no recorded 0.23.0 result.
 
 | Check | Command |
 |---|---|

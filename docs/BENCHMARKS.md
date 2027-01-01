@@ -10,7 +10,7 @@ for the top 10 memories. A question is a **hit at k** if any of the top-k
 memories belongs to one of the question's `answer_session_ids`.
 
 - Each conversation turn (`user:` or `assistant:`) is submitted as an episodic
-  memory with its `sessionId`. Batch storage can merge near-duplicates.
+  memory with its `sessionId`. Batch storage merges turns with the same text.
 - Abstention questions (`question_id` ending in `_abs`) are skipped, as in the
   LongMemEval paper.
 - Reported: recall@1, recall@5 and recall@10, overall and per `question_type`,

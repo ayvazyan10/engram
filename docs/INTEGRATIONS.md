@@ -119,7 +119,7 @@ Set `ENGRAM_SOURCE` to your client: `claude-code`, `cursor`, `codex`, `opencode`
 **Option B — local build**
 
 ```bash
-cd /path/to/neuralcore
+cd /path/to/engram
 pnpm install
 pnpm turbo run build --filter=@engram-ai-memory/mcp
 ```
@@ -129,7 +129,7 @@ pnpm turbo run build --filter=@engram-ai-memory/mcp
   "mcpServers": {
     "engram": {
       "command": "node",
-      "args": ["/path/to/neuralcore/packages/mcp/dist/server.js"],
+      "args": ["/path/to/engram/packages/mcp/dist/server.js"],
       "env": {
         "ENGRAM_DB_PATH": "~/.engram/engram.db",
         "ENGRAM_SOURCE": "claude-code"
@@ -258,7 +258,7 @@ Manual fallback in `~/.codex/config.toml`:
 ```toml
 [mcp_servers.engram]
 command = "node"
-args = ["/path/to/neuralcore/packages/mcp/dist/server.js"]
+args = ["/path/to/engram/packages/mcp/dist/server.js"]
 env = { "ENGRAM_DB_PATH" = "~/.engram/engram.db", "ENGRAM_SOURCE" = "codex", "ENGRAM_NAMESPACE_MODE" = "project" }
 ```
 
@@ -304,7 +304,7 @@ Manual fallback in `~/.config/opencode/opencode.json`:
   "mcp": {
     "engram": {
       "type": "local",
-      "command": ["node", "/path/to/neuralcore/packages/mcp/dist/server.js"],
+      "command": ["node", "/path/to/engram/packages/mcp/dist/server.js"],
       "environment": {
         "ENGRAM_DB_PATH": "~/.engram/engram.db",
         "ENGRAM_SOURCE": "opencode",
@@ -909,7 +909,7 @@ See the [engram.ayvazyan.pro Asterisk docs](https://engram.ayvazyan.pro/docs/ast
 
 ### Option A — MCP Server (recommended)
 
-Asterisk has full MCP client support. Its settings live in a database, so add Engram with `/mcp` or `asterisk web`, with these values:
+Asterisk has full MCP client support. Its settings live in a database, so add Engram in `asterisk web` under MCP servers, with these values. `/mcp add` works too, but has no field for `env`; Engram then uses `~/.engram/engram.db`:
 
 ```json
 {
@@ -918,7 +918,7 @@ Asterisk has full MCP client support. Its settings live in a database, so add En
       "name": "engram",
       "transport": "stdio",
       "command": "node",
-      "args": ["/path/to/neuralcore/packages/mcp/dist/server.js"],
+      "args": ["/path/to/engram/packages/mcp/dist/server.js"],
       "env": {
         "ENGRAM_DB_PATH": "/path/to/engram.db",
         "ENGRAM_SOURCE": "asterisk"
@@ -928,7 +928,7 @@ Asterisk has full MCP client support. Its settings live in a database, so add En
 }
 ```
 
-Restart Asterisk. The 15 base Engram tools in this example appear as `engram__store_memory`, `engram__recall_context`, etc. The agent can store and recall memories as part of normal conversation. Asterisk 0.7 also uses the server named `engram` to recall before a turn and to save after it by itself, so do not combine this option with the proxy of Option B: both would recall and save.
+Restart Asterisk. The 15 base Engram tools in this example appear as `engram__store_memory`, `engram__recall_context`, etc. The agent can store and recall memories as part of normal conversation. Asterisk 0.7.2 or newer also uses the server named `engram` to recall before a turn and to save after it by itself, so do not combine this option with the proxy of Option B: both would recall and save.
 
 If Engram is already configured for Claude Code, use the same `server.js` path and database — both tools share the same brain.
 

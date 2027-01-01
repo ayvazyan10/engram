@@ -223,7 +223,7 @@ GET /api/analytics?day=90
     "total": 7,
     "avgImportance": 0.5810046963955026,
     "byType": { "episodic": 1, "semantic": 6 },
-    "bySource": { "claude-code": 3, "consolidation": 3, "mission-control": 1 },
+    "bySource": { "claude-code": 3, "consolidation": 3, "my-app": 1 },
     "sourceCount": 3,
     "conceptCount": 6,
     "topConcepts": [
@@ -253,7 +253,7 @@ GET /api/analytics?day=90
 }
 ```
 
-*(`?days=1` on a 651-memory store, verbatim from the running server except for the two `concept` strings, which are real memory text and are withheld here. `topConcepts` returned six entries; two are shown.)*
+*(`?days=1` on a 651-memory store, from a running server. The two `concept` strings are real memory text and are withheld here, and one source is renamed. `topConcepts` returned six entries; two are shown.)*
 
 **`window`**
 
@@ -1081,7 +1081,7 @@ Check the status of embeddings on live memories in scope. `mixedEmbeddingModels`
 
 ### `POST /api/embeddings/re-embed`
 
-Re-generate existing embeddings for live memories in scope. Useful after switching embedding models.
+Re-generate existing embeddings for live memories in scope with the active model. Repairs vectors left from another model. To change the model, run [`engram model switch`](CONFIGURATION.md#move-existing-memories-to-another-model).
 
 **Request body**
 ```json
@@ -1769,7 +1769,7 @@ The only query parameter is optional `global=true`, which selects null-namespace
     {
       "id": "017a0632-0300-49f8-b49a-7c51037716a9",
       "type": "procedural",
-      "label": "good-stories.us W3 Total Cache purge after plugin edits",
+      "label": "Purge the CDN cache after a plugin edit",
       "importance": 0.8,
       "source": "claude-code",
       "accessCount": 8,
@@ -2027,7 +2027,7 @@ Get the active reflection configuration.
 
 ### `PUT /api/reflection/config`
 
-**Request body** — supply one or more fields from `GET`. `enabled` and `triggerOnDecay` are booleans. `storeCountThreshold` is an integer from 1–1000000 and `maxMemoriesToAnalyze` an integer from 1–100000. `minImportance` is a number from 0–1. `types` is a nonempty array of distinct reflection types.
+**Request body** — supply one or more fields from `GET`. `enabled` and `triggerOnDecay` are booleans. `storeCountThreshold` is an integer from 1–1000000 and `maxMemoriesToAnalyze` an integer from 1–10000. `minImportance` is a number from 0–1. `types` is a nonempty array of distinct reflection types.
 
 **Response `200`** — the updated config. Unknown fields, an empty object or invalid values return `400`.
 
