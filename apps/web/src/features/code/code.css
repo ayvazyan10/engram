@@ -611,19 +611,3 @@
 .cd-key .cd-ring {
   margin: 0 -3px 0 8px;
 }
-
-/* ─── Narrower desktops: the area keeps its files, the file opens on its own page ─ */
-
-@media (max-width: 1180px) {
-  .cd-area {
-    grid-template-columns: 240px minmax(0, 1fr);
-  }
-
-  .cd-area > .cd-insp {
-    display: none;
-  }
-
-  .cd-find {
-    width: 240px;
-  }
-}

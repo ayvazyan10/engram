@@ -2,8 +2,8 @@ import type { ReactNode } from 'react';
 import { keyOf } from '../../lib/keys.js';
 import type { CodeHit, CodeLayer, CodeMemoryRef } from '../../lib/api.js';
 
-/** Below this the page shows one column at a time, as code-phone.css lays it out. */
-export const NARROW = '(max-width: 1000px)';
+/** A phone shows one thing at a time, as code-phone.css lays it out. */
+export const NARROW = '(max-width: 800px)';
 
 /** Shade steps on Atlas's ordinal ramp (half of the first step, then heat 1–4): 0 is blank. */
 export function shade(n: number): number {

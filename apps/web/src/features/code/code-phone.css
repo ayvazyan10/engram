@@ -1,4 +1,20 @@
-/* ─── Where three columns do not fit: one after the other (see NARROW in parts.tsx) ─ */
+/* ─── Narrower desktops: the chosen file is one click away on its own page ─ */
+
+@media (max-width: 1180px) {
+  .cd-area {
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
+
+  .cd-area > .cd-insp {
+    display: none;
+  }
+
+  .cd-find {
+    width: 240px;
+  }
+}
+
+/* ─── A small window: the right column goes under the page ───────────────── */
 
 @media (max-width: 1000px) {
   .cd,
@@ -14,6 +30,29 @@
     overflow: visible;
   }
 
+  .cd-insp {
+    overflow: visible;
+    border-left: 0;
+    border-top: 1px solid var(--edge-bar);
+  }
+
+  .cd-side {
+    border-right: 0;
+  }
+
+  .cd-outline {
+    height: 60vh;
+  }
+
+  /* No room to search in place: the answer replaces the table. */
+  .cd-ov[data-searching] .cd-ov-body {
+    display: none;
+  }
+}
+
+/* ─── Phone: one thing at a time (NARROW in parts.tsx) ───────────────────── */
+
+@media (max-width: 800px) {
   .cd-head {
     grid-template-columns: minmax(0, 1fr);
     gap: 4px;
@@ -29,6 +68,7 @@
     margin-top: 6px;
   }
 
+  .cd-barmeta,
   .cd-find kbd,
   .cd-foot,
   .cd-mx,
@@ -49,15 +89,8 @@
     display: none;
   }
 
-  /* No room to search in place: the answer replaces the table. */
   .cd-ov[data-searching] > .cd-insp {
     display: block;
-    border-left: 0;
-    border-top: 1px solid var(--edge-bar);
-  }
-
-  .cd-ov[data-searching] .cd-ov-body {
-    display: none;
   }
 
   .cd-tbl-wrap {
@@ -102,7 +135,6 @@
 
   .cd-side {
     padding: 8px 12px 12px;
-    border-right: 0;
   }
 
   .cd-ft thead,
@@ -123,6 +155,7 @@
 
   .cd-outline {
     display: block;
+    height: auto;
     padding: 0 12px 20px;
   }
 
@@ -163,11 +196,5 @@
 
   .cd-tabs + [role="tabpanel"] .cd-memrow {
     padding-inline: 0;
-  }
-}
-
-@media (max-width: 800px) {
-  .cd-barmeta {
-    display: none;
   }
 }
