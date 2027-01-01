@@ -75,7 +75,7 @@ MCP has 15 base tools. `ENGRAM_ADMIN_TOOLS=1` adds 11 and `ENGRAM_CODEMAP=1` ind
 ## Monorepo structure
 
 ```
-neuralCore/
+engram/
 ├── packages/
 │   ├── core/               @engram-ai-memory/core      — The Brain
 │   ├── mcp/                @engram-ai-memory/mcp       — Stdio server and shared MCP tools
@@ -413,9 +413,9 @@ Always:
 ```bash
 # 1. Update packages/core/src/db/schema.ts and runSqliteMigrations() in db/adapter.ts
 # 2. Generate tooling SQL for schema-parity checks
-pnpm db:generate
+pnpm --filter @engram-ai-memory/core db:generate
 
 # 3. Review the generated SQL in packages/core/src/db/migrations/
 # 4. Apply it to a fresh tooling database (runtime upgrades run on connection open)
-ENGRAM_DB_PATH="$(mktemp)" pnpm db:migrate
+ENGRAM_DB_PATH="$(mktemp)" pnpm --filter @engram-ai-memory/core db:migrate
 ```

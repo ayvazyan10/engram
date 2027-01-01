@@ -44,8 +44,9 @@ services:
       ENGRAM_DB_PATH: /data/engram.db
       NODE_ENV: production
       # Hostnames this API may be addressed by (DNS-rebinding defense). IP
-      # literals and localhost are always allowed; 'api' is the name the web
-      # container's proxy uses. Add your own hostname here when putting this
+      # literals and localhost are always allowed; 'api' is the name of this
+      # service for other containers. The web container's proxy passes on the
+      # host name the browser used. Add your own hostname here when putting this
       # behind a reverse proxy, or set '*' to turn the check off.
       ENGRAM_ALLOWED_HOSTS: localhost,127.0.0.1,api
       # Shared secret for the REST API and the WebSocket handshake. Deliberately
