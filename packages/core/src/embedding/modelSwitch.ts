@@ -136,7 +136,8 @@ async function stayInBackground(): Promise<void> {
   // Before the model loads: its thread takes over the priority.
   os.setPriority(os.constants.priority.PRIORITY_LOW);
   // The thread count is fixed when a session is created, and the bundled runtime passes none.
-  const { InferenceSession } = (await import('onnxruntime-node')).default;
+  const runtime = await import('onnxruntime-node');
+  const { InferenceSession } = runtime.default ?? runtime; // As in Embedder.ts.
   const create = InferenceSession.create.bind(InferenceSession);
   const oneThread = { intraOpNumThreads: 1, interOpNumThreads: 1 };
   Object.assign(InferenceSession, {

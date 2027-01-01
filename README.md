@@ -478,8 +478,7 @@ This is a summary. [docs/CONFIGURATION.md](docs/CONFIGURATION.md) has the full l
 
 ```bash
 # Load demo memories with knowledge graph connections
-# (the script runs with the earlier default model)
-(cd packages/core && ENGRAM_EMBEDDING_MODEL=Xenova/paraphrase-multilingual-MiniLM-L12-v2 npx tsx scripts/demo.ts)
+(cd packages/core && npx tsx scripts/demo.ts)
 
 # From the repo root, serve the seeded database with the built API and dashboard
 ENGRAM_DB_PATH="$PWD/packages/core/engram.db" node apps/server/dist/index.js

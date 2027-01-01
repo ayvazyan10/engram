@@ -15,8 +15,8 @@ anything here:
   nothing there reads it.
 - **Not applied at runtime.** `src/db/pg/migrate.ts` reads the **Postgres**
   migrations. The SQLite parity test applies this folder's SQL to its own test
-  database. CI also calls `pnpm db:generate && pnpm db:migrate`, but these root
-  scripts do not reach drizzle-kit with pnpm 9: they do nothing and exit 0.
+  database. CI also runs `pnpm db:generate && pnpm db:migrate` against a
+  throwaway `/tmp` file.
 
 ## Why the folder exists at all
 

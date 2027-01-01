@@ -75,8 +75,6 @@ ENGRAM_SYNC_URL=postgres://user:pass@host/db?sslmode=require \
   node apps/server/dist/index.js
 ```
 
-**Smithery** — the [launcher](INTEGRATIONS.md#smithery-stdio-launcher-for-mcp-clients) accepts `syncUrl` and `syncMode`.
-
 Repeat step 2–3 on every device you want in the mesh, pointing at the **same** Postgres database. They'll start converging on the next sync cycle.
 
 ---

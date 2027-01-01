@@ -147,7 +147,7 @@ export function getDatabase(configOrPath?: AdapterConfig | string): DatabaseConn
       [
         'PostgreSQL as a primary backend is not supported.',
         'For multi-device sync, use ENGRAM_SYNC_URL instead.',
-        'See: https://github.com/AiondaDotCom/neuralCore/blob/master/docs/CLOUD-SYNC.md',
+        'See: https://github.com/ayvazyan10/engram/blob/master/docs/CLOUD-SYNC.md',
       ].join('\n')
     );
   }

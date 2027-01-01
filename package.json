@@ -10,8 +10,8 @@
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "e2e": "turbo run e2e",
-    "db:generate": "pnpm --filter @engram-ai-memory/core drizzle-kit generate",
-    "db:migrate": "pnpm --filter @engram-ai-memory/core drizzle-kit migrate",
+    "db:generate": "pnpm --filter @engram-ai-memory/core db:generate",
+    "db:migrate": "pnpm --filter @engram-ai-memory/core db:migrate",
     "clean": "turbo run clean && rm -rf node_modules",
     "test:coverage": "turbo run test:coverage"
   },

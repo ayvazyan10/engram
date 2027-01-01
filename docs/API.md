@@ -1614,7 +1614,7 @@ Unknown query parameters and invalid values return `400`. In isolated mode `glob
   "nodes": [{
     "id": "memory-id", "x": 0.2, "y": -0.3,
     "type": "semantic", "importance": 0.7, "retention": 0.42,
-    "protected": false, "createdAt": "2026-10-18T12:00:00.000Z",
+    "protected": true, "createdAt": "2026-10-18T12:00:00.000Z",
     "lastAccessedAt": null, "namespace": null, "source": "rest-api",
     "isReflection": false, "regionId": "memory-id",
     "degree": 0, "contradictCount": 0, "label": "Database connections"

@@ -150,7 +150,8 @@ async function loadDefaultModel(cacheDir: string) {
   const readJson = async (file: string) => JSON.parse(await fs.promises.readFile(await download(file), 'utf8'));
 
   const { Tokenizer } = await import('#tokenizers');
-  const { InferenceSession, Tensor } = (await import('onnxruntime-node')).default;
+  const runtime = await import('onnxruntime-node');
+  const { InferenceSession, Tensor } = runtime.default ?? runtime; // tsx, which runs the scripts from source, gives no default.
   const tokenizer = new Tokenizer(await readJson('tokenizer.json'), await readJson('tokenizer_config.json'));
   const session = await InferenceSession.create(await download('onnx/model.onnx'));
 

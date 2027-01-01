@@ -3,7 +3,7 @@
 Engram exposes multiple integration surfaces:
 
 1. **MCP Server** — for any MCP-compatible AI client (Claude Code, Cursor, Windsurf, Cline) with 15 base tools and optional admin and code-map tools
-2. **Smithery** — stdio launcher for MCP clients
+2. **Smithery** — description of a stdio launcher (`smithery.yaml`), not listed there at present
 3. **REST API** — for everything else (Ollama, custom apps, 70 REST method/path pairs under `/api`)
 4. **CLI** — terminal workflows and scripting
 5. **Webhooks** — push notifications to external systems on memory events
@@ -13,7 +13,7 @@ Engram exposes multiple integration surfaces:
 
 ## Smithery (stdio launcher for MCP clients)
 
-The Smithery launcher accepts `dbPath`, `namespace`, `namespaceMode` (`none` by default, `filter` or `isolated`), `embeddingModel`, `syncUrl` and `syncMode` (`auto` by default, `manual` or `off`). It runs `npx -y -p @engram-ai-memory/mcp@latest engram-mcp`. Choose `filter` with a namespace for a scoped connection. For manual setup use the [Claude Desktop example](#claude-desktop).
+Engram is not listed on Smithery at present. Use the [Claude Desktop example](#claude-desktop) instead. `smithery.yaml` in the repository still describes the launcher: it accepts `dbPath`, `namespace`, `namespaceMode` (`none` by default, `filter` or `isolated`), `embeddingModel`, `syncUrl` and `syncMode` (`auto` by default, `manual` or `off`). It runs `npx -y -p @engram-ai-memory/mcp@latest engram-mcp`. Choose `filter` with a namespace for a scoped connection.
 
 ---
 
@@ -928,7 +928,7 @@ Asterisk has full MCP client support. Its settings live in a database, so add En
 }
 ```
 
-Restart Asterisk. The 15 base Engram tools in this example appear as `engram__store_memory`, `engram__recall_context`, etc. The agent can store and recall memories as part of normal conversation.
+Restart Asterisk. The 15 base Engram tools in this example appear as `engram__store_memory`, `engram__recall_context`, etc. The agent can store and recall memories as part of normal conversation. Asterisk 0.7 also uses the server named `engram` to recall before a turn and to save after it by itself, so do not combine this option with the proxy of Option B: both would recall and save.
 
 If Engram is already configured for Claude Code, use the same `server.js` path and database — both tools share the same brain.
 
@@ -940,7 +940,8 @@ If Asterisk uses Ollama for its model, point it at the Engram Ollama proxy inste
 {
   "provider": "openai-compatible",
   "openaiCompatible": {
-    "baseUrl": "http://localhost:11435/v1"
+    "baseUrl": "http://localhost:11435/v1",
+    "model": "qwen3:14b"
   }
 }
 ```

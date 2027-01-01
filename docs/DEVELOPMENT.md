@@ -107,8 +107,7 @@ The Vite dev server proxies `/api` → `localhost:4901` and `/socket.io` → `lo
 
 ```bash
 cd packages/core
-# The script runs with the earlier default model.
-ENGRAM_EMBEDDING_MODEL=Xenova/paraphrase-multilingual-MiniLM-L12-v2 npx tsx scripts/demo.ts
+npx tsx scripts/demo.ts
 ```
 
 The script writes demo memories and graph connections to `packages/core/engram.db` and prints the resulting memory counts. To view them, start the server with `ENGRAM_DB_PATH="$PWD/packages/core/engram.db"` from the repository root.
@@ -275,7 +274,7 @@ GitHub Actions workflows in `.github/workflows/`:
 
 | Workflow | Trigger | Steps |
 |---|---|---|
-| `ci.yml` | any branch push / PR targeting `master` | install → typecheck → lint → build → generate/apply SQLite migrations (calls root scripts that do nothing with pnpm 9) → cache or fetch embedding models → coverage with PostgreSQL 16 |
+| `ci.yml` | any branch push / PR targeting `master` | install → typecheck → lint → build → generate/apply SQLite migrations → cache or fetch embedding models → coverage with PostgreSQL 16 |
 | `release.yml` | push tag `v*` or manual dispatch | require `NPM_TOKEN`, install, build and verify package names. Tag runs publish missing versions of core, mcp, cli and vis. Tag runs create or update the GitHub release with changelog notes. |
 
 The v0.23.0 tag ships core, mcp and cli at 0.23.0. The publish loop checks each package’s own version, including vis at 0.5.1. Publish the npm packages before a changed plugin reaches the default branch: its hooks run the `@latest` package, and an older one does not know `ENGRAM_CWD` and would file sessions as global memories.

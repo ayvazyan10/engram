@@ -7,6 +7,17 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- The demo script of the repository (`npx tsx scripts/demo.ts`) works with the new search model. It stopped in 0.23.0. Installed versions were not affected.
+- `pnpm db:generate` and `pnpm db:migrate` in the repository root do their work again. They did nothing and reported success, also in CI.
+- The error for `ENGRAM_DATABASE=postgresql` links to the cloud sync guide of this repository.
+- README, guides and package pages match 0.23.0. The Smithery links are gone, because Engram is not listed there at present.
+
+---
+
 ## [0.23.0] — 2027-01-01
 
 Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.23.0. `@engram-ai-memory/vis` stays at 0.5.1. Private workspace versions unchanged.
