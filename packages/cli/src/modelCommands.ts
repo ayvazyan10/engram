@@ -216,7 +216,7 @@ async function reportCloud(syncUrl: string, model: string): Promise<void> {
     }
   } catch (err) {
     warn(`Cloud sync not checked: ${message(err)}`);
-    console.log(`  When it is reachable, run ${C}engram cloud sync${X}. If it reports another model, run ${C}engram cloud sync --re-embed${X}.`);
+    console.log(`  When it is reachable, run ${C}engram cloud sync${X}. If it uses another model, the message says what to do.`);
     return;
   }
   if (cloudModel === null) return; // Empty: the first sync decides.
@@ -227,6 +227,7 @@ async function reportCloud(syncUrl: string, model: string): Promise<void> {
     '2. On this computer: engram cloud sync --re-embed',
     `3. On every other computer: engram model switch ${model}`,
     '   It takes the finished vectors from the sync database.',
+    `Or keep this computer on the model of the others: engram model switch ${cloudModel}`,
   ]);
 }
 
