@@ -438,7 +438,7 @@ export class PgSyncClient {
         // can legitimately lose the upsert and then pull the migrated row.
         const mixed = result.rows.find((row) => row.embedding_model !== null && row.embedding_model !== model);
         if (mixed) throw new Error(`Embedding model mismatch for memory ${mixed.id}: expected "${model}", found "${mixed.embedding_model}". `
-          + `Run "engram model switch ${model}" here, which also repairs single memories. ${UNFINISHED_MOVE}`);
+          + `Run "engram model switch" here with the model that "engram model" shows as in use. It also repairs single memories. ${UNFINISHED_MOVE}`);
       }
       await client.query('COMMIT');
       return result;

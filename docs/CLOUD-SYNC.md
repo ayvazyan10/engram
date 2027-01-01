@@ -137,7 +137,7 @@ The MCP admin tool `re_embed` (`ENGRAM_ADMIN_TOOLS=1`) and REST `POST /api/embed
 3. On the same computer, run `engram cloud sync --re-embed`. First the sync database takes the new model, then the command sends the finished vectors and calculates only those of memories that another computer changed meanwhile. If it is interrupted, no memory is lost: run the same command again on this computer.
 4. On every other computer, run `engram model switch <model>` with the same model. It takes the finished vectors from the sync database and calculates only what was not synced yet. Then sync goes on by itself.
 
-From step 3 until step 4, the other computers pause their sync and report the mismatch, also those with an older Engram. They go on searching and saving with their own vectors, and send what they saved after step 4. Each of them then sends everything once more and logs that Postgres was moved to another search model. That is expected.
+From step 3 until step 4, the other computers pause their sync and report the mismatch, also those with an older Engram. The message of an older Engram advises `engram cloud sync --re-embed`. Do not run it there: it would move everything back and can lose a correction that was not sent yet. Update Engram on that computer, then do step 4. Until then they go on searching and saving with their own vectors, and send what they saved after step 4. Each of them then sends everything once more and logs that Postgres was moved to another search model. That is expected.
 
 For an encrypted sync database, set the usual `ENGRAM_SYNC_ENCRYPTION_KEY` in the terminal for all of these commands.
 

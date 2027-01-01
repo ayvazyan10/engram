@@ -68,8 +68,10 @@ function clientTargets(home: string): Extract<McpClientTarget, { kind: 'file' }>
 }
 
 /** When a core that runs every model came to this place, or undefined for an older one. Not its last change: each build writes the file again. */
-const currentSince = (core: string): number | undefined =>
-  fs.statSync(path.join(path.dirname(core), 'embedding', 'tokenizers.mjs'), { throwIfNoEntry: false })?.birthtimeMs;
+const currentSince = (core: string): number | undefined => {
+  const file = fs.statSync(path.join(path.dirname(core), 'embedding', 'tokenizers.mjs'), { throwIfNoEntry: false });
+  return file && (file.birthtimeMs || file.mtimeMs); // Some file systems, such as Windows drives in WSL, keep no creation date.
+};
 
 const shortPath = (file: string, home: string): string => file.startsWith(home + path.sep) ? `~${file.slice(home.length)}` : file;
 
@@ -150,7 +152,7 @@ export function storeUsers(model: string, { dbPath, repoPath }: Pick<EngramConfi
   const programs = processesUsing(dbPath);
   for (const program of programs ?? []) {
     const pin = startedWith(program.pid)?.[PIN];
-    if (other(pin)) { group(`Started with ${PIN}=${pin}. Remove it where it is set (an MCP config of the app or the project, a service), then restart:`, program); continue; }
+    if (other(pin)) { group(`Started with ${PIN}=${pin}. Restart. If this comes again, remove the variable where it is set (an MCP config of the app or the project, a service):`, program); continue; }
     if (anyVersion) continue;
     const core = coreOf(program.args, program.cwd);
     if (!core) { unknown.push(program); continue; }
@@ -306,7 +308,7 @@ async function switchModel(target: string | undefined, { loadConfig, saveConfig,
       return;
     }
     process.removeListener('SIGINT', stop);
-    process.on('SIGINT', finishing);
+    process.once('SIGINT', finishing); // A second Ctrl+C ends it.
     ok(`${changed} memories now use ${model}.`);
 
     // The server follows with its next search. Ask for one, so that a server that cannot is noticed now.

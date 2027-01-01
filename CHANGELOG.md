@@ -19,7 +19,7 @@ engram model switch   # or: npx -y @engram-ai-memory/cli@latest model switch
 
 `engram update` from 0.22.2 or earlier does not mention this yet. Search goes on meanwhile, a few thousand memories can take half an hour or more, and you can stop and go on later. `engram model switch <old model>` goes back in seconds. Nothing else needs it: you can also stay on your model.
 
-**With cloud sync:** update Engram on every computer first, then follow [the order of steps](docs/CLOUD-SYNC.md#5-embedding-model-compatibility). `engram cloud sync --re-embed` moves the sync database, and with it all computers.
+**With cloud sync:** update Engram on every computer first, then follow [the order of steps](docs/CLOUD-SYNC.md#5-embedding-model-compatibility). `engram cloud sync --re-embed` moves the sync database, and with it all computers. An older Engram on another computer may then advise to run `engram cloud sync --re-embed` there. Do not: it would move everything back and can lose a correction. Update Engram there, then run `engram model switch`.
 
 **If you once set `ENGRAM_EMBEDDING_MODEL`** in an AI app, a project's `.mcp.json` or a service, remove it there. That program would find no memories after the change.
 

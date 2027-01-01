@@ -296,7 +296,7 @@ describe('storeUsers', () => {
       const since = '\\d+ \\w+,? \\d\\d:\\d\\d';
       const sessions = `Claude Code: 7 running, the oldest since ${since}, in ~/projects/a, ~/projects/b, ~/projects/c, ~/projects/d, ~/projects/e and 1 more folders`;
       const http = `Engram server: PID ${server}, since ${since}. Restart it with engram stop and engram start, or through its service.`;
-      const fixedOne = `Started with ENGRAM_EMBEDDING_MODEL=${OLD}. Remove it where it is set .*, then restart:\n +Claude Code: PID ${fixed}, since ${since}, in ~/projects/g`;
+      const fixedOne = `Started with ENGRAM_EMBEDDING_MODEL=${OLD}. Restart. If this comes again, remove the variable .*:\n +Claude Code: PID ${fixed}, since ${since}, in ~/projects/g`;
       const check = ({ obstacles: found, unknown }: ReturnType<typeof storeUsers>, ...expected: string[]) => {
         expect(found).toHaveLength(expected.length);
         for (const [i, pattern] of expected.entries()) expect(found[i]).toMatch(new RegExp(`^${pattern}$`));
