@@ -24,7 +24,7 @@ import { syncRepo, nonInteractiveEnv } from './gitUpdate.js';
 import { currentGlobalPrefix, globalInstallCommand } from './globalInstall.js';
 import {
   defaultConfig, normalizeConfig, isConfigKey, parseConfigValue, applyDbPathEnv, CONFIG_KEYS,
-  serverNamespaceMode,
+  serverNamespaceMode, disablesSyncTls,
 } from './engramConfig.js';
 import { stopProcess, describeStopOutcome } from './stopServer.js';
 import {
@@ -44,6 +44,7 @@ import {
 } from './reporters.js';
 import type { EngramConfig } from './engramConfig.js';
 import { registerMapCommands } from './codemapCommands.js';
+import { modelHint, registerModelCommands } from './modelCommands.js';
 import { registerNightlyCommands, setupNightly } from './nightly.js';
 
 // ─── Config & State ──────────────────────────────────────────────────────────
@@ -108,11 +109,6 @@ function saveConfig(config: EngramConfig): void {
 
 function getApiBase(config = loadConfig()): string {
   return serverUrl(config.host, config.port);
-}
-
-function disablesSyncTls(url?: string): boolean {
-  // node-postgres uses the last value of a repeated connection parameter.
-  return !!url && URL.canParse(url) && new URL(url).searchParams.getAll('sslmode').at(-1) === 'disable';
 }
 
 /** Delete the pidfile only when it still contains the given pid. */
@@ -1133,8 +1129,10 @@ program
         if (prefix && fs.realpathSync(path.join(repoPath, 'packages', 'cli', 'dist', 'cli.js')) !== fileURLToPath(import.meta.url)) {
           updateGlobalCli(repoPath, prefix, degraded);
         }
-        if (degraded.length === 0) ok('Already up to date.');
-        else {
+        if (degraded.length === 0) {
+          ok('Already up to date.');
+          await modelHint(config);
+        } else {
           warn(`Already built, with ${degraded.length} update step(s) incomplete.`);
           process.exitCode = 1;
         }
@@ -1311,6 +1309,7 @@ program
     } catch (err) {
       warn(`Could not check for servers running the previous build: ${err instanceof Error ? err.message : String(err)}`);
     }
+    await modelHint(config);
   });
 
 // ─── store ───────────────────────────────────────────────────────────────────
@@ -1450,6 +1449,10 @@ program
 // ─── map ─────────────────────────────────────────────────────────────────────
 
 registerMapCommands(program, () => process.env['ENGRAM_DB_PATH'] || loadConfig().dbPath);
+
+// ─── model ───────────────────────────────────────────────────────────────────
+
+registerModelCommands(program, { loadConfig, saveConfig, api });
 
 // ─── nightly ─────────────────────────────────────────────────────────────────
 

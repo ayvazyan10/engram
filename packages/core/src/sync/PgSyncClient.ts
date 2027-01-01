@@ -30,6 +30,7 @@ import type { PgMemory, PgMemoryConnection, PgSession } from '../db/pg/schema.js
 import type { Memory, MemoryConnection, Session } from '../db/schema.js';
 import { embed, getEmbeddingModelId, memoryEmbeddingText, packFP16 } from '../embedding/Embedder.js';
 import { EncryptionManager } from './encryption.js';
+import type { EncryptableRow } from './encryption.js';
 import { resolveConnectionConflict } from './conflict.js';
 import { isEncrypted } from './crypto.js';
 
@@ -335,8 +336,8 @@ const KDF_META_KEY = 'encryption_kdf';
 const CIPHERTEXT_ONLY_META_KEY = 'encryption_ciphertext_only';
 const MODEL_META_KEY = 'embedding_model';
 const MODEL_MISMATCH_GUIDANCE =
-  'Run "engram cloud sync --re-embed" if this device holds the up-to-date data. ' +
-  'To convert a fleet, stop sync across all devices and run "engram cloud migrate-model <source> <target>".';
+  'If another device moved the sync database to its model, run "engram model switch <that model>" on this one. ' +
+  'If this device changed its model first, update Engram on the others, then run "engram cloud sync --re-embed" here.';
 
 /** Every key that marks a database as having E2E encryption established. */
 const ENCRYPTION_META_KEYS = [SALT_META_KEY, SENTINEL_META_KEY, KDF_META_KEY];
@@ -732,6 +733,11 @@ export class PgSyncClient {
     }
   }
 
+  /** The model of this sync database, or null while nobody has used it. */
+  async getSharedEmbeddingModel(): Promise<string | null> {
+    return await this.getSyncMeta(MODEL_META_KEY) ?? this.getRemoteEmbeddingModel();
+  }
+
   /** Find the model of existing remote rows when bootstrapping a legacy target. */
   async getRemoteEmbeddingModel(client: Pool | PoolClient = this.pool): Promise<string | null> {
     const result = await client.query<{ embedding_model: string }>(
@@ -739,6 +745,27 @@ export class PgSyncClient {
     );
     if (result.rows.length > 1) throw new Error(`Embedding model mismatch: the sync database contains multiple models. ${MODEL_MISMATCH_GUIDANCE}`);
     return result.rows[0]?.embedding_model ?? null;
+  }
+
+  /** Pages of the memories that carry vectors of this model, so that another device need not calculate them. */
+  async *memoriesWithModel(model: string, encryptionKey?: string): AsyncGenerator<(EncryptableRow & Pick<PgMemory, 'id' | 'type'>)[]> {
+    let manager: EncryptionManager | null = null;
+    const { embedding, embeddingModel, id } = pgMemories;
+    for (let afterId = ''; ;) {
+      const rows = await this.db.select().from(pgMemories)
+        .where(and(eq(embeddingModel, model), isNotNull(embedding), gt(id, afterId))).orderBy(asc(id)).limit(this.batchSize);
+      if (rows.length === 0) return;
+      if (!manager && await this.hasEncryptionMetadata()) {
+        if (!encryptionKey) throw new Error('Set ENGRAM_SYNC_ENCRYPTION_KEY to read this encrypted database.');
+        manager = new EncryptionManager(this);
+        await manager.initialize(encryptionKey);
+      }
+      yield rows.flatMap((row) => {
+        const plain = manager ? manager.tryDecryptRow(row) : row;
+        return plain ? [{ ...plain, id: row.id, type: row.type }] : [];
+      });
+      afterId = rows.at(-1)!.id;
+    }
   }
 
   /** Regenerate non-target remote vectors in one transaction. Fleet migrations require a specific source. */

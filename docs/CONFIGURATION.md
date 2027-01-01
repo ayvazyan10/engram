@@ -132,7 +132,7 @@ The prompt hook sends eligible prompts to the configured API. For code hints the
 | Path | Contents |
 |---|---|
 | `config.json` | The CLI's configuration, mode `0600`. Keys: `dbPath`, `port`, `host`, `namespace`, `namespaceMode`, `embeddingModel`, `indexPath`, `repoPath`, `syncUrl`, `syncInterval`, `syncMode`, `deviceName` |
-| `engram.db` | Default database (`dbPath`), with `engram.db.index` beside it |
+| `engram.db` | Default database (`dbPath`), with `engram.db.index` beside it. After a [change of the search model](#move-existing-memories-to-another-model) also one `engram.db.vectors-<model>` file per model |
 | `hooks/` | Claude Code hook scripts installed by local setup |
 | `server.pid` | PID of the detached server started by `engram start` |
 | `logs/server.log` | Detached server output |
@@ -397,7 +397,7 @@ The model reads at most 512 tokens of a memory, roughly the first 2000 character
 
 ### `ENGRAM_EMBEDDING_MODEL`
 
-Set this variable for directly launched MCP, REST and one-shot CLI sync. For `engram start`, set the CLI’s `embeddingModel`. An explicit model takes effect at startup. Run `re_embed` to convert existing vectors. With automatic selection, new databases use the multilingual model above. Existing stores prefer the most common labelled model among live embeddings, or `Xenova/all-MiniLM-L6-v2` for a store with only unlabelled vectors. In `isolated` mode only the project’s own memories count; a project without any follows the rest of the store. Unlabelled and other-model vectors stay out of vector search until repaired.
+Set this variable for directly launched MCP, REST and one-shot CLI sync. For `engram start`, set the CLI’s `embeddingModel`. An explicit model takes effect at startup and finds only memories embedded with it. To change the model of existing memories, leave the setting empty and use [`engram model switch`](#move-existing-memories-to-another-model). With automatic selection, new databases use the multilingual model above. Existing stores prefer the most common labelled model among live embeddings, or `Xenova/all-MiniLM-L6-v2` for a store with only unlabelled vectors. In `isolated` mode only the project’s own memories count; a project without any follows the rest of the store. Unlabelled and other-model vectors stay out of vector search until repaired.
 
 ### Supported models
 
@@ -413,7 +413,35 @@ Set this variable for directly launched MCP, REST and one-shot CLI sync. For `en
 
 For an unlisted model, the brain measures the width of a probe embedding before initializing the index.
 
-After switching models, re-embed live memories whose existing vectors have a missing or stale model label or an incompatible dimension:
+### Move existing memories to another model
+
+An update never changes the model of existing memories. One command does, and the same command goes back:
+
+```bash
+engram model                 # Which model is in use, and what can be restored
+engram model switch          # Move to the default model of this version
+engram model switch <model>  # Move to a named model, or back to the previous one
+```
+
+Without an installed CLI, put `npx -y @engram-ai-memory/cli` in place of `engram`.
+
+- **Search keeps working.** The new vectors are calculated into a file beside the database, while everything goes on searching with the old ones. All memories change together at the end, in one step.
+- **The computer stays usable.** The command uses one processor core at the lowest priority. A few thousand memories can take half an hour or more, and it shows how long is left.
+- **You can stop at any time**, also by switching the computer off. Run the command again and it goes on where it was. Memories stored or edited meanwhile are included.
+- **Going back takes seconds.** The old vectors are saved before the change. Only memories stored or edited since are calculated again. To give up this way back and free the space, delete the `engram.db.vectors-…` files.
+
+Running servers and AI apps follow with their next request. The command does not change anything, and says what to do, while one of these would stop finding your memories:
+
+- an AI client, a running program or the terminal fixes a model with `ENGRAM_EMBEDDING_MODEL`,
+- a program that uses the database was started before this version of Engram was installed, and the new model is not one of the `Xenova/…` models that every version knows.
+
+It empties `embeddingModel` in `config.json`, so that Engram follows the model of your memories. Windows does not tell which programs use the database: restart your AI apps there after an update, before you run the command.
+
+With cloud sync, all computers change one after the other. See [the steps](CLOUD-SYNC.md#5-embedding-model-compatibility).
+
+### Repair single vectors
+
+Memories whose vectors have a missing or another model label or an incompatible dimension are left out of search. `engram model switch <the model in use>` repairs them, and so does the API:
 
 ```bash
 # Check status

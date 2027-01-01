@@ -30,7 +30,8 @@ import * as schema from '../../db/schema.js';
 import type { NewMemory } from '../../db/schema.js';
 import { cleanupTestDb } from '../../test-helpers/cleanupTestDb.js';
 import { getDeviceId, _resetMemoizedDeviceIdForTests } from '../deviceId.js';
-import { getEmbeddingModelId } from '../../embedding/Embedder.js';
+import { embed, getEmbeddingModelId, packFP16, switchEmbeddingModel } from '../../embedding/Embedder.js';
+import { switchStoredModel } from '../../embedding/modelSwitch.js';
 import { createPgSyncConnection, type PgSyncConnection } from '../../db/pg/connection.js';
 import { SyncEngine, type SyncResult } from '../SyncEngine.js';
 import { NeuralBrain } from '../../NeuralBrain.js';
@@ -1138,12 +1139,80 @@ describeWithPg('SyncEngine — multi-device convergence (Phase 2)', () => {
     );
 
     const a = device();
-    activateDevice(a);
+    const deviceId = activateDevice(a);
+    insertMemory({ id: 'mem-local-model', deviceId, embedding: Buffer.alloc(768), embeddingModel: localModel });
     const engine = new SyncEngine({ syncUrl: PG_URL, mode: 'manual' });
     try {
       await expect(engine.sync()).rejects.toThrow(/Embedding model mismatch/);
     } finally {
       await engine.dispose();
+    }
+
+    // A new computer without memories takes over the model of the others.
+    try {
+      expect((await syncAsDevice(device())).pulled.memories).toBe(1);
+      expect(getEmbeddingModelId()).toBe(remoteModel);
+    } finally {
+      switchEmbeddingModel(localModel);
+    }
+  });
+
+  it.each([undefined, 'a passphrase'])('moves two computers to another model, calculates each vector once and loses no edit (key: %s)', async (encryptionKey) => {
+    const before = getEmbeddingModelId();
+    const old = 'Xenova/all-MiniLM-L6-v2';
+    const next = 'Xenova/paraphrase-multilingual-MiniLM-L12-v2';
+    const vectorOf = async (content: string) => ({ content, embedding: packFP16(await embed(content)), embeddingModel: getEmbeddingModelId() });
+    const models = () => [...new Set(getDb().select().from(schema.memories).all().map((row) => row.embeddingModel))];
+    const a = device();
+    const b = device();
+    try {
+      switchEmbeddingModel(old);
+      const deviceId = activateDevice(a);
+      const earlier = new Date(Date.now() - 60_000).toISOString();
+      for (const id of ['one', 'two', 'three']) {
+        insertMemory({ id, deviceId, createdAt: earlier, updatedAt: earlier, ...await vectorOf(`Note ${id}`) });
+      }
+      getDb().update(schema.memories).set({ archivedAt: earlier }).where(eq(schema.memories.id, 'three')).run();
+      await syncAsDevice(a, { encryptionKey });
+      await syncAsDevice(b, { encryptionKey });
+      // Not synced yet when A moves.
+      getDb().update(schema.memories).set({ ...await vectorOf('Note one, corrected'), updatedAt: new Date().toISOString(), deviceId: getDeviceId() })
+        .where(eq(schema.memories.id, 'one')).run();
+      insertMemory({ id: 'four', deviceId: getDeviceId(), ...await vectorOf('Note four') });
+
+      activateDevice(a);
+      expect(await switchStoredModel(next, { background: false })).toEqual({ changed: 3, calculated: 3 });
+      await expect(syncAsDevice(a, { encryptionKey })).rejects.toThrow('engram cloud sync --re-embed');
+
+      // engram cloud sync --re-embed
+      const client = new PgSyncClient({ db: pgConn.db, pool: pgConn.pool });
+      const engine = new SyncEngine({ syncUrl: PG_URL, mode: 'manual', encryptionKey });
+      try {
+        await engine.sync({ skipEmbeddingModelCheck: true });
+        expect(await client.migrateEmbeddingModel(undefined, encryptionKey)).toBe(0);
+        await engine.sync();
+      } finally {
+        await engine.dispose();
+      }
+
+      switchEmbeddingModel(old);
+      await expect(syncAsDevice(b, { encryptionKey })).rejects.toThrow('engram model switch');
+      expect(models()).toEqual([old]);
+      if (encryptionKey) await expect(client.memoriesWithModel(next).next()).rejects.toThrow('ENGRAM_SYNC_ENCRYPTION_KEY');
+
+      // Only what A did not have is calculated.
+      expect(await switchStoredModel(next, { background: false, known: client.memoriesWithModel(next, encryptionKey) }))
+        .toEqual({ changed: 4, calculated: 2 });
+      await syncAsDevice(b, { encryptionKey });
+      const onB = ['one', 'two', 'three', 'four'].map((id) => readMemory(id)!);
+      await syncAsDevice(a, { encryptionKey });
+      const onA = ['one', 'two', 'three', 'four'].map((id) => readMemory(id)!);
+
+      expect(models()).toEqual([next]);
+      expect(onA.map((row) => row.content)).toEqual(['Note one, corrected', 'Note two', 'Note three', 'Note four']);
+      expect(onA.map((row) => [row.content, row.embedding, row.archivedAt])).toEqual(onB.map((row) => [row.content, row.embedding, row.archivedAt]));
+    } finally {
+      switchEmbeddingModel(before);
     }
   });
 

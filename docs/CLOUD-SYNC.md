@@ -126,20 +126,29 @@ When the same row has changed on two devices, Engram resolves it deterministical
 
 **All devices sharing a sync database must use the same embedding model.** Vectors from different models live in different, incompatible vector spaces — mixing them silently corrupts semantic search.
 
-On connection and after a local model change, normal sync checks the active model against the shared model recorded in Postgres. The first device claims an empty target. A different model, or multiple model labels in a legacy target, stops normal sync.
+On connection and after a local model change, normal sync checks the active model against the shared model recorded in Postgres. The first device claims an empty target. A different model, or multiple model labels in a legacy target, stops normal sync. A new computer without memories takes over the shared model by itself, unless `ENGRAM_EMBEDDING_MODEL` fixes another one.
 
 The MCP admin tool `re_embed` (`ENGRAM_ADMIN_TOOLS=1`) and REST `POST /api/embeddings/re-embed` update one device's SQLite vectors. Normal sync refuses a model mismatch, so a local re-embed alone cannot migrate a populated Postgres database.
 
-If this device has switched models and holds the latest edits, run `engram cloud sync --re-embed` on it. For encrypted sync, supply the usual `ENGRAM_SYNC_ENCRYPTION_KEY`.
-It re-embeds stale local vectors and pushes pending work, including archives and decay, before converting the remaining remote vectors.
-A final sync verifies the new model and pulls the converted rows. Configure the other devices to use that model before they resume sync.
+**To move all computers to another model**
 
-**To migrate a fleet in place**
+1. Update Engram on every computer and restart the AI apps there. An older version may not know the new model.
+2. On one computer, run [`engram model switch`](CONFIGURATION.md#move-existing-memories-to-another-model). Its cloud sync now pauses with a model mismatch. The other computers go on with the old model.
+3. On the same computer, run `engram cloud sync --re-embed`. It sends the finished vectors, calculates only those of memories that another computer changed meanwhile, and the sync database takes the new model.
+4. On every other computer, run `engram model switch <model>` with the same model. It takes the finished vectors from the sync database and calculates only what was not synced yet. Then sync goes on by itself. Until then, a computer with unsent changes reports the mismatch and keeps them. One without can also take over the new vectors with its normal sync. Run the command there too, it repairs what is left.
+
+For an encrypted sync database, set the usual `ENGRAM_SYNC_ENCRYPTION_KEY` in the terminal for all of these commands.
+
+No edit is lost on the way: for sync, the change of model counts as one millisecond later than the last edit of a memory, so a correction made on another computer wins.
+
+To go back, do steps 2 to 4 with the old model. Do not run `engram cloud sync --re-embed` on a computer that still uses the other model: it moves the sync database to the model of that computer.
+
+**To convert the sync database without a switched computer**
 
 1. Pause writes and finish a sync on every device using the current model. Stop every Engram server and MCP process before starting the migration.
 2. On one device with the CLI configured for this sync database, run `engram cloud migrate-model <source> <target>` with the full old and new model IDs. For an encrypted database, supply its usual `ENGRAM_SYNC_ENCRYPTION_KEY`.
 3. Wait for the command to report the number of migrated memories. It checks that every remote vector needing conversion has the source model, including archived memories, and generates replacements on the device. Postgres commits them together after the full count matches. An unexpected model, missing model label, or failed conversion rolls back the vector updates.
-4. Configure the target model on every device before restarting. Set `ENGRAM_EMBEDDING_MODEL` for MCP, REST, and one-shot CLI syncs. For servers launched with `engram start`, run `engram configure set embeddingModel <target>`. Resume writes after the devices have pulled the migrated memories.
+4. Run `engram model switch <target>` on every device, then start the servers and clients again.
 
 See [CONFIGURATION.md](CONFIGURATION.md#embedder) for known model IDs and how Engram determines vector dimensions.
 

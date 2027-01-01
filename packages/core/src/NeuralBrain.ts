@@ -594,7 +594,7 @@ export class NeuralBrain {
         }
         switchEmbeddingModel(storedModel);
         const migrationHint = storedModel === DEFAULT_MODEL_ID ? ''
-          : ` To move to ${DEFAULT_MODEL_ID}, set ENGRAM_EMBEDDING_MODEL=${DEFAULT_MODEL_ID} and run re_embed.`;
+          : ` To move to ${DEFAULT_MODEL_ID}, run: engram model switch`;
         console.error(`[engram] Existing embeddings use ${storedModel}; keeping it.${migrationHint}`);
       }
     }
@@ -1522,6 +1522,8 @@ export class NeuralBrain {
     const db = getDb();
     const live = and(eq(schema.memories.id, resolvedId), isNull(schema.memories.archivedAt), this.memoryScope(true));
     const { importance, tags } = input;
+    // Another process may have moved the store to another embedding model.
+    await this.syncIndexFromStore();
     for (;;) {
       const existing = db.select().from(schema.memories).where(live).get();
       if (!existing) throw new Error(`Memory not found: ${id}`);

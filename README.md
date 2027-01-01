@@ -45,7 +45,7 @@ Most AI tools forget what happened in earlier sessions. Engram stores what your 
 | **Atlas dashboard** | Map, Recall, Code, Review, Timeline, Insights and Settings with light/dark themes and a ⌘K command palette |
 | **Optional Namespaces** | Stdio MCP scopes to the current project by default. Choose unscoped access, filtering or a fixed local namespace |
 | **Contradiction Detection** | Heuristics nominate candidates; the connected AI verifies them before using 5 resolution strategies (`keep_newest`, `keep_oldest`, `keep_important`, `keep_both`, `manual`) |
-| **Embedding Upgradability** | Swap embedding models, store model ID alongside vectors, batch re-embedding pipeline |
+| **Embedding Upgradability** | `engram model switch` moves all memories to another embedding model while search keeps working, and back in seconds |
 | **Streaming Recall** | SSE delivers selected search matches first, graph neighbors next, then the assembled context |
 | **Index Persistence** | Reuse compatible cached vectors at startup (see [historical measurements](#performance)) |
 | **[Code map](docs/CONFIGURATION.md#code-map)** | Find definitions, inspect callers and trace the impact of a change alongside linked memories |
@@ -145,6 +145,8 @@ engram status                # Server status + memory count
 engram configure show        # Print the current config
 engram configure set <k> <v> # Change one setting
 engram configure path        # Print the config file path
+engram model                 # Show which search model your memories use
+engram model switch [model]  # Move them to the default or a named model, and back
 engram cloud connect <url>   # Configure multi-device sync against Postgres
 engram cloud status          # Sync state, last sync, pending pushes
 engram cloud sync            # Run one push + pull now
@@ -185,6 +187,8 @@ process to exit and returns 1 if it may still be running (and only signals
 a process that runs Engram's server script); `doctor` returns 1 when its report counts an issue;
 `update` returns 1 when the repository moved but the build, the global CLI
 refresh or the restart did not complete. `update` also rebuilds when a required artifact is missing or the build stamp is missing or stale.
+
+An update keeps the search model of your memories. To move them to a newer default, run `engram model switch`. Search works meanwhile, and the same command [goes back](docs/CONFIGURATION.md#move-existing-memories-to-another-model).
 
 On Linux, `engram update` restarts the systemd user or system service that runs the server. If the restart fails, the CLI prints the command to retry. Use `--no-restart` to skip restarting.
 

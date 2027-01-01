@@ -85,7 +85,12 @@ engram doctor                # Health checks (Node, pnpm, build, DB, MCP, API)
 engram configure show        # Print the current config
 engram configure set port 5000  # Change one setting
 engram configure path        # Print the config file path
+engram model                 # Show which search model your memories use
+engram model switch          # Move them to the default model of this version, in the background
+engram model switch <model>  # Move to another model, or back in seconds
 ```
+
+`engram update` never changes the search model of existing memories. It tells you when this version has a newer default. `engram model switch` keeps search working meanwhile and can be stopped and run again. See [how it works](https://github.com/ayvazyan10/engram/blob/master/docs/CONFIGURATION.md#move-existing-memories-to-another-model).
 
 `stop`, `doctor` and `update` report failure through the exit code, so they can
 be used in scripts:

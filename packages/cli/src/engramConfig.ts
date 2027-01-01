@@ -247,3 +247,9 @@ export function applyDbPathEnv(env: Record<string, string | undefined>, dbPath: 
   if (dbPath && dbPath.trim().length > 0) env['ENGRAM_DB_PATH'] = dbPath;
   else delete env['ENGRAM_DB_PATH'];
 }
+
+/** Whether the sync address asks for a connection without TLS. */
+export function disablesSyncTls(url?: string): boolean {
+  // node-postgres uses the last value of a repeated connection parameter.
+  return !!url && URL.canParse(url) && new URL(url).searchParams.getAll('sslmode').at(-1) === 'disable';
+}

@@ -7,6 +7,24 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- `engram model switch` moves your memories to another search model. Search keeps working with the old one until all are ready, the computer stays usable, and you can stop and go on later. `engram model switch <old model>` goes back in seconds. `engram model` shows what is in use. See [the guide](docs/CONFIGURATION.md#move-existing-memories-to-another-model).
+- `engram update` tells you when your memories use the default model of an earlier version. It never changes them by itself.
+
+### Changed
+
+- Cloud sync: a second computer takes finished vectors from the sync database instead of calculating them again. A correction made on another computer during the move is kept. See [the order of steps](docs/CLOUD-SYNC.md#5-embedding-model-compatibility).
+- Cloud sync: a new computer without memories starts with the search model of the sync database. It used to refuse when its default was another one.
+
+### Fixed
+
+- An AI that corrects a memory right after another program changed the search model saves it with the new model. Search could not find it before.
+
+---
+
 ## [0.22.2] — 2027-01-01
 
 Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.22.2. `@engram-ai-memory/vis` stays at 0.5.1. Private workspace versions unchanged.

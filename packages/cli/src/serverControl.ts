@@ -27,30 +27,63 @@ function linuxProcesses(): string {
   }).join('\n');
 }
 
+interface RunningProcess {
+  pid: number;
+  /** When it started, in ms since 1970. */
+  startedAt: number;
+  args: string;
+}
+
+function runningProcesses(): RunningProcess[] {
+  const output = process.platform === 'linux' ? linuxProcesses() : execFileSync('ps', ['-eo', 'pid=,etime=,args=', '-ww'], {
+    encoding: 'utf8', timeout: 1500, maxBuffer: 16 * 1024 * 1024,
+  });
+  const now = Date.now();
+  return output.split('\n').flatMap((line) => {
+    // ps etime is [[DD-]HH:]MM:SS on both Linux and macOS.
+    const row = /^\s*(\d+)\s+(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s+(.+)$/.exec(line);
+    if (!row) return [];
+    const [, pid, days, hours, minutes, seconds, args] = row;
+    const totalHours = Number(days ?? 0) * 24 + Number(hours ?? 0);
+    const elapsed = (totalHours * 60 + Number(minutes)) * 60 + Number(seconds);
+    return [{ pid: Number(pid), startedAt: now - elapsed * 1000, args: args! }];
+  });
+}
+
 /** Direct node invocations of the checkout's entrypoints that predate their build. */
 export function staleServerPids(repoPath: string, restartedPid?: number): number[] {
   if (process.platform !== 'linux' && process.platform !== 'darwin') return [];
   const scripts = ['packages/mcp/dist/server.js', 'apps/server/dist/index.js'].map(
     script => path.resolve(repoPath, script),
   );
-  const output = process.platform === 'linux' ? linuxProcesses() : execFileSync('ps', ['-eo', 'pid=,etime=,args=', '-ww'], {
-    encoding: 'utf8', timeout: 1500, maxBuffer: 16 * 1024 * 1024,
-  });
-  const now = Date.now();
-  const stale: number[] = [];
-  for (const line of output.split('\n')) {
-    // ps etime is [[DD-]HH:]MM:SS on both Linux and macOS.
-    const row = /^\s*(\d+)\s+(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s+(?:\S*\/)?node(?:js)?\s+(?:--[\w-]+(?:=\S+)?\s+)*(?:--\s+)?(.+)$/.exec(line);
-    if (!row) continue;
-    const [, pid, days, hours, minutes, seconds, args] = row;
-    if (Number(pid) === restartedPid) continue;
-    const script = scripts.find(file => args === file || args?.startsWith(file + ' '));
-    if (!script) continue;
-    const totalHours = Number(days ?? 0) * 24 + Number(hours ?? 0);
-    const elapsed = (totalHours * 60 + Number(minutes)) * 60 + Number(seconds);
-    if (now - elapsed * 1000 < statSync(script).mtimeMs) stale.push(Number(pid));
+  return runningProcesses().filter(({ pid, startedAt, args }) => {
+    if (pid === restartedPid) return false;
+    const invoked = /^(?:\S*\/)?node(?:js)?\s+(?:--[\w-]+(?:=\S+)?\s+)*(?:--\s+)?(.+)$/.exec(args)?.[1];
+    const script = scripts.find(file => invoked === file || invoked?.startsWith(file + ' '));
+    return script !== undefined && startedAt < statSync(script).mtimeMs;
+  }).map(({ pid }) => pid);
+}
+
+/** The other processes that have this file open. Windows does not tell: none there. */
+export function processesUsing(file: string): RunningProcess[] {
+  let pids: number[] = [];
+  if (process.platform === 'linux') {
+    const real = fs.realpathSync(file);
+    pids = fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name)).filter((pid) => {
+      try {
+        return fs.readdirSync(`/proc/${pid}/fd`).some((fd) => {
+          try { return fs.readlinkSync(`/proc/${pid}/fd/${fd}`) === real; } catch { return false; }
+        });
+      } catch {
+        return false; // Another user's process, or it ended meanwhile.
+      }
+    }).map(Number);
+  } else if (process.platform === 'darwin') {
+    try {
+      pids = execFileSync('lsof', ['-t', '--', file], processLookupOptions).split(/\s+/).filter(Boolean).map(Number);
+    } catch { /* lsof also fails when nobody has it open. */ }
   }
-  return stale;
+  return pids.length === 0 ? [] : runningProcesses().filter(({ pid }) => pid !== process.pid && pids.includes(pid));
 }
 
 /** 0.0.0.0 / :: are bind addresses, not connectable — map them to loopback. */

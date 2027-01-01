@@ -21,15 +21,16 @@
  * which live entirely outside this class.
  */
 
-import { and, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { getDb, schema } from '../db/index.js';
 import type { MemoryConnection } from '../db/schema.js';
 import type { PgMemory, PgMemoryConnection, PgSession } from '../db/pg/schema.js';
 import { createPgSyncConnection, databaseError, redactSyncUrl } from '../db/pg/connection.js';
 import type { PgSyncConnection } from '../db/pg/connection.js';
-import { getEmbeddingModelId } from '../embedding/Embedder.js';
+import { getEmbeddingModelId, switchEmbeddingModel } from '../embedding/Embedder.js';
 import { DEFAULT_DECAY_CONFLICT_WINDOW_MS } from '../lifecycle/DecayPolicy.js';
 import type { DecayPolicyConfig } from '../lifecycle/DecayPolicy.js';
+import { readEnvString } from '../lifecycle/envConfig.js';
 import { getDeviceId, resetDeviceId } from './deviceId.js';
 import {
   computeSyncId, migrateLegacySyncState, pullCursorWithOverlap, readCursor, rescanAfterClockFault, writeCursor,
@@ -478,8 +479,14 @@ export class SyncEngine {
       this.checkedEmbeddingModel = null;
       return;
     }
+    if (getEmbeddingModelId() === this.checkedEmbeddingModel || !this.pgClient) return;
+    // A new computer has no vectors yet: it starts on the model of the others instead of the default.
+    if (!readEnvString(process.env, 'ENGRAM_EMBEDDING_MODEL')
+      && !this.db.select({ id: schema.memories.id }).from(schema.memories).where(isNotNull(schema.memories.embedding)).limit(1).get()) {
+      const shared = await this.pgClient.getSharedEmbeddingModel();
+      if (shared && shared !== getEmbeddingModelId()) switchEmbeddingModel(shared);
+    }
     const localModel = getEmbeddingModelId();
-    if (localModel === this.checkedEmbeddingModel || !this.pgClient) return;
     await this.pgClient.assertEmbeddingModel(localModel);
 
     writeCursor(this.db, this.syncId, { embeddingModel: localModel });
