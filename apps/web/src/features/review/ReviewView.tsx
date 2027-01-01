@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiError, type ReviewItem, type ReviewQueue, type ReviewSummary } from '../../lib/api.js';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { ApiError, type ReviewItem, type ReviewQueue } from '../../lib/api.js';
 import { useMemoryStore } from '../../store/memoryStore.js';
 import { keyOf } from '../../lib/keys.js';
 import { useRouteStore } from '../../shell/routeStore.js';
@@ -44,19 +44,6 @@ function rowMeta(item: ReviewItem): string {
 
 function rowTitle(item: ReviewItem): string {
   return titleOf(item.kind === 'pair' ? item.a : item.memory);
-}
-
-/** The four queues as one stacked bar; each segment is a share of the
- *  total. Nothing counted yet, or nothing waiting, is an empty track. */
-function CountBar({ summary }: { summary: ReviewSummary | null }) {
-  const total = summaryTotal(summary);
-  return (
-    <div className="rv-bar" aria-hidden="true">
-      {summary &&
-        total > 0 &&
-        QUEUES.filter((q) => summary[q.id] > 0).map((q) => <i key={q.id} data-q={q.id} style={{ flexGrow: summary[q.id] }} />)}
-    </div>
-  );
 }
 
 /**
@@ -274,6 +261,7 @@ export default function ReviewView() {
   }, [step, goQueue, act, toggle, navigate, current, queue, confirming, selected.size]);
 
   const waiting = summaryTotal(summary);
+  const longest = summary ? Math.max(1, ...QUEUES.map((q) => summary[q.id])) : 1;
   const position = `${(at + 1).toLocaleString('en-US')} of ${total.toLocaleString('en-US')}`;
   const nextQueue = QUEUES.find((q) => q.id !== queue && summary && summary[q.id] > 0);
 
@@ -321,7 +309,7 @@ export default function ReviewView() {
   } else {
     card = (
       <div className="rv-state">
-        <h2 className="rv-display">All clear</h2>
+        <h2 className="rv-h">All clear</h2>
         <p className="rv-why">{meta.empty}</p>
         {nextQueue && summary && (
           <a className="rv-btn sec" href={`#/review/${nextQueue.id}`}>
@@ -352,10 +340,16 @@ export default function ReviewView() {
             )}
           </p>
         </div>
-        <CountBar summary={summary} />
         <nav className="rv-queues" aria-label="Review queues">
           {QUEUES.map((q) => (
-            <a key={q.id} href={`#/review/${q.id}`} data-q={q.id} aria-current={q.id === queue ? 'page' : undefined}>
+            <a
+              key={q.id}
+              href={`#/review/${q.id}`}
+              data-q={q.id}
+              data-none={summary?.[q.id] ? undefined : true}
+              aria-current={q.id === queue ? 'page' : undefined}
+              style={{ '--share': summary ? summary[q.id] / longest : 0 } as CSSProperties}
+            >
               <i aria-hidden="true" />
               <span>{q.label}</span>
               <b className="rv-num">{summary ? summary[q.id].toLocaleString('en-US') : ''}</b>
@@ -363,6 +357,19 @@ export default function ReviewView() {
           ))}
         </nav>
       </header>
+
+      <section className="rv-reader" aria-label={meta.label}>
+        <article
+          ref={cardRef}
+          key={current ? itemKey(current) : 'state'}
+          className="rv-card"
+          data-leaving={leaving ?? undefined}
+          tabIndex={-1}
+          aria-busy={busy}
+        >
+          {card}
+        </article>
+      </section>
 
       <div className="rv-listpane">
         {selected.size > 0 && (
@@ -419,19 +426,6 @@ export default function ReviewView() {
           </button>
         )}
       </div>
-
-      <section className="rv-reader" aria-label={meta.label}>
-        <article
-          ref={cardRef}
-          key={current ? itemKey(current) : 'state'}
-          className="rv-card"
-          data-leaving={leaving ?? undefined}
-          tabIndex={-1}
-          aria-busy={busy}
-        >
-          {card}
-        </article>
-      </section>
     </div>
   );
 }

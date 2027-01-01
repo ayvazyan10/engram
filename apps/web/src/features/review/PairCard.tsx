@@ -1,12 +1,8 @@
-import { useEffect, useMemo, useRef, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { ReviewPair } from '../../lib/api.js';
 import { namedText } from '../../lib/plainText.js';
 import { DIFF_WORD_CAP, wordDiff, type DiffRun } from './diff.js';
 import { ActButton, Keys, MemoryMeta, percent, type Action } from './parts.js';
-
-/** The highlighter strokes go down one after another, all down by this. */
-const STROKE_STAGGER_MS = 30;
-const STROKE_CAP_MS = 400;
 
 type Diff = ReturnType<typeof wordDiff>;
 
@@ -42,7 +38,6 @@ function why(queue: 'contradictions' | 'duplicates', item: ReviewPair, { changed
 }
 
 function Body({ runs }: { runs: DiffRun[] }) {
-  let stroke = 0;
   const body = useRef<HTMLParagraphElement>(null);
   // A long text scrolls in its card: start where the first difference can be seen.
   useEffect(() => {
@@ -56,9 +51,8 @@ function Body({ runs }: { runs: DiffRun[] }) {
     <p className="rv-body" ref={body}>
       {runs.map((run, i) => {
         if (!run.changed) return <span key={i}>{run.text}</span>;
-        const delay = Math.min(stroke++ * STROKE_STAGGER_MS, STROKE_CAP_MS);
         return (
-          <mark key={i} className="rv-hl" style={{ '--d': `${delay}ms` } as CSSProperties}>
+          <mark key={i} className="rv-hl">
             {run.text}
           </mark>
         );
@@ -68,7 +62,7 @@ function Body({ runs }: { runs: DiffRun[] }) {
 }
 
 /**
- * Two memories side by side, the words that differ under the highlighter.
+ * Two memories side by side, the words that differ marked.
  * Keep one (the other is archived), or leave both.
  */
 export default function PairCard({
