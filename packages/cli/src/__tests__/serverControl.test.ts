@@ -289,6 +289,8 @@ describe.runIf(process.platform === 'linux' || process.platform === 'darwin')('s
       fs.mkdirSync(path.dirname(script), { recursive: true });
       fs.mkdirSync(path.join(repo, 'apps/server/dist'), { recursive: true });
       for (const file of [script, path.join(repo, 'apps/server/dist/index.js')]) fs.writeFileSync(file, 'setInterval(() => {}, 1000)');
+      // Older than a second: ps on macOS rounds the age of a process to one.
+      fs.utimesSync(path.join(repo, 'apps/server/dist/index.js'), new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
       const server = track(spawn('node', ['--no-warnings', script, '--stdio']));
       const other = track(spawn('node', [path.join(repo, 'apps/server/dist/index.js')]));
       await new Promise((resolve) => setTimeout(resolve, 300));

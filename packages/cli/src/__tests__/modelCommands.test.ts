@@ -217,7 +217,9 @@ describe('storeUsers', () => {
     write('.codeium/windsurf/mcp_config.json', '{ broken');
     write('.codex/config.toml', `[mcp_servers.engram.env]\n# ENGRAM_EMBEDDING_MODEL = "x"\n"ENGRAM_EMBEDDING_MODEL" = "${OLD}"\n`);
     write('.config/opencode/opencode.json', { mcp: { engram: { environment: { ENGRAM_EMBEDDING_MODEL: NEW } } } });
-    const desktop = write(process.platform === 'darwin' ? 'Library/Application Support/Claude/claude_desktop_config.json' : '.config/Claude/claude_desktop_config.json',
+    vi.stubEnv('APPDATA', path.join(home, 'AppData/Roaming'));
+    const folder = { darwin: 'Library/Application Support', win32: 'AppData/Roaming' }[process.platform as string] ?? '.config';
+    const desktop = write(`${folder}/Claude/claude_desktop_config.json`,
       { mcpServers: { engram: entry(OLD) } });
     expect(obstacles()).toEqual([
       `Cursor fixes the model ${OLD}. Remove ENGRAM_EMBEDDING_MODEL from ${path.join(home, '.cursor/mcp.json')} and restart Cursor.`,
@@ -248,7 +250,7 @@ describe('storeUsers', () => {
     vi.stubEnv('PATH', path.join(home, 'npm/bin'));
     write('.cursor/mcp.json', { mcpServers: { engram: { command: 'engram-mcp' } } });
     const npx = install('.npm/_npx/1a2b/node_modules', ['.npm/_npx/1a2b/node_modules/@engram-ai-memory/mcp/dist/server.js']);
-    write('.codex/config.toml', `[mcp_servers.engram]\ncommand = "node"\nargs = ["${path.join(home, '.npm/_npx/1a2b/node_modules/@engram-ai-memory/mcp/dist/server.js')}"]\n`);
+    write('.codex/config.toml', `[mcp_servers.engram]\ncommand = "node"\nargs = [${JSON.stringify(path.join(home, '.npm/_npx/1a2b/node_modules/@engram-ai-memory/mcp/dist/server.js'))}]\n`);
     const other = install('work/app/node_modules', ['work/app/start.js']);
     write('.claude.json', { mcpServers: { engram: { command: 'node', args: [path.join(home, 'work/app/start.js')] } } });
 
