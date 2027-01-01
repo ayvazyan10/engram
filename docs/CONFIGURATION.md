@@ -424,17 +424,22 @@ engram model switch          # Move to the default model of this version
 engram model switch <model>  # Move to a named model, or back to the previous one
 ```
 
-Without an installed CLI, put `npx -y @engram-ai-memory/cli` in place of `engram`.
+Without an installed CLI, put `npx -y @engram-ai-memory/cli@latest` in place of `engram`.
 
-- **Search keeps working.** The new vectors are calculated into a file beside the database, while everything goes on searching with the old ones. All memories change together at the end, in one step.
+- **Search keeps working.** The new vectors are calculated into a file beside the database, while everything goes on searching with the old ones. All memories, archived ones included, change together at the end, in one step.
 - **The computer stays usable.** The command uses one processor core at the lowest priority. A few thousand memories can take half an hour or more, and it shows how long is left.
 - **You can stop at any time**, also by switching the computer off. Run the command again and it goes on where it was. Memories stored or edited meanwhile are included.
 - **Going back takes seconds.** The old vectors are saved before the change. Only memories stored or edited since are calculated again. To give up this way back and free the space, delete the `engram.db.vectors-…` files.
 
 Running servers and AI apps follow with their next request. The command does not change anything, and says what to do, while one of these would stop finding your memories:
 
-- an AI client, a running program or the terminal fixes a model with `ENGRAM_EMBEDDING_MODEL`,
-- a program that uses the database was started before this version of Engram was installed, and the new model is not one of the `Xenova/…` models that every version knows.
+- An AI client, a running program or the terminal fixes a model with `ENGRAM_EMBEDDING_MODEL`. The command looks into the user settings of Claude Code, Claude Desktop, Cursor, Windsurf, Codex and OpenCode. It does not know a project's `.mcp.json` or a service that is not running: remove the variable there yourself.
+- The local installation, a global `engram-mcp` or a running program belongs to an older Engram that does not know the new model. Update it as the command says.
+- A running program was started before Engram was updated. Restart it.
+
+The last two do not matter for the `Xenova/…` models, which every version knows.
+
+With many open AI sessions, the command tells for each app how many there are, since when and in which folders. You need not end them at once. The calculation runs meanwhile and is kept, search goes on with the old model, and the last step takes seconds once the old sessions have ended. Ending only the listed programs loses no saved memory. Programs whose files do not show an Engram are listed, but do not stop the change.
 
 It empties `embeddingModel` in `config.json`, so that Engram follows the model of your memories. Windows does not tell which programs use the database: restart your AI apps there after an update, before you run the command.
 
@@ -475,6 +480,8 @@ How alike two texts score depends on the model: between a question and a memory 
 The prompt hook gets its limits from the server with each search. An installed hook from an earlier version keeps 0.55 until you run `engram update`, so with the default model it shows fewer memories.
 
 ### Pre-downloading the model
+
+The first save or search on a new computer downloads the model, about 235 MB. On a slow line an AI app may report a timeout for this first call. The memory is stored all the same, and the next calls are fast. From a checkout you can download it beforehand:
 
 ```bash
 cd packages/core

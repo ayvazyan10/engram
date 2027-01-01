@@ -9,13 +9,25 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ## [Unreleased]
 
-Engram has a new search model that finds more. In our test with 92 questions, the right memory was among the first ten for 60 of them, and for 35 with the earlier model. Your existing store keeps its model after the update. Nothing is re-embedded. `engram model switch` moves it to the new one when you want, and back.
+Engram has a new search model that finds more. In our test with 92 questions, the right memory was among the first ten for 60 of them, and for 35 with the earlier model. Your existing store keeps its model after the update. Nothing is re-embedded.
+
+**To use the new model with the memories you have:** update Engram, restart your AI apps, then run this once in a terminal:
+
+```bash
+engram model switch   # or: npx -y @engram-ai-memory/cli@latest model switch
+```
+
+`engram update` from 0.22.2 or earlier does not mention this yet. Search goes on meanwhile, a few thousand memories can take half an hour or more, and you can stop and go on later. `engram model switch <old model>` goes back in seconds. Nothing else needs it: you can also stay on your model.
+
+**With cloud sync:** update Engram on every computer first, then follow [the order of steps](docs/CLOUD-SYNC.md#5-embedding-model-compatibility). `engram cloud sync --re-embed` moves the sync database, and with it all computers.
+
+**If you once set `ENGRAM_EMBEDDING_MODEL`** in an AI app, a project's `.mcp.json` or a service, remove it there. That program would find no memories after the change.
 
 ### Added
 
-- A new search model, `hotchpotch/bekko-embedding-v1-a25m`, for new and empty databases. It is multilingual, reads twice as much of a long memory and runs on your computer like the others, on Linux, macOS (Apple and Intel) and Windows. The first use downloads about 235 MB, twice as much as before. Existing databases keep the model their memories were embedded with, and get the same vectors as before. Engram 0.22 and earlier cannot run the new model, so update every client and computer that shares a database.
-- `engram model switch` moves your memories to another search model. Search keeps working with the old one until all are ready, the computer stays usable, and you can stop and go on later. `engram model switch <old model>` goes back in seconds. `engram model` shows what is in use. See [the guide](docs/CONFIGURATION.md#move-existing-memories-to-another-model).
-- `engram update` tells you when your memories use the default model of an earlier version. It never changes them by itself.
+- A new search model, `hotchpotch/bekko-embedding-v1-a25m`, for new and empty databases. It is multilingual, reads twice as much of a long memory and runs on your computer like the others, on Linux, macOS (Apple and Intel) and Windows. The first use downloads about 235 MB instead of 135 MB. On a slow line the first save can show a timeout in the AI app, but the memory is stored. Existing databases keep the model their memories were embedded with, and get the same vectors as before. Engram 0.22 and earlier cannot run the new model: every search and save fails there until you update. Ignore their advice to run `re_embed`, which would move your memories back.
+- `engram model switch` moves your memories to another search model. Search keeps working with the old one until all are ready, and the computer stays usable. It changes nothing while an older Engram or an AI session from before the update still uses your memories, and tells which ones to update or restart. `engram model` shows what is in use. See [the guide](docs/CONFIGURATION.md#move-existing-memories-to-another-model).
+- From this version on, `engram update` tells you when your memories use the default model of an earlier version. It never changes them by itself.
 
 ### Changed
 
@@ -23,12 +35,15 @@ Engram has a new search model that finds more. In our test with 92 questions, th
 - The Claude Code prompt hook gets its limits from the server. Run `engram update` to install the new hook. An old hook shows fewer memories with the new model.
 - `POST /api/search` also returns `hint`, the limits of the prompt hook. `engram search` and `search_memory` use the limit of the model when you give no threshold.
 - Changing one decay setting no longer saves the consolidation threshold with it. A threshold that an earlier version saved this way stays as it is until you set `consolidation.similarityThreshold`.
-- Cloud sync: a second computer takes finished vectors from the sync database instead of calculating them again. A correction made on another computer during the move is kept. See [the order of steps](docs/CLOUD-SYNC.md#5-embedding-model-compatibility).
+- Cloud sync: a second computer takes finished vectors from the sync database instead of calculating them again. A correction made on another computer during the move is kept. The other computers pause their sync and go on with their own vectors until you run the switch there too. See [the order of steps](docs/CLOUD-SYNC.md#5-embedding-model-compatibility).
 - Cloud sync: a new computer without memories starts with the search model of the sync database. It used to refuse when its default was another one.
 
 ### Fixed
 
-- An AI that corrects a memory right after another program changed the search model saves it with the new model. Search could not find it before.
+- After another program re-embedded the store with another model, a running server or AI app follows with any call. A correction, `re_embed`, `embedding_status`, an index rebuild, the map and Review went on with the earlier model. A memory saved at that very moment stays findable too.
+- `engram cloud sync --re-embed` no longer replaces a correction that another computer has not sent yet by the older text. It also no longer gives the other computers vectors that their programs cannot search.
+- A refused cloud sync names the command that helps, and says when it moves all other computers.
+- The PM2 file restarts the server at 1500 MB instead of 1 GB.
 
 ---
 

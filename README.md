@@ -150,7 +150,7 @@ engram model switch [model]  # Move them to the default or a named model, and ba
 engram cloud connect <url>   # Configure multi-device sync against Postgres
 engram cloud status          # Sync state, last sync, pending pushes
 engram cloud sync            # Run one push + pull now
-engram cloud sync --re-embed # Sync this device’s edits and convert cloud vectors to its model
+engram cloud sync --re-embed # Move the sync database, and with it all other computers, to this one’s model
 engram cloud migrate-model <source> <target> # Switch the shared model after stopping sync on all devices
 engram cloud encrypt         # Initialize sync encryption metadata, then set ENGRAM_SYNC_ENCRYPTION_KEY on every device
 engram cloud devices         # This device's sync identity
@@ -508,7 +508,7 @@ The first six figures and the previously reported 27–37× startup speedup are 
 | Storage per memory | ~1.3 KB | FP16 halves the embedding bytes compared with FP32 |
 | Dashboard JS budgets | ≤ 200 KB initial / ≤ 125 KB lazy Insights / ≤ 220 KB lazy 3D views (gzip) | Charts load with Insights; three.js loads with Sky / Landscape; `check:bundle` enforces limits |
 
-Embeddings run **locally** using ONNX Runtime. The model weights download on first use, and embedding inference stays on your machine.
+Embeddings run **locally** using ONNX Runtime. The model weights (about 235 MB) download on first use, so the first save or search can take minutes on a slow line. An AI app may report a timeout for it, but the memory is stored. Embedding inference stays on your machine.
 
 ---
 

@@ -126,22 +126,24 @@ When the same row has changed on two devices, Engram resolves it deterministical
 
 **All devices sharing a sync database must use the same embedding model.** Vectors from different models live in different, incompatible vector spaces — mixing them silently corrupts semantic search.
 
-On connection and after a local model change, normal sync checks the active model against the shared model recorded in Postgres. The first device claims an empty target. A different model, or multiple model labels in a legacy target, stops normal sync. A new computer without memories takes over the shared model by itself, unless `ENGRAM_EMBEDDING_MODEL` fixes another one.
+On connection and after a local model change, normal sync checks the active model against the shared model recorded in Postgres. The first device claims an empty target. A different model, or multiple model labels in a legacy target, stops normal sync. A new computer without memories takes over the shared model by itself, unless `ENGRAM_EMBEDDING_MODEL` fixes another one. If sync is set from the start, its first memory waits up to eight seconds for that, and no longer, so that you can save without a connection. A computer that already has memories of another model is refused: run `engram model switch <shared model>` there, as the message says.
 
 The MCP admin tool `re_embed` (`ENGRAM_ADMIN_TOOLS=1`) and REST `POST /api/embeddings/re-embed` update one device's SQLite vectors. Normal sync refuses a model mismatch, so a local re-embed alone cannot migrate a populated Postgres database.
 
 **To move all computers to another model**
 
-1. Update Engram on every computer and restart the AI apps there. An older version may not know the new model.
+1. Update Engram on every computer and restart the AI apps there. An older version does not know the new model.
 2. On one computer, run [`engram model switch`](CONFIGURATION.md#move-existing-memories-to-another-model). Its cloud sync now pauses with a model mismatch. The other computers go on with the old model.
-3. On the same computer, run `engram cloud sync --re-embed`. It sends the finished vectors, calculates only those of memories that another computer changed meanwhile, and the sync database takes the new model.
-4. On every other computer, run `engram model switch <model>` with the same model. It takes the finished vectors from the sync database and calculates only what was not synced yet. Then sync goes on by itself. Until then, a computer with unsent changes reports the mismatch and keeps them. One without can also take over the new vectors with its normal sync. Run the command there too, it repairs what is left.
+3. On the same computer, run `engram cloud sync --re-embed`. First the sync database takes the new model, then the command sends the finished vectors and calculates only those of memories that another computer changed meanwhile. If it is interrupted, no memory is lost: run the same command again on this computer.
+4. On every other computer, run `engram model switch <model>` with the same model. It takes the finished vectors from the sync database and calculates only what was not synced yet. Then sync goes on by itself.
+
+From step 3 until step 4, the other computers pause their sync and report the mismatch, also those with an older Engram. They go on searching and saving with their own vectors, and send what they saved after step 4. Each of them then sends everything once more and logs that Postgres was moved to another search model. That is expected.
 
 For an encrypted sync database, set the usual `ENGRAM_SYNC_ENCRYPTION_KEY` in the terminal for all of these commands.
 
 No edit is lost on the way: for sync, the change of model counts as one millisecond later than the last edit of a memory, so a correction made on another computer wins.
 
-To go back, do steps 2 to 4 with the old model. Do not run `engram cloud sync --re-embed` on a computer that still uses the other model: it moves the sync database to the model of that computer.
+To go back, do steps 2 to 4 with the old model. `engram cloud sync --re-embed` always moves the sync database to the model of the computer where you run it, and with it all others. Do not run it on a new computer, or on one that has not switched yet.
 
 **To convert the sync database without a switched computer**
 

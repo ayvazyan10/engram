@@ -86,11 +86,11 @@ engram configure show        # Print the current config
 engram configure set port 5000  # Change one setting
 engram configure path        # Print the config file path
 engram model                 # Show which search model your memories use
-engram model switch          # Move them to the default model of this version, in the background
+engram model switch          # Move them to the default model of this version
 engram model switch <model>  # Move to another model, or back in seconds
 ```
 
-`engram update` never changes the search model of existing memories. It tells you when this version has a newer default. `engram model switch` keeps search working meanwhile and can be stopped and run again. See [how it works](https://github.com/ayvazyan10/engram/blob/master/docs/CONFIGURATION.md#move-existing-memories-to-another-model).
+`engram update` never changes the search model of existing memories. It tells you when this version has a newer default. `engram model switch` keeps search working meanwhile. It stays in the terminal. You can stop it, and run it again to go on. See [how it works](https://github.com/ayvazyan10/engram/blob/master/docs/CONFIGURATION.md#move-existing-memories-to-another-model).
 
 `stop`, `doctor` and `update` report failure through the exit code, so they can
 be used in scripts:
@@ -176,7 +176,7 @@ Multi-device sync against your own PostgreSQL database. See
 engram cloud connect <postgres-url>  # Configure sync
 engram cloud status                  # Sync state, last sync, pending pushes
 engram cloud sync                    # Run one push + pull now
-engram cloud sync --re-embed       # Sync local edits and convert cloud vectors to this device’s model
+engram cloud sync --re-embed       # Move the sync database, and with it all other computers, to this one’s model
 engram cloud migrate-model <source> <target> # Convert the shared model after all devices sync and stop
 engram cloud devices                 # This device's sync identity
 engram cloud encrypt                 # Initialize sync encryption metadata, then set ENGRAM_SYNC_ENCRYPTION_KEY on every device
