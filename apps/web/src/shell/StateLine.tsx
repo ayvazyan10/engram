@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '../lib/api.js';
 import { formatRelative, formatTimeOfDay } from '../lib/dates.js';
 import { useNeuralStore } from '../store/neuralStore.js';
+import { useRouteStore } from './routeStore.js';
 import { useAuthStore } from '../store/authStore.js';
 
 /** The line is a glance, not a monitor: asked again once a minute. */
@@ -69,6 +70,7 @@ function Fact({ label, bad, children }: { label: string; bad?: boolean; children
 
 /** The line under the window: how the server, search, sync and upkeep are, and the keys that work here. */
 export default function StateLine() {
+  const asking = useRouteStore((s) => s.route.name === 'recall');
   const live = useNeuralStore((s) => s.isConnected);
   const { server, search, sync, upkeep } = useReads();
   return (
@@ -89,9 +91,20 @@ export default function StateLine() {
       {sync && <Fact label="Sync" bad={sync === 'failing'}>{sync}</Fact>}
       {upkeep && <Fact label="Upkeep">{upkeep}</Fact>}
       <span className="fr-keys" aria-hidden="true">
-        <span>
-          <kbd>/</kbd> search
-        </span>
+        {asking ? (
+          <>
+            <span>
+              <kbd>J</kbd> <kbd>K</kbd> through the answer
+            </span>
+            <span>
+              <kbd>Esc</kbd> show everything
+            </span>
+          </>
+        ) : (
+          <span>
+            <kbd>/</kbd> search
+          </span>
+        )}
         <span>
           <kbd>V</kbd> other view
         </span>

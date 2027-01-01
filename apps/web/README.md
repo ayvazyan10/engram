@@ -92,9 +92,9 @@ outside its slot and reads the frame's measures: `--left`, `--right`, `--top`,
 | Left: the tree | `features/tree/` | `tree.css` | `Tree({ onCommands, onDone })` |
 | Right: recent, results, regions | `features/list/` | `list.css` | `MapSheet({ loading, error, onRetry, onLoadMore, loadingMore, hasMore, onRegion })` |
 | Right, over it: the open memory | `features/memory/` | `memory.css` | `MemorySheet()` |
-| Under the map: days, the Time lens's slider | `features/days/` | `days.css` | `Days()` |
+| Under the map: days to pick, the Time lens's slider | `features/days/` | `days.css` | `Days()` |
 | The field | `features/ask/` | `ask.css` | `SearchBar()` |
-| The answer an AI would get | `features/recall/` | `recall.css` | `RecallView({ onStore })` |
+| The answer an AI would get (`#/recall?q=`): in the place of the list, and its limit in the place of the days | `features/recall/` | `recall.css` | `RecallView({ onStore })`, `Limit()` |
 | Review | `features/review/` | `review.css` | `ReviewView()` |
 | The other screens, each its own | `features/{timeline,insights,code,settings,onboarding}/` | same name | none, or `{ tab }` / `{ loading, onRefresh, onDone }` |
 | Palette and dialogs | `shell/CommandPalette.tsx`, `components/ui/` | `palette.css`, `ui.css` | |
@@ -105,6 +105,11 @@ The parts never import each other's components to talk. They share state:
 - `features/map/mapStore.ts`: `model`, `payload`, `lens`, `cutDays`, `regionId`
   (set it anywhere and the map flies there), `panel`, `hoverId`, `focusId`,
   `names`, `arrivals`.
+- `features/days/daysStore.ts`: `span`, the days picked on the strip (null is
+  every day); `inSpan(createdAt, span)` says whether a memory is of them.
+- `features/recall/recallStore.ts`: `marks`, what the map marks of an answer
+  (`ids` in order, the first `cut` of them given and numbered 1, 2, …; null
+  when nothing is asked), `data`, the server's whole answer, and `limit`.
 - `store/memoryStore.ts`: `records`, `searchQuery`, `searchResults`,
   `weakerResults`, `projectFilter`, `hiddenIds`.
 - `store/neuralStore.ts`: `selectedNeuronId`, the open memory, kept in step with

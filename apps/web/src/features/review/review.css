@@ -123,6 +123,14 @@
   white-space: nowrap;
 }
 
+/* A narrow window gives a long name a second line rather than cutting it. */
+@media (min-width: 801px) and (max-width: 1400px) {
+  .rv-queues span {
+    font: var(--w-quiet) var(--t-small) var(--font);
+    white-space: normal;
+  }
+}
+
 /* All four bars are on one scale, so a long queue looks long. */
 .rv-queues i {
   order: 1;

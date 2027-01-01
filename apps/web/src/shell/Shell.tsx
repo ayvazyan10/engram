@@ -17,6 +17,7 @@ import { loadMap, useMapStore } from '../features/map/mapStore.js';
 import MapSheet from '../features/list/MapSheet.js';
 import Tree from '../features/tree/Tree.js';
 import Days from '../features/days/Days.js';
+import Limit from '../features/recall/Limit.js';
 import RecallView from '../features/recall/RecallView.js';
 import MemorySheet from '../features/memory/MemorySheet.js';
 import Welcome from '../features/onboarding/Welcome.js';
@@ -84,9 +85,11 @@ export default function Shell() {
   const shellRef = useRef<HTMLDivElement>(null);
   const phone = useMediaQuery(PHONE_QUERY);
   const lens = useMapStore((s) => s.lens);
-  const onMap = route.name === 'map';
+  /** The answer to a question is a state of the map: the same map, with the answer where the list is and the limit where the days are. */
+  const asking = route.name === 'recall';
+  const onMap = route.name === 'map' || asking;
   const view = mapView(route);
-  const area = useFreeArea(shellRef, phone, `${onMap} ${view} ${lens}`);
+  const area = useFreeArea(shellRef, phone, `${onMap} ${asking} ${view} ${lens}`);
 
   /** When the last row that came with a page was stored: how far down the list is loaded. */
   const bottom = useRef('');
@@ -317,9 +320,7 @@ export default function Shell() {
               </header>
             )}
             <div className="fr-page">
-              {route.name === 'recall' ? (
-                <RecallView onStore={openStore} />
-              ) : route.name === 'welcome' ? (
+              {route.name === 'welcome' ? (
                 <Welcome loading={loading} onRefresh={loadMemories} onDone={() => navigate('/')} />
               ) : route.name === 'timeline' ? (
                 <div className="at-scroll">
@@ -349,21 +350,25 @@ export default function Shell() {
 
       {onMap && (
         <div className="fr-right">
-          <MapSheet
-            loading={loading}
-            error={loadError}
-            onRetry={loadMemories}
-            onLoadMore={loadMore}
-            loadingMore={loadingMore}
-            hasMore={hasMore}
-            onRegion={useMapStore.getState().setRegion}
-          />
+          {asking ? (
+            <RecallView onStore={openStore} />
+          ) : (
+            <MapSheet
+              loading={loading}
+              error={loadError}
+              onRetry={loadMemories}
+              onLoadMore={loadMore}
+              loadingMore={loadingMore}
+              hasMore={hasMore}
+              onRegion={useMapStore.getState().setRegion}
+            />
+          )}
         </div>
       )}
       {/* The map's other views have controls of their own where the strip stands. */}
       {onMap && !view && (
-        <section className="fr-dock" data-lens={lens} aria-label="Days">
-          <Days />
+        <section className="fr-dock" data-lens={asking ? 'ask' : lens} aria-label={asking ? 'Length of the answer' : 'Days'}>
+          {asking ? <Limit /> : <Days />}
         </section>
       )}
       <StateLine />
