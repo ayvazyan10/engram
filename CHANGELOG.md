@@ -7,6 +7,64 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ---
 
+## [0.22.2] — 2027-01-01
+
+Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.22.2. `@engram-ai-memory/vis` stays at 0.5.1. Private workspace versions unchanged.
+
+Repairs the 39 faults that a third audit found and a second look confirmed. The important ones: the dashboard could archive the memory you had just corrected, and two synced computers could undo each other's corrections and store facts twice. Run `engram update`, or reinstall the npm packages, and restart your AI clients. With the Claude Code plugin, update the plugin too. Nothing is re-embedded.
+
+**With cloud sync: update every device.** An older Engram on another computer still overwrites memory files of the same name and makes its own summaries. If a sync already fails with "FOREIGN KEY constraint failed", run `engram cloud disconnect` and `engram cloud connect` once on that computer.
+
+**With the code map hook:** run `engram map hook install` once in each repository that has it.
+
+### Fixed
+
+- Dashboard: after you correct a memory in its sheet, "Keep newest" and "Keep oldest" below go by the new text. They archived the wrong one of the two, and the page said the opposite.
+- Review: "Archive older" no longer archives a memory that you or an AI corrected while Review was open. The server compares the texts as they are at that moment, and the page shows the corrected text.
+- Cloud sync: an automatic cleanup no longer undoes what you corrected, pinned or used on another computer shortly before. Engram syncs first, and does not clean up when that fails. See [how sync works](docs/CLOUD-SYNC.md#3-how-sync-works) for clients without sync settings.
+- Cloud sync: Claude memory files of the same name on two computers no longer replace each other in Engram. Each computer keeps its own. After you move to a new computer with `engram import`, a memory file you change there is stored beside the imported one.
+- Nightly upkeep on several synced computers no longer stores every fact twice. Each run syncs first, the computers take turns, and a run is skipped when the sync fails. With an encrypted sync, keep the Engram server running at night.
+- `engram configure set` tells you how to refresh your AI clients after you change a setting they keep a copy of, such as the database path. They went on storing into the old database. The guide now also says how to take your memories along.
+- Code map: `who_calls` and `impact` find callers in JavaScript and TypeScript projects that import by `compilerOptions.baseUrl` alone, as NestJS projects do. They used to leave them out without saying so.
+- Claude Code recalls memories for Chinese and Japanese prompts, also short ones. The prompt hook took a whole sentence for one or two words and skipped it.
+- Memories copied from Claude Code files are no longer shown under the name "---". A long path at the start of a note is no longer told twice.
+- The session digest shows the decision behind a list number or an abbreviation such as "e.g.", and no longer cuts an emoji in half.
+- A prompt that begins with a file path, such as `/var/log/nginx/error.log`, gets automatic recall.
+- Changing folders during a Claude Code session keeps recall, memory files and session summaries with the project you started in.
+- An AI can read the full text of a memory from another project by its ID, with `crossNamespace`.
+- `engram import` of a newer copy of a mirrored memory file keeps the date of the backup, so the file no longer counts as newer than a later decision.
+- Cloud sync: long sessions sent over a very slow line no longer go missing on the other computer.
+- Cloud sync: a correction made after a wrong clock was put right reaches your other computers, also when the next sync runs much later.
+- Cloud sync: two computers that merge the same old events at the same time no longer leave the summary twice.
+- Cloud sync: the first sync of a store with more than 32,766 memories no longer fails once with "too many SQL variables".
+- Dashboard: "Load older" reaches every memory. One was left out for each older memory that was stored again while the page was open.
+- Dashboard: a region you renamed has its new name in Sky, Landscape, River and Pulse too.
+- Dashboard: River opens in stores of more than about 125,000 memories. The whole dashboard failed there.
+- Dashboard: Timeline shows the new text of a corrected older memory at once.
+- Dashboard: after an update that leaves the old server running, the dashboard opens. It was an empty page until the restart.
+- Dashboard: "Connect your AI" names the database this server uses. If that is not the usual file, as with Docker, it also gives the address for a connection over HTTP, and the Docker dashboard passes that address on.
+- Code page: picking another project on the page of a file or an area opens the overview of that project. It said that the file was not indexed.
+- Code page: undoing a merge of two areas keeps the name you gave the area and your "Keep apart" answers.
+- Hiding a password in Review no longer undoes a correction that an AI makes at the same moment. The corrected text is kept and masked.
+- Setting the clock of the computer back no longer makes the server refuse requests for hours.
+- A server in `filter` mode without a project lists, counts and exports only the global memories, as search already did.
+- API: `null` for the threshold of `POST /api/consolidate` counts as not given. It merged events that have nothing to do with each other.
+- Ollama proxy: model downloads and uploads can take longer than five minutes. For them the limit counts only the time without activity.
+- Rebasing or cherry-picking a series of commits no longer starts a code map refresh for each of them.
+- The supplied PM2 configuration uses the `ENGRAM_DB_PATH` of your shell.
+- The preview of a cleanup says that it does not check which events would be merged. It used to say none.
+- The documentation says that memories stored over HTTP MCP carry the source `mcp-client` unless the client or the server names another one.
+- `scripts/verify-migration-against-real-db.mjs` no longer reports a failure for a correct migration of a database from 0.21.
+- npm library: opening a second isolated project that uses another embedding model is refused. Before, the first project silently found nothing.
+- npm library: `semantic.update()` refuses a forgotten memory and removes the summary of the old text.
+
+### Changed
+
+- API: `POST /api/memory/bulk/archive` takes `ifOlder` and then answers with `notOlder`. `POST /api/code/areas` takes the action `unmerge`.
+- npm library: `runDecaySweepIfDue()` takes a function that syncs first. In a synced store, a call without it cleans up only shortly after a successful sync.
+
+---
+
 ## [0.22.1] — 2026-12-31
 
 Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.22.1. `@engram-ai-memory/vis` stays at 0.5.1. Private workspace versions unchanged.
