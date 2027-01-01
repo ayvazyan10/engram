@@ -57,6 +57,16 @@ function clientEntry(target: Extract<McpClientTarget, { kind: 'file' }>): { pin?
   return { pin: typeof pin === 'string' ? pin : undefined, command: [entry.command, entry.args].flat().filter(Boolean).join(' ') };
 }
 
+/** The clients that setup knows, and Claude Desktop, which people set up by hand. */
+function clientTargets(home: string): Extract<McpClientTarget, { kind: 'file' }>[] {
+  const folder = process.platform === 'win32' ? process.env['APPDATA'] ?? path.join(home, 'AppData', 'Roaming')
+    : process.platform === 'darwin' ? path.join(home, 'Library', 'Application Support') : path.join(home, '.config');
+  return [
+    ...KNOWN_CLIENT_IDS.map((id) => resolveMcpClient(id, home)).filter((target) => target.kind === 'file'),
+    { kind: 'file', id: 'claude-desktop', label: 'Claude Desktop', path: path.join(folder, 'Claude', 'claude_desktop_config.json'), key: 'mcpServers', format: 'json', activation: '' },
+  ];
+}
+
 /** When a core that runs every model came to this place, or undefined for an older one. Not its last change: each build writes the file again. */
 const currentSince = (core: string): number | undefined =>
   fs.statSync(path.join(path.dirname(core), 'embedding', 'tokenizers.mjs'), { throwIfNoEntry: false })?.birthtimeMs;
@@ -125,9 +135,7 @@ export function storeUsers(model: string, { dbPath, repoPath }: Pick<EngramConfi
   if (other(process.env[PIN])) {
     obstacles.push(`This terminal sets ${PIN}=${process.env[PIN]}. Remove it where it is set and open a new terminal.`);
   }
-  for (const id of KNOWN_CLIENT_IDS) {
-    const target = resolveMcpClient(id, home);
-    if (target.kind !== 'file') continue;
+  for (const target of clientTargets(home)) {
     try {
       const { pin, command } = clientEntry(target);
       if (other(pin)) obstacles.push(`${target.label} fixes the model ${pin}. Remove ${PIN} from ${target.path} and restart ${target.label}.`);
@@ -142,7 +150,7 @@ export function storeUsers(model: string, { dbPath, repoPath }: Pick<EngramConfi
   const programs = processesUsing(dbPath);
   for (const program of programs ?? []) {
     const pin = startedWith(program.pid)?.[PIN];
-    if (other(pin)) { group(`Started with the fixed model ${pin}. Restart:`, program); continue; }
+    if (other(pin)) { group(`Started with ${PIN}=${pin}. Remove it where it is set (an MCP config of the app or the project, a service), then restart:`, program); continue; }
     if (anyVersion) continue;
     const core = coreOf(program.args, program.cwd);
     if (!core) { unknown.push(program); continue; }
@@ -250,6 +258,7 @@ async function switchModel(target: string | undefined, { loadConfig, saveConfig,
     console.log('\n  Stopped. What was calculated is kept: run the command again to go on.');
     process.exit(130);
   };
+  const finishing = (): void => { console.log('  The change is done. One moment, this looks for memories that were saved during it.'); };
   process.once('SIGINT', stop);
   try {
     const model = target ?? core.DEFAULT_MODEL_ID;
@@ -283,13 +292,20 @@ async function switchModel(target: string | undefined, { loadConfig, saveConfig,
         unchecked = unknown;
         if (obstacles.length === 0) return;
         throw new Error(['Not changed yet. These would stop finding your memories:', ...obstacles.map((obstacle) => `    - ${obstacle}`),
-          '  Everything is calculated. Do this, then run the command again. It then takes seconds.'].join('\n'));
+          '  Everything is calculated and saved. Do this, then run the command again: the last step takes seconds.',
+          // Programs are listed below their instruction.
+          ...(obstacles.some((obstacle) => obstacle.includes('\n')) ? [
+            '  There is no hurry. Search works as before, and you can also wait until old sessions have ended by themselves.',
+            '  Ending only the programs listed here loses no saved memory.'] : [])].join('\n'));
       },
     });
     if (changed === 0) {
       ok(previous ? `Your memories already use ${model}.` : 'There are no memories to move yet. The first one is stored with the default model.');
+      if (previous && config.syncUrl) await reportCloud(config.syncUrl, model);
       return;
     }
+    process.removeListener('SIGINT', stop);
+    process.on('SIGINT', finishing);
     ok(`${changed} memories now use ${model}.`);
 
     // The server follows with its next search. Ask for one, so that a server that cannot is noticed now.
@@ -311,6 +327,7 @@ async function switchModel(target: string | undefined, { loadConfig, saveConfig,
     await core.switchStoredModel(model);
 
     console.log('  Running AI apps follow with their next request.');
+    console.log(`  If anything else sets ${PIN} (a project's .mcp.json, a service), remove it there, or it finds no memories.`);
     reportUnknown(unchecked);
     if (previous && previous !== model) console.log(`  To go back: ${C}engram model switch ${previous}${X} ${D}(takes seconds)${X}`);
     if (config.syncUrl) await reportCloud(config.syncUrl, model);
@@ -320,6 +337,7 @@ async function switchModel(target: string | undefined, { loadConfig, saveConfig,
     }
   } finally {
     process.removeListener('SIGINT', stop);
+    process.removeListener('SIGINT', finishing);
     core.closeDb();
   }
 }

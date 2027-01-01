@@ -172,6 +172,12 @@ describe('engram model switch', () => {
     expect(text()).toContain(`On every other computer: engram model switch ${NEW}`);
     expect(cloud.closed).toBe(2);
 
+    // A run that was stopped after the change, started again.
+    output = [];
+    vi.mocked(core.switchStoredModel).mockResolvedValueOnce({ changed: 0, calculated: 0 });
+    await model('switch', NEW);
+    expect(text()).toContain(`On every other computer: engram model switch ${NEW}`);
+
     output = [];
     cloud.model = NEW;
     await model('switch', NEW);
@@ -211,9 +217,12 @@ describe('storeUsers', () => {
     write('.codeium/windsurf/mcp_config.json', '{ broken');
     write('.codex/config.toml', `[mcp_servers.engram.env]\n# ENGRAM_EMBEDDING_MODEL = "x"\n"ENGRAM_EMBEDDING_MODEL" = "${OLD}"\n`);
     write('.config/opencode/opencode.json', { mcp: { engram: { environment: { ENGRAM_EMBEDDING_MODEL: NEW } } } });
+    const desktop = write(process.platform === 'darwin' ? 'Library/Application Support/Claude/claude_desktop_config.json' : '.config/Claude/claude_desktop_config.json',
+      { mcpServers: { engram: entry(OLD) } });
     expect(obstacles()).toEqual([
       `Cursor fixes the model ${OLD}. Remove ENGRAM_EMBEDDING_MODEL from ${path.join(home, '.cursor/mcp.json')} and restart Cursor.`,
       `Codex CLI fixes the model ${OLD}. Remove ENGRAM_EMBEDDING_MODEL from ${path.join(home, '.codex/config.toml')} and restart Codex CLI.`,
+      `Claude Desktop fixes the model ${OLD}. Remove ENGRAM_EMBEDDING_MODEL from ${desktop} and restart Claude Desktop.`,
     ]);
   });
 
@@ -285,7 +294,7 @@ describe('storeUsers', () => {
       const since = '\\d+ \\w+,? \\d\\d:\\d\\d';
       const sessions = `Claude Code: 7 running, the oldest since ${since}, in ~/projects/a, ~/projects/b, ~/projects/c, ~/projects/d, ~/projects/e and 1 more folders`;
       const http = `Engram server: PID ${server}, since ${since}. Restart it with engram stop and engram start, or through its service.`;
-      const fixedOne = `Started with the fixed model ${OLD}. Restart:\n +Claude Code: PID ${fixed}, since ${since}, in ~/projects/g`;
+      const fixedOne = `Started with ENGRAM_EMBEDDING_MODEL=${OLD}. Remove it where it is set .*, then restart:\n +Claude Code: PID ${fixed}, since ${since}, in ~/projects/g`;
       const check = ({ obstacles: found, unknown }: ReturnType<typeof storeUsers>, ...expected: string[]) => {
         expect(found).toHaveLength(expected.length);
         for (const [i, pattern] of expected.entries()) expect(found[i]).toMatch(new RegExp(`^${pattern}$`));
