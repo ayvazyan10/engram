@@ -76,7 +76,7 @@ ENGRAM_EMBEDDING_MODEL=Xenova/bge-small-en-v1.5 \
 | `ENGRAM_DB_PATH` | `~/.engram/engram.db` | SQLite database file path. **Not** the current directory: under a desktop host the cwd belongs to the app, so a database there is one nobody chose and nobody can find. A blank value counts as unset, and the resolved path is written back into the environment |
 | `ENGRAM_NAMESPACE` | *(none)* | Namespace for memory isolation; an explicit value wins over `project` detection |
 | `ENGRAM_NAMESPACE_MODE` | `project` | `project`, `none`, `filter` or `isolated` (see [Namespace behavior](#api-server-appsserver)) |
-| `ENGRAM_SOURCE` | MCP client name, then `mcp-client` | Default source for tool writes. A tool can supply its own source. |
+| `ENGRAM_SOURCE` | MCP client name (stdio), otherwise `mcp-client` | Default source for tool writes. A tool can supply its own source. |
 | `ENGRAM_EMBEDDING_MODEL` | automatic | Match the API server’s [model](#embedder) when sharing a database |
 | `ENGRAM_ADMIN_TOOLS` | *(unset)* | Set to exactly `1` to expose 11 admin tools in addition to the 15 base tools, including `re_embed`, `index_status` and `decay_policy`. |
 | `ENGRAM_CODEMAP` | `1` via setup, otherwise unset | Only `1` enables `code_map`, `store_memory.code_refs` and eligible project offers. `engram setup --no-code-map` sets `0`; otherwise a value already in the client's entry wins. See [Code map](#code-map). |

@@ -92,7 +92,7 @@ When a stored fact changes    → update_memory({ id: memoryId, content: correct
 | `ENGRAM_DB_PATH` | `~/.engram/engram.db` | SQLite database path. A blank value counts as unset — **not** as the current directory, where a desktop host would put a database nobody can find |
 | `ENGRAM_NAMESPACE_MODE` | `project` | Scope to the main git root or current directory. Outside git, home and filesystem roots use global scope, as does a deleted working directory. Also accepts `none`, `filter`, `isolated` |
 | `ENGRAM_NAMESPACE` | — | Overrides project detection, selects a namespace in `filter`, and is required in `isolated` |
-| `ENGRAM_SOURCE` | reported MCP client name, then `mcp-client` | Default source for tool calls |
+| `ENGRAM_SOURCE` | reported MCP client name (stdio), otherwise `mcp-client` | Default source for tool calls |
 | `ENGRAM_EMBEDDING_MODEL` | automatic | New stores use `Xenova/paraphrase-multilingual-MiniLM-L12-v2`. Existing stores prefer the most common live vector label, falling back to `Xenova/all-MiniLM-L6-v2` if all are unlabelled. An explicit model takes effect at startup. Run `re_embed` to convert stored vectors |
 | `ENGRAM_HYBRID_SEARCH` | off | Set to `1` or `true` to include BM25 keyword matches in search and recall |
 | `ENGRAM_CODEMAP` | `1` in fresh CLI setup, otherwise off | Set to `1` to expose `code_map`, `store_memory.code_refs` and eligible stdio indexing offers |

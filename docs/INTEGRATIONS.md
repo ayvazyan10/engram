@@ -436,7 +436,7 @@ Input:
   content     string   required  — nonempty text to store
   type        string   optional  — 'episodic' | 'semantic' | 'procedural' (default: semantic)
                                    episodic memories fade and are archived when nobody recalls them
-  source      string   optional  — defaults to ENGRAM_SOURCE, then the MCP client's name, then 'mcp-client'
+  source      string   optional  — defaults to ENGRAM_SOURCE, then over stdio the MCP client's name, then 'mcp-client'
   tags        string[] optional  — categorization
   importance  float    optional  — 0.0–1.0
   concept     string   optional  — for semantic memories: concept label

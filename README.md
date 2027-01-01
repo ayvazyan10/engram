@@ -415,7 +415,7 @@ The Smithery launcher runs `npx -y -p @engram-ai-memory/mcp@latest engram-mcp` a
 |---|---|---|
 | `PORT` | `4901` | API server port |
 | `HOST` | `127.0.0.1` | Bind address — **loopback only by default** |
-| `ENGRAM_SOURCE` | MCP client name, falling back to `mcp-client` | Source for MCP tool writes when omitted by the caller |
+| `ENGRAM_SOURCE` | MCP client name (stdio), otherwise `mcp-client` | Source for MCP tool writes when omitted by the caller |
 | `ENGRAM_DB_PATH` | `~/.engram/engram.db` | SQLite database path. Blank means the default; `~` and `~/x` are expanded |
 | `ENGRAM_NAMESPACE_MODE` | `project` (stdio MCP and CLI setup) | Direct REST startup accepts `none` (default), `filter` (default with `ENGRAM_NAMESPACE`), or `isolated` |
 | `ENGRAM_NAMESPACE` | *(none)* | Namespace value used when mode is `filter` or `isolated`; overrides `project` detection |
