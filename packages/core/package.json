@@ -22,6 +22,10 @@
     "#transformers": {
       "types": "@xenova/transformers",
       "default": "./dist/embedding/transformers.mjs"
+    },
+    "#tokenizers": {
+      "types": "@huggingface/tokenizers",
+      "default": "./dist/embedding/tokenizers.mjs"
     }
   },
   "scripts": {
@@ -54,6 +58,7 @@
   "devDependencies": {
     "@engram-ai-memory/eslint-config": "workspace:*",
     "@engram-ai-memory/tsconfig": "workspace:*",
+    "@huggingface/tokenizers": "0.3.0",
     "@testcontainers/postgresql": "^12.1.0",
     "@types/better-sqlite3": "^7.6.12",
     "@types/pg": "^8.11.0",

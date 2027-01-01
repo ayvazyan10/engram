@@ -9,13 +9,20 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ## [Unreleased]
 
+Engram has a new search model that finds more. In our test with 92 questions, the right memory was among the first ten for 60 of them, and for 35 with the earlier model. Your existing store keeps its model after the update. Nothing is re-embedded. `engram model switch` moves it to the new one when you want, and back.
+
 ### Added
 
+- A new search model, `hotchpotch/bekko-embedding-v1-a25m`, for new and empty databases. It is multilingual, reads twice as much of a long memory and runs on your computer like the others, on Linux, macOS (Apple and Intel) and Windows. The first use downloads about 235 MB, twice as much as before. Existing databases keep the model their memories were embedded with, and get the same vectors as before. Engram 0.22 and earlier cannot run the new model, so update every client and computer that shares a database.
 - `engram model switch` moves your memories to another search model. Search keeps working with the old one until all are ready, the computer stays usable, and you can stop and go on later. `engram model switch <old model>` goes back in seconds. `engram model` shows what is in use. See [the guide](docs/CONFIGURATION.md#move-existing-memories-to-another-model).
 - `engram update` tells you when your memories use the default model of an earlier version. It never changes them by itself.
 
 ### Changed
 
+- The similarity limits follow the search model, because the new one gives lower scores. This goes for search, recall, links, merging, near-duplicates in Review, consolidation, contradiction candidates and the Claude Code prompt hook. Nothing changes for databases on an earlier model, and a limit you set yourself stays. See [similarity limits](docs/CONFIGURATION.md#similarity-limits).
+- The Claude Code prompt hook gets its limits from the server. Run `engram update` to install the new hook. An old hook shows fewer memories with the new model.
+- `POST /api/search` also returns `hint`, the limits of the prompt hook. `engram search` and `search_memory` use the limit of the model when you give no threshold.
+- Changing one decay setting no longer saves the consolidation threshold with it. A threshold that an earlier version saved this way stays as it is until you set `consolidation.similarityThreshold`.
 - Cloud sync: a second computer takes finished vectors from the sync database instead of calculating them again. A correction made on another computer during the move is kept. See [the order of steps](docs/CLOUD-SYNC.md#5-embedding-model-compatibility).
 - Cloud sync: a new computer without memories starts with the search model of the sync database. It used to refuse when its default was another one.
 

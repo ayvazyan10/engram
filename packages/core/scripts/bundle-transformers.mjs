@@ -1,11 +1,14 @@
 /**
- * Bundle the text-embedding runtime into dist, so that users never install
+ * Bundle the text-embedding runtimes into dist. Users never install
  * @xenova/transformers itself: it is no longer maintained and pins image and
  * browser libraries (sharp, onnxruntime-web) with known vulnerabilities. Text
  * embeddings use neither, so both are replaced by an empty module here.
  *
  * Its successor, @huggingface/transformers, produces different vectors for the
  * same model, which would force every user to re-embed their memories.
+ *
+ * @huggingface/tokenizers reads the tokenizer of the default model, whose
+ * format the old library does not know. Only the tokenizer comes from it.
  */
 
 import { build } from 'esbuild';
@@ -25,8 +28,22 @@ await build({
   logLevel: 'error',
 });
 
-// Both bundled packages require their license text to travel with the code.
+await build({
+  entryPoints: ['@huggingface/tokenizers'],
+  outfile: 'dist/embedding/tokenizers.mjs',
+  bundle: true,
+  format: 'esm',
+  platform: 'node',
+  target: 'node22',
+  banner: { js: '// @huggingface/tokenizers 0.3.0. See transformers.LICENSE.' },
+  logLevel: 'error',
+});
+
+// The bundled packages require their license text to travel with the code.
 const packages = path.resolve(realpathSync('node_modules/@xenova/transformers'), '../..');
-writeFileSync('dist/embedding/transformers.LICENSE', ['@xenova/transformers', '@huggingface/jinja']
-  .map((name) => `${name}\n\n${readFileSync(path.join(packages, name, 'LICENSE'), 'utf8')}`)
+writeFileSync('dist/embedding/transformers.LICENSE', [
+  ['@xenova/transformers', path.join(packages, '@xenova/transformers')],
+  ['@huggingface/jinja', path.join(packages, '@huggingface/jinja')],
+  ['@huggingface/tokenizers', 'node_modules/@huggingface/tokenizers'],
+].map(([name, folder]) => `${name}\n\n${readFileSync(path.join(folder, 'LICENSE'), 'utf8')}`)
   .join('\n\n'));

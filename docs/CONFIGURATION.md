@@ -20,7 +20,7 @@ The CLI keeps `~/.engram/config.json` by default (see [CLI](#cli-packagescli)). 
 | `ENGRAM_INDEX_PATH` | `{dbPath}.index` with an explicit DB path | Vector cache file. A directly launched REST server with both paths unset uses an in-memory index. |
 | `ENGRAM_EMBEDDING_MODEL` | automatic | See [model selection](#embedder) for new and existing databases |
 | `ENGRAM_HYBRID_SEARCH` | `false` | Opt in to vector + FTS5 BM25 retrieval fused by RRF with `1` or `true`; explicit `NeuralBrain` config `hybridSearch` overrides the environment |
-| `ENGRAM_DEDUP_THRESHOLD` | `0.97` | Minimum cosine similarity for merging a repeated memory of the same type and namespace on store. Only memories with the same [name and text](ARCHITECTURE.md#what-a-memory-says), apart from white space and a final full stop, are merged; a corrected or reworded text, or the same text under another name, is stored as its own memory. Accepts values greater than 0 and at most 1. |
+| `ENGRAM_DEDUP_THRESHOLD` | [by model](#similarity-limits) | Minimum cosine similarity for merging a repeated memory of the same type and namespace on store. Only memories with the same [name and text](ARCHITECTURE.md#what-a-memory-says), apart from white space and a final full stop, are merged; a corrected or reworded text, or the same text under another name, is stored as its own memory. Accepts values greater than 0 and at most 1. |
 | `ENGRAM_DATABASE` | *(unset)* | Legacy backend selector. Setting it to `postgresql` aborts startup by design — see [Database](#database) |
 
 Security-related variables (`ENGRAM_API_KEY`, host and origin allowlists, rate limits, headers) have their own section: [Security](#security). Cloud-sync variables are in [Cloud Sync](#cloud-sync).
@@ -110,8 +110,8 @@ Put this entry in `~/.claude.json` for user scope. `~/.claude/settings.json` hol
 |---|---|---|
 | `ENGRAM_HOME` | `~/.engram` | Root of the CLI's own state directory |
 | `ENGRAM_API_KEY` | *(unset)* | Sent with CLI and hook requests to a keyed REST server. |
-| `ENGRAM_RECALL_MIN_SIM` | `0.55` | Minimum similarity for the Claude Code prompt hook, from 0 to 1. Invalid values skip recall. |
-| `ENGRAM_RECALL_MAX_GAP` | `0.05` | Maximum gap from the best qualifying match, from 0 to 1. Invalid values skip recall. |
+| `ENGRAM_RECALL_MIN_SIM` | [by model](#similarity-limits) | Minimum similarity for the Claude Code prompt hook, from 0 to 1. Invalid values skip recall. |
+| `ENGRAM_RECALL_MAX_GAP` | [by model](#similarity-limits) | Maximum gap from the best qualifying match, from 0 to 1. Invalid values skip recall. |
 | `ENGRAM_RECALL_SKIP_TAGS` | *(unset)* | Comma-separated tags. The Claude Code prompt hook leaves out memories with any of them, for a client that already keeps them in its own prompt. |
 | `ENGRAM_API` | Configured server URL | Overrides the REST base URL for the SessionStart check, prompt recall, code hints, memory mirroring and session capture. |
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Claude Code's own setting for its config folder. When it is set, setup, update and doctor use its `settings.json`, `.claude.json` and `CLAUDE.md`, the hooks also mirror the memory files in it, and `engram nightly enable` keeps it in the schedule. |
@@ -384,26 +384,27 @@ PostgreSQL instance. See [Cloud Sync](CLOUD-SYNC.md) for setup instructions.
 
 ## Embedder
 
-Embedding inference runs locally via ONNX Runtime on the CPU. Uncached weights download on first use (about 118 MB quantized for the new-database default).
+Embedding inference runs locally via ONNX Runtime on the CPU. Uncached weights download on first use (about 235 MB for the new-database default).
 
 | Setting | Value | Notes |
 |---|---|---|
-| New database model | `Xenova/paraphrase-multilingual-MiniLM-L12-v2` | 384-dim, multilingual |
-| Runtime | ONNX Runtime via a bundled `@xenova/transformers` | Runs in Node.js, no GPU required |
+| New database model | `hotchpotch/bekko-embedding-v1-a25m` | 384-dim, multilingual |
+| Runtime | ONNX Runtime, with a bundled `@huggingface/tokenizers` for the default model and a bundled `@xenova/transformers` for all others | Runs in Node.js, no GPU required |
 | Cache dir | `~/.engram/models` | Reused after the first download, kept by updates. A checkout also reads models that 0.20.0 and earlier downloaded inside the `@xenova/transformers` package |
-| Quantization | Quantized ONNX weights, FP16 stored | FP16 halves the vector bytes compared with FP32 |
+| Precision | The default model as published, other models quantized, vectors stored as FP16 | FP16 halves the vector bytes compared with FP32 |
 
-The model reads at most 512 tokens of a memory, roughly the first 2000 characters. Text after that is stored and shown, but search by meaning cannot find it. The vector also stands for the text as a whole, so a single detail in a long memory is hard to find even near its beginning. Several short memories are found more reliably than one long one.
+The default model reads at most 1024 tokens of a memory, roughly the first 4000 characters of English text. The earlier default reads 512. Text after that is stored and shown, but search by meaning cannot find it. The vector also stands for the text as a whole, so a single detail in a long memory is hard to find even near its beginning. Several short memories are found more reliably than one long one.
 
 ### `ENGRAM_EMBEDDING_MODEL`
 
-Set this variable for directly launched MCP, REST and one-shot CLI sync. For `engram start`, set the CLI’s `embeddingModel`. An explicit model takes effect at startup and finds only memories embedded with it. To change the model of existing memories, leave the setting empty and use [`engram model switch`](#move-existing-memories-to-another-model). With automatic selection, new databases use the multilingual model above. Existing stores prefer the most common labelled model among live embeddings, or `Xenova/all-MiniLM-L6-v2` for a store with only unlabelled vectors. In `isolated` mode only the project’s own memories count; a project without any follows the rest of the store. Unlabelled and other-model vectors stay out of vector search until repaired.
+Set this variable for directly launched MCP, REST and one-shot CLI sync. For `engram start`, set the CLI’s `embeddingModel`. An explicit model takes effect at startup and finds only memories embedded with it. To change the model of existing memories, leave the setting empty and use [`engram model switch`](#move-existing-memories-to-another-model). With automatic selection, new databases use the model above. Existing stores keep theirs, also after an update. They prefer the most common labelled model among live embeddings, or `Xenova/all-MiniLM-L6-v2` for a store with only unlabelled vectors. In `isolated` mode only the project’s own memories count; a project without any follows the rest of the store. Unlabelled and other-model vectors stay out of vector search until repaired.
 
 ### Supported models
 
 | Model | Dimensions | Approximate size | Notes |
 |---|---|---|---|
-| `Xenova/paraphrase-multilingual-MiniLM-L12-v2` | 384 | ~118 MB quantized | **Default** — multilingual |
+| `hotchpotch/bekko-embedding-v1-a25m` | 384 | ~235 MB | **Default** — multilingual |
+| `Xenova/paraphrase-multilingual-MiniLM-L12-v2` | 384 | ~118 MB quantized | Default until 0.22 — multilingual |
 | `Xenova/all-MiniLM-L6-v2` | 384 | — | Legacy database fallback |
 | `Xenova/all-MiniLM-L12-v2` | 384 | — | Known 384-dimensional model |
 | `Xenova/bge-small-en-v1.5` | 384 | 33 MB | BGE small, comparable quality |
@@ -452,6 +453,26 @@ curl -X POST http://localhost:4901/api/embeddings/re-embed \
   -H 'Content-Type: application/json' \
   -d '{ "onlyStale": true, "batchSize": 32 }'
 ```
+
+### Similarity limits
+
+How alike two texts score depends on the model: between a question and a memory the default one gives lower scores than the others. The defaults below follow the model that is active. A value you set yourself is used as it is, whatever the model.
+
+| Used for | `bekko-embedding-v1-a25m` | All other models | Set it with |
+|---|---|---|---|
+| Search | 0.36 | 0.45 | `threshold`, `--threshold` |
+| Recall | 0.25 | 0.3 | `threshold` in core |
+| Link to a neighbour, links on the map | 0.45 | 0.5 | — |
+| Merge a repeated memory | 0.9 | 0.97 | `ENGRAM_DEDUP_THRESHOLD` |
+| Near-duplicates in Review | 0.88 | 0.95 | — |
+| Consolidation | 0.54 | 0.6 | `consolidation.similarityThreshold` |
+| Contradiction candidates | 0.55 | 0.65 | `similarityThreshold` |
+| Match a procedure by its trigger | 0.3 | 0.3 | argument of `getByTrigger` in core |
+| Prompt hook: lowest score shown | 0.5 | 0.55 | `ENGRAM_RECALL_MIN_SIM` |
+| Prompt hook: distance from the best one | 0.05 | 0.05 | `ENGRAM_RECALL_MAX_GAP` |
+| Prompt hook: lowest score in its log | 0.35 | 0.35 | — |
+
+The prompt hook gets its limits from the server with each search. An installed hook from an earlier version keeps 0.55 until you run `engram update`, so with the default model it shows fewer memories.
 
 ### Pre-downloading the model
 
@@ -513,7 +534,7 @@ After each live decay sweep, the engine can automatically consolidate clusters o
 |---|---|---|
 | `consolidation.enabled` | `true` | Whether auto-consolidation runs after each sweep |
 | `consolidation.minClusterSize` | `3` | Minimum episodic memories required to form a cluster |
-| `consolidation.similarityThreshold` | `0.6` | Similarity threshold for clustering |
+| `consolidation.similarityThreshold` | [by model](#similarity-limits) | Similarity threshold for clustering |
 | `consolidation.minEpisodicAgeMs` | `86400000` (24 hours) | Only consolidate episodes older than this |
 
 ---
@@ -547,7 +568,7 @@ Changed numbers are found in any script that separates words with spaces. Negati
 | Parameter | Default | Description |
 |---|---|---|
 | `enabled` | `true` | Enable contradiction checking on every store |
-| `similarityThreshold` | `0.65` | Minimum embedding similarity to consider two memories same-topic |
+| `similarityThreshold` | [by model](#similarity-limits) | Minimum embedding similarity to consider two memories same-topic |
 | `confidenceThreshold` | `0.4` | Minimum contradiction confidence to flag |
 | `maxCandidates` | `10` | Maximum candidate memories to evaluate per store |
 | `defaultStrategy` | `keep_both` | Fallback suggestion for candidates. Destructive strategies require confidence above 0.7. |

@@ -13,7 +13,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { NeuralBrain, getDb, closeDb, schema, statementDate } from '@engram-ai-memory/core';
+import { NeuralBrain, getDb, getEmbeddingModelId, closeDb, schema, statementDate } from '@engram-ai-memory/core';
 import { cleanupTestDb } from '../test-helpers/cleanupTestDb.js';
 import { resolveDbPath, readContent, storeSession } from '../store-session.ts';
 
@@ -186,7 +186,8 @@ describe('storeSession in isolated mode', () => {
 function program(name: string, home: string, input: string, env: NodeJS.ProcessEnv) {
   const result = spawnSync(process.execPath, [path.join(__dirname, '../../dist', name)], {
     input, encoding: 'utf8', cwd: home,
-    env: { ...process.env, HOME: home, USERPROFILE: home, ENGRAM_DB_PATH: path.join(home, 'memory.db'), CLAUDE_CONFIG_DIR: '', ...env },
+    env: { ...process.env, HOME: home, USERPROFILE: home, ENGRAM_DB_PATH: path.join(home, 'memory.db'), CLAUDE_CONFIG_DIR: '',
+      ENGRAM_EMBEDDING_MODEL: getEmbeddingModelId(), ...env },
   });
   expect(result.status, result.stderr).toBe(0);
   expect(result.stderr).not.toContain('failed');

@@ -7,7 +7,7 @@ import { NeuralBrain, type StoreInput } from './NeuralBrain.ts';
 import { getDb, schema } from './db/index.ts';
 import { memoryName } from './memory/statement.ts';
 import { decideResolution, statementDate } from './lifecycle/contradictionResolution.ts';
-import { embed, getEmbeddingModelId, packFP16, switchEmbeddingModel, unpackFP16 } from './embedding/Embedder.ts';
+import { DEFAULT_MODEL_ID, embed, getEmbeddingModelId, packFP16, similarityLimits, switchEmbeddingModel, unpackFP16 } from './embedding/Embedder.ts';
 import { getDeviceId, resetDeviceId } from './sync/deviceId.ts';
 import { recordAppliedMemory } from './retrieval/indexBaseline.ts';
 
@@ -918,4 +918,93 @@ it('gives the summary of the same events the same id on every computer (CORE-12)
   expect(await merge(['c', 'a', 'b'], synced)).toBe(first);
   // Started by hand it may run on an old copy, and must not win over a corrected summary.
   expect(await merge(['a', 'b', 'c'])).not.toBe(first);
+});
+
+it.each([getEmbeddingModelId(), DEFAULT_MODEL_ID])('takes the cosine limits of %s, unless somebody set one', async (model) => {
+  const before = getEmbeddingModelId();
+  brain.shutdown();
+  switchEmbeddingModel(model);
+  try {
+    const open = () => new NeuralBrain({ dbPath: join(directory, 'limits.db'), namespaceMode: 'filter' });
+    brain = open();
+    await brain.initialize();
+    const limits = similarityLimits(model);
+    const { memory } = await brain.store({ content: 'The service uses TypeScript', type: 'procedural' });
+    const at = (similarity: number) => vi.mocked(embed).mockResolvedValue(vector(similarity));
+    const found = async (limit: number, find: () => Promise<unknown[]>) => {
+      at(limit - 0.01);
+      const below = (await find()).length;
+      at(limit + 0.01);
+      return [below, (await find()).length];
+    };
+    expect(await found(limits.search, () => brain.search('language'))).toEqual([0, 1]);
+    expect(await found(limits.recall, async () => (await brain.recall('language')).memories)).toEqual([0, 1]);
+    expect(await found(limits.trigger, () => brain.procedural.getByTrigger('language'))).toEqual([0, 1]);
+    at(limits.search - 0.01);
+    expect(await brain.search('language', { threshold: 0.01 })).toHaveLength(1);
+
+    const linked = () => getDb().select().from(schema.memoryConnections).all().length;
+    at(limits.link - 0.01);
+    await brain.forget((await brain.store({ content: 'The garden needs water' })).memory.id);
+    expect(linked()).toBe(0);
+    at(limits.link + 0.01);
+    await brain.forget((await brain.store({ content: 'The garden needs rain' })).memory.id);
+    expect(linked()).toBe(1);
+
+    const same = { content: memory.content, type: 'procedural' } as const;
+    at(limits.merge + 0.01);
+    expect((await brain.store(same)).deduplicated).toBe(true);
+    at(limits.merge - 0.01);
+    expect((await brain.store(same)).deduplicated).not.toBe(true);
+
+    // A policy saved for another reason must not fix the limit of the model it was saved with.
+    brain.updateDecayPolicy({ halfLifeDays: 9 });
+    expect(brain.getDecayPolicy().consolidation.similarityThreshold).toBe(limits.consolidation);
+    expect(brain.getContradictionConfig().similarityThreshold).toBe(limits.contradiction);
+    expect(getDb().select().from(schema.localMeta).where(eq(schema.localMeta.key, 'decay_policy')).get()!.value)
+      .not.toContain('similarityThreshold');
+    brain.updateDecayPolicy({ consolidation: { similarityThreshold: 0.77 } });
+    brain.updateContradictionConfig({ similarityThreshold: 0.78 });
+    brain.updateContradictionConfig({ confidenceThreshold: 0.5 });
+    expect(brain.getContradictionConfig().similarityThreshold).toBe(0.78);
+    brain.shutdown();
+    brain = open();
+    await brain.initialize();
+    expect(brain.getDecayPolicy()).toMatchObject({ halfLifeDays: 9, consolidation: { similarityThreshold: 0.77 } });
+  } finally {
+    switchEmbeddingModel(before);
+  }
+});
+
+it('consolidates at the limit of the model', async () => {
+  const { consolidation } = similarityLimits();
+  const episodes = async (similarity: number) => {
+    for (const [i, close] of [1, similarity, similarity].entries()) {
+      vi.mocked(embed).mockResolvedValue(vector(close));
+      await brain.store({ content: `Walk ${similarity} number ${i}` });
+    }
+  };
+  await episodes(consolidation - 0.01);
+  // The two that are alike keep each other company, and two are too few.
+  expect(await brain.consolidate()).toHaveLength(0);
+  expect(await brain.consolidate(3, consolidation - 0.02)).toHaveLength(1);
+});
+
+it('keeps an existing store on its model and names the new default', async () => {
+  const before = getEmbeddingModelId();
+  await brain.store({ content: 'The service uses TypeScript' });
+  brain.shutdown();
+  // What a start of this version does before it opens a store.
+  switchEmbeddingModel(DEFAULT_MODEL_ID);
+  const messages = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    brain = new NeuralBrain({ dbPath: join(directory, 'test.db') });
+    await brain.initialize();
+    expect(brain.getEmbeddingModel()).toBe(before);
+    expect(await brain.search('language')).toHaveLength(1);
+    expect(messages.mock.calls.flat().join('\n')).toContain(`Existing embeddings use ${before}; keeping it. To move to ${DEFAULT_MODEL_ID}`);
+  } finally {
+    messages.mockRestore();
+    switchEmbeddingModel(before);
+  }
 });

@@ -54,7 +54,7 @@ services:
       # running unauthenticated. Uncomment and set a real value to enable auth.
       # ENGRAM_API_KEY: change-me
     volumes:
-      # Holds the database and the embedding model (~118 MB, downloaded once).
+      # Holds the database and the embedding model (~235 MB, downloaded once).
       - api_data:/data
     # No depends_on postgres: this service always runs on SQLite
     # (ENGRAM_DB_PATH only). The postgres service above is for cloud sync

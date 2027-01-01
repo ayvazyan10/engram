@@ -241,7 +241,7 @@ npm i -g @engram-ai-memory/cli
 engram store "User prefers TypeScript" --type semantic --importance 0.8
 
 # Search
-engram search "TypeScript" --top 5 --threshold 0.45 --json
+engram search "TypeScript" --top 5 --threshold 0.4 --json
 
 # Recall context (pipeable)
 engram recall "what languages does the user prefer?" --raw
@@ -262,7 +262,7 @@ engram reflect-status                   # show whether a reflection cycle is due
 engram reflections --type pattern       # list stored pattern insights
 ```
 
-Search defaults to 10 hits and a cosine threshold of 0.45. Hybrid keyword matches can score lower. Search and recall normally omit records tagged `auto-stored`. To find raw summaries via MCP, use `search_memory({"query":"deployment","tags":["auto-stored"]})`.
+Search defaults to 10 hits and a cosine threshold that [fits the embedding model](docs/CONFIGURATION.md#similarity-limits). Hybrid keyword matches can score lower. Search and recall normally omit records tagged `auto-stored`. To find raw summaries via MCP, use `search_memory({"query":"deployment","tags":["auto-stored"]})`.
 
 Export copies active records visible to the running server. Import can merge matching records and assigns new IDs and creation times to new records. A restored memory keeps the date it is from, so it does not count as newer than before. It does not restore the original graph or code index.
 
@@ -347,7 +347,7 @@ With `ENGRAM_CODEMAP=1`, `store_memory` accepts up to 20 `code_refs` with a repo
 With Claude Code detected and its Engram plugin inactive, local `engram setup` installs [five scripts across four events](docs/INTEGRATIONS.md#auto-store-conversations-optional). The plugin provides SessionStart, PostToolUse and SessionEnd. Setup with `--npx` installs no hooks.
 
 - SessionStart reads SQLite directly. If it cannot connect to the API, or the API refuses its key, it asks Claude to tell you once that automatic recall hints are off and memory tools still work. It can show up to three pinned memories, one handover and five decisions of importance ≥0.8. Unpinned entries must be from the past seven days. On the latest eligible UTC day, a non-mirrored handover wins a tie with a file mirror. The digest skips repeated IDs and text. Without a project, version notices can still appear.
-- UserPromptSubmit injects up to three distinct eligible memories scoring at least 0.55 (`ENGRAM_RECALL_MIN_SIM`) and within 0.05 of the best qualifying match (`ENGRAM_RECALL_MAX_GAP`) by default. Both accept numbers from 0 to 1. Invalid values skip recall. The query is the first 400 characters of the prompt. A memory given in the last 20 prompts of the same session is not repeated unless its text was corrected since. Memories with a tag listed in `ENGRAM_RECALL_SKIP_TAGS` (comma-separated) are left out, for a client that already keeps them in its own prompt.
+- UserPromptSubmit injects up to three distinct eligible memories that score high enough and close to the best one. Both limits [fit the embedding model](docs/CONFIGURATION.md#similarity-limits) unless you set `ENGRAM_RECALL_MIN_SIM` and `ENGRAM_RECALL_MAX_GAP` to numbers from 0 to 1. Invalid values skip recall. The query is the first 400 characters of the prompt. A memory given in the last 20 prompts of the same session is not repeated unless its text was corrected since. Memories with a tag listed in `ENGRAM_RECALL_SKIP_TAGS` (comma-separated) are left out, for a client that already keeps them in its own prompt.
 - PostToolUse mirrors project memory Markdown files after Write, Edit or MultiEdit, excluding `MEMORY.md`. Edits update the existing memory. A second script, `engram-code-hint.sh` (5 s), submits Grep patterns and eligible Bash searches to `POST /api/code/hint`.
 - SessionEnd saves the last 6000 characters of assistant text at importance 0.3. Each end of a session is one record, so a session you continue with `--continue` is saved again when it ends. It includes `/clear` and skips `resume`. If curl cannot connect to the installation’s default API (exit 7) or the rate limit is used up (`429`), the hook saves the same record directly. It skips this fallback on timeout or when `ENGRAM_API` points elsewhere.
 
@@ -424,9 +424,9 @@ The Smithery launcher runs `npx -y -p @engram-ai-memory/mcp@latest engram-mcp` a
 | `ENGRAM_NAMESPACE_MODE` | `project` (stdio MCP and CLI setup) | Direct REST startup accepts `none` (default), `filter` (default with `ENGRAM_NAMESPACE`), or `isolated` |
 | `ENGRAM_NAMESPACE` | *(none)* | Namespace value used when mode is `filter` or `isolated`; overrides `project` detection |
 | `ENGRAM_INDEX_PATH` | `{dbPath}.index` when a DB path is configured | Vector index path. Isolated mode appends a namespace hash |
-| `ENGRAM_EMBEDDING_MODEL` | *(automatic)* | New databases use `Xenova/paraphrase-multilingual-MiniLM-L12-v2` (384-dim, ~118 MB quantized, multilingual). Existing stores prefer the most common model label among live vectors or `Xenova/all-MiniLM-L6-v2` if all are unlabelled. Run `re_embed` to convert existing vectors. |
+| `ENGRAM_EMBEDDING_MODEL` | *(automatic)* | New databases use `hotchpotch/bekko-embedding-v1-a25m` (384-dim, ~235 MB download, multilingual). Existing stores keep their model. They prefer the most common model label among live vectors or `Xenova/all-MiniLM-L6-v2` if all are unlabelled. To move existing memories, leave it empty and run `engram model switch`. |
 | `ENGRAM_HYBRID_SEARCH` | off | Set to `1` or `true` to combine vector and BM25 keyword rankings |
-| `ENGRAM_DEDUP_THRESHOLD` | `0.97` | Minimum cosine similarity for merging a repeated memory of the same type and namespace. Only texts equal apart from white space and a final full stop are merged |
+| `ENGRAM_DEDUP_THRESHOLD` | [by model](docs/CONFIGURATION.md#similarity-limits) | Minimum cosine similarity for merging a repeated memory of the same type and namespace. Only texts equal apart from white space and a final full stop are merged |
 | `ENGRAM_CODEMAP` | `1` in fresh CLI setup, otherwise off | Enable [code-map tools](docs/CONFIGURATION.md#code-map) and `store_memory.code_refs` with `1` |
 | `ENGRAM_ADMIN_TOOLS` | off | Set to `1` to show the 11 admin MCP tools |
 | `ENGRAM_GLOBAL_RULES` | enabled | Set to `0` to skip writes to supported clients’ global instruction files |
@@ -587,7 +587,7 @@ Engram is local-first and privacy-preserving by design:
 
 - **Local by default.** Engram stores memories in SQLite (`~/.engram/engram.db`). Recalled content is returned to the connected AI client or, with the proxy, sent to the configured upstream.
 - **Cloud sync is opt-in.** Setting `ENGRAM_SYNC_URL` enables replication to your PostgreSQL database. The stdio MCP server and SessionStart hook also check the package version on GitHub’s master branch using a local cache. See [Cloud Sync](docs/CLOUD-SYNC.md).
-- **All embeddings run on-device.** The configured embedding model runs locally via a bundled `@xenova/transformers` — no external embedding API calls.
+- **All embeddings run on-device.** The configured embedding model runs locally on ONNX Runtime — no external embedding API calls.
 - **Local logs.** Recall history and dashboard analytics stay local. The [prompt hook log](docs/CONFIGURATION.md#cli-packagescli) can include project paths, timestamps, word counts, shortened prompt hashes, ID prefixes, scores and injected matches. It omits prompt text. The code map logs usage, including queries or paths. The index, links and usage logs stay local even when memories sync.
 - **Hook requests.** The local Claude Code prompt hook sends eligible prompts to the configured REST API. For code hints the scripts can send prompt text, search patterns or matching shell commands. Disabling sync only stops replication. Client integrations, hooks, the proxy, model downloads, update checks and configured webhooks can still make network requests.
 - **Webhooks are opt-in.** If you configure webhooks, memory events are sent to your chosen URL — fully under your control.

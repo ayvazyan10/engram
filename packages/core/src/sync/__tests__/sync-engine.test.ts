@@ -1147,13 +1147,43 @@ describeWithPg('SyncEngine — multi-device convergence (Phase 2)', () => {
     } finally {
       await engine.dispose();
     }
+  });
 
-    // A new computer without memories takes over the model of the others.
+  it.each([undefined, 'a passphrase'])('lets a new computer take over the model of the others and search with it (key: %s)', async (encryptionKey) => {
+    const before = getEmbeddingModelId();
+    const shared = 'Xenova/all-MiniLM-L6-v2';
     try {
-      expect((await syncAsDevice(device())).pulled.memories).toBe(1);
-      expect(getEmbeddingModelId()).toBe(remoteModel);
+      switchEmbeddingModel(shared);
+      const a = device();
+      const content = 'The library closes at eight';
+      insertMemory({ id: 'shared', deviceId: activateDevice(a), content, embedding: packFP16(await embed(content)), embeddingModel: shared });
+      await syncAsDevice(a, { encryptionKey });
+
+      // A fixed model is the user's decision.
+      switchEmbeddingModel(before);
+      const b = device();
+      vi.stubEnv('ENGRAM_EMBEDDING_MODEL', before);
+      await expect(syncAsDevice(b, { encryptionKey })).rejects.toThrow('Remove ENGRAM_EMBEDDING_MODEL');
+      expect(getEmbeddingModelId()).toBe(before);
+      vi.stubEnv('ENGRAM_EMBEDDING_MODEL', '');
+
+      activateDevice(b);
+      const brain = new NeuralBrain({ dbPath: b.dbPath });
+      await brain.initialize();
+      const engine = new SyncEngine({ syncUrl: PG_URL, mode: 'manual', encryptionKey, onIndexRebuildNeeded: async () => { await brain.syncIndexFromStore(); } });
+      try {
+        expect((await engine.sync()).pulled.memories).toBe(1);
+        expect((await brain.search('when does the library close')).map((hit) => hit.id)).toEqual(['shared']);
+        await brain.store({ content: 'Honey never spoils in a closed jar' });
+        expect(new Set(getDb().select().from(schema.memories).all().map((row) => row.embeddingModel))).toEqual(new Set([shared]));
+        await engine.sync();
+      } finally {
+        await engine.dispose();
+        brain.shutdown();
+      }
     } finally {
-      switchEmbeddingModel(localModel);
+      vi.unstubAllEnvs();
+      switchEmbeddingModel(before);
     }
   });
 

@@ -481,10 +481,16 @@ export class SyncEngine {
     }
     if (getEmbeddingModelId() === this.checkedEmbeddingModel || !this.pgClient) return;
     // A new computer has no vectors yet: it starts on the model of the others instead of the default.
-    if (!readEnvString(process.env, 'ENGRAM_EMBEDDING_MODEL')
-      && !this.db.select({ id: schema.memories.id }).from(schema.memories).where(isNotNull(schema.memories.embedding)).limit(1).get()) {
+    const { id, embedding } = schema.memories;
+    if (!this.db.select({ id }).from(schema.memories).where(isNotNull(embedding)).limit(1).get()) {
       const shared = await this.pgClient.getSharedEmbeddingModel();
-      if (shared && shared !== getEmbeddingModelId()) switchEmbeddingModel(shared);
+      if (shared && shared !== getEmbeddingModelId()) {
+        if (readEnvString(process.env, 'ENGRAM_EMBEDDING_MODEL')) {
+          throw new Error(`Embedding model mismatch: ENGRAM_EMBEDDING_MODEL fixes "${getEmbeddingModelId()}" here, but the sync database uses "${shared}". `
+            + 'Remove ENGRAM_EMBEDDING_MODEL, and this computer takes over the model of the sync database.');
+        }
+        switchEmbeddingModel(shared);
+      }
     }
     const localModel = getEmbeddingModelId();
     await this.pgClient.assertEmbeddingModel(localModel);

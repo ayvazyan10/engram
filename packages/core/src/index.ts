@@ -63,8 +63,9 @@ export { upsertConnection, upsertConnections, visibleConnection } from './graph/
 // Embedder
 export {
   embed, embedBatch, packFP16, unpackFP16, EMBEDDING_DIMENSION,
-  getEmbeddingModelId, getModelDimension, getEmbeddingDimension, switchEmbeddingModel, MODEL_DIMENSIONS,
+  getEmbeddingModelId, getModelDimension, getEmbeddingDimension, switchEmbeddingModel, MODEL_DIMENSIONS, similarityLimits,
 } from './embedding/Embedder.js';
+export type { SimilarityLimits } from './embedding/Embedder.js';
 export { DEFAULT_MODEL_ID } from './embedding/Embedder.js';
 export { storedModels, switchStoredModel } from './embedding/modelSwitch.js';
 export type { ModelSwitchOptions, ModelSwitchProgress, StoredModels } from './embedding/modelSwitch.js';

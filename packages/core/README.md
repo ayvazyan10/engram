@@ -59,7 +59,7 @@ brain.shutdown();
 - **Reflection** — Generate tasks for a connected AI and store its insights
 - **Cloud Sync** — `SyncEngine` replicates through PostgreSQL with optional end-to-end encryption
 
-Search defaults to 10 hits and a cosine threshold of 0.45. Hybrid keyword matches can score lower. Search and recall skip `auto-stored` memories by default. Pass `tags: ["auto-stored"]` for raw summaries. Supplying `sources` also lifts the exclusion. Include `""` in the list to match a null source.
+Search defaults to 10 hits and a cosine threshold that [fits the embedding model](https://github.com/ayvazyan10/engram/blob/master/docs/CONFIGURATION.md#similarity-limits). Hybrid keyword matches can score lower. Search and recall skip `auto-stored` memories by default. Pass `tags: ["auto-stored"]` for raw summaries. Supplying `sources` also lifts the exclusion. Include `""` in the list to match a null source.
 
 ## Repository code map
 
@@ -73,13 +73,13 @@ A citation such as `src/auth.ts:42` can link a memory to its enclosing symbol. I
 |---|---|---|
 | `ENGRAM_DB_PATH` | `~/.engram/engram.db` | SQLite database path (the only supported primary backend) |
 | `ENGRAM_INDEX_PATH` | `{dbPath}.index` with an explicit `dbPath` | Index persistence is off if neither path is configured. Isolated mode appends a namespace hash |
-| `ENGRAM_EMBEDDING_MODEL` | automatic | Existing databases prefer the most common model label among live vectors, falling back to `Xenova/all-MiniLM-L6-v2` if all are unlabelled. An explicit model takes effect at startup. Re-embed to convert old vectors. |
+| `ENGRAM_EMBEDDING_MODEL` | automatic | Existing databases prefer the most common model label among live vectors, falling back to `Xenova/all-MiniLM-L6-v2` if all are unlabelled. An explicit model takes effect at startup. To move existing memories, leave it empty and run `engram model switch`. |
 | `ENGRAM_HYBRID_SEARCH` | off | `1` or `true` enables hybrid retrieval unless `hybridSearch` is set in `BrainConfig` |
-| `ENGRAM_DEDUP_THRESHOLD` | `0.97` | Minimum cosine similarity for a store-time merge of the same name and text (greater than 0, up to 1) |
+| `ENGRAM_DEDUP_THRESHOLD` | [by model](https://github.com/ayvazyan10/engram/blob/master/docs/CONFIGURATION.md#similarity-limits) | Minimum cosine similarity for a store-time merge of the same name and text (greater than 0, up to 1) |
 
 ## Embedding
 
-New databases use `Xenova/paraphrase-multilingual-MiniLM-L12-v2` (384-dim, ~118 MB quantized, multilingual). ONNX inference runs locally after the weights download. FP16 halves vector storage compared with FP32.
+New databases use `hotchpotch/bekko-embedding-v1-a25m` (384-dim, multilingual, ~235 MB download). Existing databases keep their model. `similarityLimits(modelId)` returns the default cosine thresholds of a model. ONNX inference runs locally after the weights download. FP16 halves vector storage compared with FP32.
 
 ## Links
 

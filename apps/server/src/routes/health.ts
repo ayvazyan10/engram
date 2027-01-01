@@ -111,7 +111,7 @@ export const healthRoutes: FastifyPluginAsync = async (app) => {
         type: 'object',
         properties: {
           minClusterSize: { type: 'number', minimum: 2, default: 3 },
-          threshold: { type: 'number', minimum: 0, maximum: 1, default: 0.6 },
+          threshold: { type: 'number', minimum: 0, maximum: 1 },
         },
       },
     },

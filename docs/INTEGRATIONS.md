@@ -374,7 +374,7 @@ mcpServers:
 With Claude Code detected and the plugin inactive, local `engram setup` writes five scripts under `$ENGRAM_HOME/hooks/` (default `~/.engram/hooks/`) and registers them for four events in `~/.claude/settings.json`. The plugin provides three hooks. `--npx` installs none.
 
 - **SessionStart** (`engram-session-start.sh`, 10 s) reads SQLite directly for the exact project. It asks the API for one small protected route with a one-second timeout. Any HTTP response counts as connected. If the answer is 401, it asks Claude to tell you once to set `ENGRAM_API_KEY` where Claude Code is started: without it recall hints and session saving are off. If it cannot connect, it asks Claude to tell you once that automatic recall hints are off, memory tools still work and you can start the server with `engram start` or your usual service. It can show up to three pinned memories of any age, one handover and the first sentence of up to five decisions of importance ≥0.8. Unpinned entries must be from the past seven days. On the latest eligible UTC day, a non-mirrored handover wins a tie with a file mirror. Other file mirrors use their frontmatter `description`. Repeated IDs and text are skipped.
-- **UserPromptSubmit** (`engram-recall.sh`, 8 s) calls `POST /api/search` at the lower of 0.35 and `ENGRAM_RECALL_MIN_SIM`. It injects up to three distinct eligible memories scoring at least 0.55 (`ENGRAM_RECALL_MIN_SIM`) and within 0.05 of the best qualifying match (`ENGRAM_RECALL_MAX_GAP`) by default. Both settings accept numbers from 0 to 1. Invalid values skip recall. The query is the first 400 characters of the prompt. A memory given in the last 20 prompts of the same session is not repeated unless its text was corrected since. Memories with a tag listed in `ENGRAM_RECALL_SKIP_TAGS` (comma-separated) are left out, for a client that already keeps them in its own prompt.
+- **UserPromptSubmit** (`engram-recall.sh`, 8 s) calls `POST /api/search` for the closest memories. It injects up to three distinct eligible ones that score high enough and close to the best one. The server sends both limits with its answer, because they [depend on the embedding model](CONFIGURATION.md#similarity-limits). `ENGRAM_RECALL_MIN_SIM` and `ENGRAM_RECALL_MAX_GAP` replace them with numbers from 0 to 1. Invalid values skip recall. The query is the first 400 characters of the prompt. A memory given in the last 20 prompts of the same session is not repeated unless its text was corrected since. Memories with a tag listed in `ENGRAM_RECALL_SKIP_TAGS` (comma-separated) are left out, for a client that already keeps them in its own prompt.
 - **PostToolUse** (`engram-memory-mirror.sh`, 15 s) reads the final text after Write, Edit or MultiEdit to `~/.claude/projects/*/memory/*.md` (or the same path under `CLAUDE_CONFIG_DIR`). It creates or updates one semantic memory per file in the configured namespace, separately for each account folder and each synced computer, skipping `MEMORY.md`, empty files and symlinks.
 - **PostToolUse** (`engram-code-hint.sh`, 5 s) sends Grep patterns and eligible Bash search commands (`grep`, `egrep` or `rg`) to `POST /api/code/hint`.
 - **SessionEnd** (`engram-session-end.sh`, 15 s) saves an episodic summary in the configured namespace tagged `session`, `session-summary`, `auto-stored` and `pending-distill` at importance 0.3. It keeps the last 6000 characters of assistant text, captures `/clear` and skips `resume`. Each end of a session is one record, so a session you continue with `--continue` is saved again when it ends. If curl cannot connect to the installation’s default API (exit 7), or the API refuses the record because the rate limit is used up (`429`), the hook saves the same record directly in the configured database and namespace. A timeout may mean the API already saved it, so the hook never retries a timeout. Setting `ENGRAM_API` to another server disables the fallback.
@@ -513,7 +513,7 @@ Input:
   query      string   required
   topK       integer  optional  — 1–50 results (default: 10)
   limit      integer  optional  — alias of topK (1–50). topK wins when both are supplied.
-  threshold  float    optional  — minimum cosine similarity, 0–1 (default: 0.45). Hybrid keyword matches may score lower.
+  threshold  float    optional  — minimum cosine similarity, 0–1 (default: fits the embedding model). Hybrid keyword matches may score lower.
   types      string[] optional  — episodic, semantic or procedural
   since, until   string   optional — inclusive ISO date-time bounds with timezone,
                              on the day of an event or the date a fact is from
@@ -692,9 +692,9 @@ Output:
 
 #### `re_embed`
 
-Re-embed memories with the current model. Use after switching embedding models.
+Re-embed memories with the current model, to repair vectors of another one. To change the model, use `engram model switch`.
 
-With automatic model selection, new databases use `Xenova/paraphrase-multilingual-MiniLM-L12-v2` (384 dimensions). Existing stores prefer the most common model label among live vectors, falling back to `Xenova/all-MiniLM-L6-v2` when all are unlabelled. An explicit `ENGRAM_EMBEDDING_MODEL` takes effect at startup. Run `re_embed` to convert old vectors.
+With automatic model selection, new databases use `hotchpotch/bekko-embedding-v1-a25m` (384 dimensions). Existing stores keep their model. They prefer the most common model label among live vectors, falling back to `Xenova/all-MiniLM-L6-v2` when all are unlabelled. An explicit `ENGRAM_EMBEDDING_MODEL` takes effect at startup. To move existing memories, leave it empty and run `engram model switch`.
 
 ```
 Input:

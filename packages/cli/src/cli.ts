@@ -1361,7 +1361,7 @@ program
   .command('search <query>')
   .description('Semantic vector search')
   .option('-k, --top <n>', 'Number of results', (value) => positiveInteger(value, 50), 10)
-  .option('--threshold <n>', 'Minimum similarity', zeroToOne, 0.45)
+  .option('--threshold <n>', 'Minimum similarity (default: fits the embedding model)', zeroToOne)
   .option('-t, --type <type>', 'Filter by type')
   .option('--json', 'Output as JSON')
   .action(async (query: string, opts) => {

@@ -557,8 +557,8 @@ jq -n --rawfile stdin "$CALLS.stdin" --arg cwd "$PWD" --arg argv "$*" '{$stdin, 
       expect(call).toContain('http://example/api/search');
     }
     expect(bodies().slice(0, 2)).toEqual([
-      { query, threshold: 0.35, topK: 20, namespace: fs.realpathSync(dir) },
-      { query, threshold: 0.35, topK: 20, global: true, types: ['semantic', 'procedural'] },
+      { query, threshold: 0, topK: 20, namespace: fs.realpathSync(dir) },
+      { query, threshold: 0, topK: 20, global: true, types: ['semantic', 'procedural'] },
     ]);
     expect(result.stdout).toBe(JSON.stringify({ hookSpecificOutput: {
       hookEventName: 'UserPromptSubmit', additionalContext: [
@@ -901,6 +901,25 @@ esac
       });
       expect(line).not.toContain(query);
     }
+  });
+
+  it.each([
+    // An older server names no limits.
+    [undefined, {}, ['a'], ['a', 'b', 'c', 'd']],
+    [{ minSimilarity: 0.4, maxGap: 0.15, nearMiss: 0.2 }, {}, ['a', 'b', 'c'], ['a', 'b', 'c', 'd', 'e']],
+    [{ minSimilarity: 0.4, maxGap: 0.15, nearMiss: 0.2 }, { ENGRAM_RECALL_MIN_SIM: '0.5' }, ['a', 'b'], ['a', 'b', 'c', 'd', 'e']],
+    [{ minSimilarity: 0.4, maxGap: 0.15, nearMiss: 0.2 }, { ENGRAM_RECALL_MAX_GAP: '0.05' }, ['a'], ['a', 'b', 'c', 'd', 'e']],
+  ])('takes its limits from the server, and from the environment first: %j %j', (hint, env, injected, logged) => {
+    const scores = { a: 0.56, b: 0.5, c: 0.42, d: 0.36, e: 0.25, f: 0.1 };
+    fs.writeFileSync(calls + '.project', JSON.stringify({ hint, results: Object.entries(scores).map(([name, score]) => ({
+      id: `${name}0000000-abcd`, score, type: 'semantic', content: `Memory ${name}`, createdAt: '2026-11-21',
+    })) }));
+    fs.writeFileSync(calls + '.shared', JSON.stringify({ hint, results: [] }));
+    const script = installHookScript(path.join(__dirname, '../../templates'), dir, 'engram-recall.sh', 'http://example');
+    const { stdout } = execute(script, JSON.stringify({ cwd: dir, prompt: query }), false, '', env);
+    expect([...stdout.matchAll(/Memory (\w)/g)].map(([, name]) => name)).toEqual(injected);
+    const { candidates } = JSON.parse(fs.readFileSync(path.join(dir, 'logs', 'recall.log'), 'utf8'));
+    expect(candidates.map(({ id8 }: { id8: string }) => id8[0])).toEqual(logged);
   });
 
   it.each(['invalid', '-0.01', '1.01'])('fails open on invalid ENGRAM_RECALL_MAX_GAP=%s', (gap) => {

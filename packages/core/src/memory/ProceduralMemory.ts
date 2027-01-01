@@ -2,7 +2,7 @@ import { and, desc, eq, isNull } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
 import { assertSyncText, getDb, schema } from '../db/index.js';
 import type { Memory, NewMemory } from '../db/schema.js';
-import { memoryEmbeddingText, embed, getEmbeddingModelId, packFP16, unpackFP16 } from '../embedding/Embedder.js';
+import { memoryEmbeddingText, embed, getEmbeddingModelId, packFP16, similarityLimits, unpackFP16 } from '../embedding/Embedder.js';
 import { editedAt } from '../sync/conflict.js';
 import { deviceIdForWrite } from '../sync/deviceId.js';
 import type { MemoryIndexSink } from './MemoryIndexSink.js';
@@ -142,7 +142,7 @@ export class ProceduralMemory {
    * and returned the top-20 procedural memories by importance, so callers got
    * unrelated rules back.
    */
-  async getByTrigger(triggerQuery: string, minSimilarity = 0.3, limit = 20): Promise<Memory[]> {
+  async getByTrigger(triggerQuery: string, minSimilarity = similarityLimits().trigger, limit = 20): Promise<Memory[]> {
     const query = triggerQuery.trim();
     if (!query) return [];
 

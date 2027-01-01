@@ -39,7 +39,7 @@ memories **and** the config file that gets written:
 If `~/.claude` exists and the Engram plugin is inactive, local setup also registers Engram at user scope in `~/.claude.json` and installs [five scripts across four events](https://github.com/ayvazyan10/engram/blob/master/docs/INTEGRATIONS.md#auto-store-conversations-optional). Pass `--no-claude-hooks` to skip this integration. Setup with `--npx` installs no hooks. The plugin has three hooks.
 
 - SessionStart reads SQLite directly. It can show up to three pinned entries, one handover and five decisions of importance ≥0.8. Unpinned entries must be from the past seven days. On the latest eligible UTC day, a non-mirrored handover wins a tie with a file mirror. It skips duplicate IDs and text and can show version notices even without a project.
-- UserPromptSubmit injects up to three distinct memories scoring at least 0.55 and within 0.05 of the best qualifying match by default.
+- UserPromptSubmit injects up to three distinct memories that score high enough and close to the best one. Both limits [fit the embedding model](https://github.com/ayvazyan10/engram/blob/master/docs/CONFIGURATION.md#similarity-limits).
 - PostToolUse mirrors writes and edits to project memory Markdown files, excluding `MEMORY.md`. Each save updates the same record. A second script, `engram-code-hint.sh` (5 s), submits Grep patterns and eligible Bash searches to `POST /api/code/hint`.
 - SessionEnd captures a summary on `/clear` and skips `resume`.
 
@@ -112,14 +112,14 @@ server running in another terminal.
 
 Start the REST server with `engram start` for memory commands. Import dry runs preview locally.
 
-Search defaults to 10 hits and a cosine threshold of 0.45. Hybrid keyword matches may score lower. Search and recall normally skip `auto-stored` summaries. To request them via MCP, use `search_memory({"query":"deployment","tags":["auto-stored"]})`.
+Search defaults to 10 hits and a cosine threshold that [fits the embedding model](https://github.com/ayvazyan10/engram/blob/master/docs/CONFIGURATION.md#similarity-limits). Hybrid keyword matches may score lower. Search and recall normally skip `auto-stored` summaries. To request them via MCP, use `search_memory({"query":"deployment","tags":["auto-stored"]})`.
 
 ```bash
 # Store
 engram store "User prefers TypeScript" --type semantic --importance 0.8
 
 # Search
-engram search "TypeScript" --top 5 --threshold 0.45 --json
+engram search "TypeScript" --top 5 --threshold 0.4 --json
 
 # Recall (pipeable)
 engram recall "what languages does the user prefer?" --raw
@@ -212,7 +212,7 @@ Config file: `~/.engram/config.json` (mode `0600` — it can hold a Postgres pas
 | `host` | `127.0.0.1` | Bind address |
 | `namespace` | `null` | Memory namespace |
 | `namespaceMode` | `project` | `project`, `none`, `filter`, or `isolated`. `start` maps `project` to `none` for the REST server |
-| `embeddingModel` | `''` (automatic) | New databases use `Xenova/paraphrase-multilingual-MiniLM-L12-v2`. Existing stores use [automatic model selection](https://github.com/ayvazyan10/engram/blob/master/docs/CONFIGURATION.md#embedder) unless overridden. |
+| `embeddingModel` | `''` (automatic) | New databases use `hotchpotch/bekko-embedding-v1-a25m`. Existing stores keep their model through [automatic model selection](https://github.com/ayvazyan10/engram/blob/master/docs/CONFIGURATION.md#embedder) unless overridden. |
 | `indexPath` | `~/.engram/engram.db.index` | Vector index path |
 | `repoPath` | `~/.engram/repo` | Cloned repo path |
 | `syncUrl` | *(unset)* | PostgreSQL connection string — set by `cloud connect` |
@@ -231,8 +231,8 @@ refused rather than written.
 | `ENGRAM_HOME` | `~/.engram` | Root of the CLI's own state directory (config, pidfile, logs, build stamp, repo) |
 | `ENGRAM_SYNC_ENCRYPTION_KEY` | *(unset)* | Cloud-sync passphrase — read by `cloud encrypt`, and passed through to the server `start` launches |
 | `ENGRAM_API` | Configured server URL | REST base URL for the installed hooks |
-| `ENGRAM_RECALL_MIN_SIM` | `0.55` | Minimum prompt match score (0–1). Invalid values skip recall. |
-| `ENGRAM_RECALL_MAX_GAP` | `0.05` | Maximum gap from the best qualifying match (0–1). Invalid values skip recall. |
+| `ENGRAM_RECALL_MIN_SIM` | [by model](https://github.com/ayvazyan10/engram/blob/master/docs/CONFIGURATION.md#similarity-limits) | Minimum prompt match score (0–1). Invalid values skip recall. |
+| `ENGRAM_RECALL_MAX_GAP` | [by model](https://github.com/ayvazyan10/engram/blob/master/docs/CONFIGURATION.md#similarity-limits) | Maximum gap from the best qualifying match (0–1). Invalid values skip recall. |
 | `ENGRAM_RECALL_SKIP_TAGS` | *(unset)* | Comma-separated tags. The Claude Code prompt hook leaves out memories with any of them, for a client that already keeps them in its own prompt. |
 | `ENGRAM_API_KEY` | *(unset)* | Sent with CLI memory requests and by the installed REST hooks |
 | `ENGRAM_GLOBAL_RULES` | enabled | Set to `0` to skip global instruction updates |

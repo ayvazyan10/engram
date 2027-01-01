@@ -15,7 +15,7 @@ import { and, inArray, isNull, sql } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
 import { getDb, schema } from '../db/index.js';
 import type { Memory, MemoryType } from '../db/schema.js';
-import { embed, getEmbeddingModelId, packFP16, unpackFP16 } from '../embedding/Embedder.js';
+import { embed, getEmbeddingModelId, packFP16, similarityLimits, unpackFP16 } from '../embedding/Embedder.js';
 import { KnowledgeGraph } from '../graph/KnowledgeGraph.js';
 import { contentDates, contentUpdatedAt, statementDate } from '../lifecycle/contradictionResolution.js';
 import { memoryName, memoryStatement } from '../memory/statement.js';
@@ -64,7 +64,7 @@ export interface RecallOptions {
   until?: string;
   /** Every supplied tag must be present. */
   tags?: string[];
-  /** Minimum similarity threshold for vector search */
+  /** Minimum similarity threshold for vector search. Defaults to the limit of the embedding model. */
   threshold?: number;
   /** Number of initial vector search candidates */
   topK?: number;
@@ -223,7 +223,7 @@ export class ContextAssembler {
     const {
       maxTokens = 2000,
       types,
-      threshold = 0.3,
+      threshold = similarityLimits().recall,
       topK = 20,
       graphDepth = 2,
       crossNamespace,
