@@ -338,7 +338,7 @@ describe('Review API', () => {
     const cases: Parameters<typeof namedText>[0][] = [
       { concept: 'web-1', content: 'Port 4901' }, { concept: 'web-1', content: 'web-1: port 4901' }, { concept: 'Web-1', content: '## web-1\nPort 4901' },
       { concept: 'web-1', content: 'web-10 is gone' }, { concept: 'web-1', content: 'web-1-old is gone' }, { concept: null, content: 'Port 4901' }, { concept: '', content: 'Port 4901' },
-      { concept: '---', content: '---\nname: x' }, { concept: 'Ask before a release', content: 'User: Ask before a release goes out' },
+      { concept: '---', content: '---\nname: x' }, { concept: '- `/src/' + 'a'.repeat(53), content: '- `/src/' + 'a'.repeat(70) + '` holds the tests' }, { concept: 'Ask before a release', content: 'User: Ask before a release goes out' },
       { concept: 'Search must ignore **/dist and', content: 'Search must ignore **/dist and **/build' },
       { concept: 'Uses Node', content: 'Uses Node.js 22' }, { concept: 'x'.repeat(60), content: 'x'.repeat(80) }, { concept: 'Party \uFFFD', content: 'Party \u{1F389} at nine' },
     ];

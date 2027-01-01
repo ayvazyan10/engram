@@ -59,13 +59,14 @@ export function namedText(
 ): string {
   const text = strip(content);
   const start = (value: string) => value.replace(/^\s*(?:User|Assistant):/i, '').replace(WHITESPACE, ' ').trim().replace(/^[^\p{L}\p{N}]+/u, '').toLowerCase();
-  const name = start((concept ?? '').replace(/\uFFFD+$/, ''));
+  const given = (concept ?? '').replace(/\s*\uFFFD+$/, '').trim();
+  const name = start(given);
   const rest = start(content);
   // "web-1" is not the name in "web-10 is gone". Engram's own labels are cut at 60 characters, even inside a word.
-  const told = rest.startsWith(name) && (name.length >= 59 || !/^[-_/]?[\p{L}\p{N}]/u.test(rest.slice(name.length)));
+  const told = rest.startsWith(name) && (given.length >= 59 || !/^[-_/]?[\p{L}\p{N}]/u.test(rest.slice(name.length)));
   const foreign = source === 'consolidation'
-    || (!!createdAt && createdAt < '2026-11-15T15:28:32.000Z' && concept?.replace(/\uFFFD+$/, '').trim().split(WHITESPACE).length === 5);
-  return !concept?.trim() || told || foreign ? text : `${strip(concept).trim()}: ${text}`;
+    || (!!createdAt && createdAt < '2026-11-15T15:28:32.000Z' && given.split(WHITESPACE).length === 5);
+  return !/[\p{L}\p{N}]/u.test(given) || told || foreign ? text : `${strip(given)}: ${text}`;
 }
 
 /**
