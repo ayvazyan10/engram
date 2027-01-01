@@ -107,7 +107,8 @@ The Vite dev server proxies `/api` → `localhost:4901` and `/socket.io` → `lo
 
 ```bash
 cd packages/core
-npx tsx scripts/demo.ts
+# The script runs with the earlier default model.
+ENGRAM_EMBEDDING_MODEL=Xenova/paraphrase-multilingual-MiniLM-L12-v2 npx tsx scripts/demo.ts
 ```
 
 The script writes demo memories and graph connections to `packages/core/engram.db` and prints the resulting memory counts. To view them, start the server with `ENGRAM_DB_PATH="$PWD/packages/core/engram.db"` from the repository root.
@@ -131,21 +132,14 @@ rm -f ~/.engram/dev.db{,-wal,-shm,.index}
 vim packages/core/src/db/schema.ts packages/core/src/db/adapter.ts
 
 # 2. Generate migration SQL
-pnpm db:generate
+pnpm --filter @engram-ai-memory/core db:generate
 # → creates packages/core/src/db/migrations/XXXX_*.sql
 
 # 3. Review the generated SQL before applying
 cat packages/core/src/db/migrations/*.sql
 
 # 4. Apply the generated SQL to a fresh tooling database
-ENGRAM_DB_PATH="$(mktemp)" pnpm db:migrate
-```
-
-Root-level scripts:
-
-```json
-"db:generate": "pnpm --filter @engram-ai-memory/core drizzle-kit generate",
-"db:migrate":  "pnpm --filter @engram-ai-memory/core drizzle-kit migrate"
+ENGRAM_DB_PATH="$(mktemp)" pnpm --filter @engram-ai-memory/core db:migrate
 ```
 
 ---
@@ -237,7 +231,7 @@ Test files generally live under `src/` as `*.test.ts` or `*.test.tsx`. The web p
 |---|---|---|
 | Embedding codec | `packages/core/src/embedding/__tests__/fp16.test.ts` | FP16 pack/unpack, including subnormal values |
 | Vector search | `packages/core/src/retrieval/__tests__/vector-search-topk.test.ts` | topK bounds and result counts |
-| Brain store | `packages/core/src/NeuralBrain.test.ts` | near-duplicate merging and contradiction handling |
+| Brain store | `packages/core/src/NeuralBrain.test.ts` | merging of repeated memories and contradiction handling |
 | Graph edges | `packages/core/src/graph/__tests__/graph-edges.test.ts` | edge removal and bidirectional counts |
 
 ---
@@ -281,7 +275,7 @@ GitHub Actions workflows in `.github/workflows/`:
 
 | Workflow | Trigger | Steps |
 |---|---|---|
-| `ci.yml` | any branch push / PR targeting `master` | install → typecheck → lint → build → generate/apply SQLite migrations → cache or fetch embedding models → coverage with PostgreSQL 16 |
+| `ci.yml` | any branch push / PR targeting `master` | install → typecheck → lint → build → generate/apply SQLite migrations (calls root scripts that do nothing with pnpm 9) → cache or fetch embedding models → coverage with PostgreSQL 16 |
 | `release.yml` | push tag `v*` or manual dispatch | require `NPM_TOKEN`, install, build and verify package names. Tag runs publish missing versions of core, mcp, cli and vis. Tag runs create or update the GitHub release with changelog notes. |
 
 The v0.23.0 tag ships core, mcp and cli at 0.23.0. The publish loop checks each package’s own version, including vis at 0.5.1. Publish the npm packages before a changed plugin reaches the default branch: its hooks run the `@latest` package, and an older one does not know `ENGRAM_CWD` and would file sessions as global memories.
@@ -293,8 +287,8 @@ pnpm install --frozen-lockfile
 pnpm turbo run typecheck
 pnpm turbo run lint
 pnpm turbo run build
-pnpm db:generate
-ENGRAM_DB_PATH="$(mktemp)" pnpm db:migrate
+pnpm --filter @engram-ai-memory/core db:generate
+ENGRAM_DB_PATH="$(mktemp)" pnpm --filter @engram-ai-memory/core db:migrate
 pnpm turbo run test:coverage
 ```
 
@@ -310,7 +304,7 @@ After building the Atlas dashboard, `pnpm --filter @engram-ai-memory/web check:b
 
 ```bash
 # Start all services
-docker-compose up -d
+docker compose up -d
 
 # Services:
 #   api:4901        — Engram REST API (SQLite inside the container)
@@ -318,7 +312,7 @@ docker-compose up -d
 #   postgres:5432   — for cloud-sync testing only, never a primary backend
 
 # Logs
-docker-compose logs -f api
+docker compose logs -f api
 ```
 
 **All three publish on `127.0.0.1` only.** Binding them to every interface published an unauthenticated API — and a database whose password is in the compose file — on whatever network the host happens to be on. Exposing the API deliberately means setting `ENGRAM_API_KEY`, adding the public hostname to `ENGRAM_ALLOWED_HOSTS`, and only then changing the published address.

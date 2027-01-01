@@ -50,7 +50,7 @@ pnpm --filter @engram-ai-memory/web dev
 - [ ] `pnpm turbo run build` passes with no errors
 - [ ] `pnpm turbo run typecheck`, `pnpm turbo run lint` and `pnpm turbo run test:coverage` pass, including package coverage thresholds
 - [ ] New functionality has tests (`*.test.ts` or `*.test.tsx`)
-- [ ] SQLite schema changes update `packages/core/src/db/adapter.ts` (`runSqliteMigrations`) and `packages/core/src/db/schema.ts`. Regenerate tooling SQL with `pnpm db:generate` and apply it to a fresh test database with `pnpm db:migrate` (never `push`).
+- [ ] SQLite schema changes update `packages/core/src/db/adapter.ts` (`runSqliteMigrations`) and `packages/core/src/db/schema.ts`. Regenerate tooling SQL with `pnpm --filter @engram-ai-memory/core db:generate` and apply it to a fresh test database with `pnpm --filter @engram-ai-memory/core db:migrate` (never `push`).
 - [ ] Docs updated if public behavior changed
 
 ---
@@ -126,11 +126,10 @@ ESLint runs via `pnpm turbo run lint`. Fix issues before opening a PR.
 |---|---|
 | `bug` | Something is broken |
 | `enhancement` | New feature or improvement |
-| `adapter` | New AI tool integration |
 | `good first issue` | Suitable for first-time contributors |
 | `help wanted` | Needs community input |
-| `docs` | Documentation changes |
-| `performance` | Speed or memory improvements |
+| `documentation` | Documentation changes |
+| `question` | More information is needed |
 
 ---
 

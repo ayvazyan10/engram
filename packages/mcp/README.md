@@ -12,11 +12,7 @@ npm install -g @engram-ai-memory/mcp
 
 The stdio server is `engram-mcp` (also available as `mcp`). The Claude Code plugin uses `engram-session-start` for recall, `engram-store-session` for summaries, and `engram-store-memory-file` to mirror a project memory file from its path. All three use the local database directly.
 
-### Smithery
-
-[![Install on Smithery](https://smithery.ai/badge/ayvazyan10/engram)](https://smithery.ai/skills/ayvazyan10/engram)
-
-The Smithery launcher runs `npx -y -p @engram-ai-memory/mcp@latest engram-mcp` and defaults to `namespaceMode: none`. Choose `filter` with a namespace to scope the connection. For [manual Claude Desktop setup](https://github.com/ayvazyan10/engram/blob/master/docs/INTEGRATIONS.md#claude-desktop), install Node.js 22+ and configure `claude_desktop_config.json`.
+For [Claude Desktop](https://github.com/ayvazyan10/engram/blob/master/docs/INTEGRATIONS.md#claude-desktop), install Node.js 22+ and configure `claude_desktop_config.json`.
 
 ## Setup
 
@@ -33,7 +29,7 @@ For stdio, add the block below to the config file your client reads. For Streama
 
 After connecting, the stdio server refreshes the global memory rules for the client named by `ENGRAM_SOURCE`. Set `ENGRAM_GLOBAL_RULES=0` in the server environment to opt out. CLI setup also installs a marked block in supported clients' global instruction files. `engram update` refreshes it. Both commands accept `--no-global-rules`.
 
-Local CLI setup for Claude Code installs [five scripts across four events](https://github.com/ayvazyan10/engram/blob/master/docs/INTEGRATIONS.md#auto-store-conversations-optional). SessionStart reads SQLite directly. UserPromptSubmit recalls memories. PostToolUse mirrors project memory Markdown edits (excluding `MEMORY.md`) and runs `engram-code-hint.sh` (5 s) for Grep and eligible Bash searches. SessionEnd captures `/clear` and skips `resume`. The four REST scripts need `jq`, `curl` and the running API and respect `ENGRAM_API` and `ENGRAM_API_KEY`. The plugin has three hooks. Setup with `--npx` installs none.
+Local CLI setup for Claude Code installs [five scripts across four events](https://github.com/ayvazyan10/engram/blob/master/docs/INTEGRATIONS.md#auto-store-conversations-optional). SessionStart reads SQLite directly. UserPromptSubmit recalls memories. PostToolUse mirrors project memory Markdown edits (excluding `MEMORY.md`) and runs `engram-code-hint.sh` (5 s) for Grep and eligible Bash searches. SessionEnd captures `/clear` and skips `resume`. The four REST scripts need `jq` 1.6 or newer and `curl` and respect `ENGRAM_API` and `ENGRAM_API_KEY`. Recall, mirroring and code hints also need the running API. The plugin has three hooks. Setup with `--npx` installs none.
 
 This manual example uses Claude Code. Change `ENGRAM_SOURCE` for other clients.
 
@@ -97,6 +93,7 @@ When a stored fact changes    → update_memory({ id: memoryId, content: correct
 | `ENGRAM_HYBRID_SEARCH` | off | Set to `1` or `true` to include BM25 keyword matches in search and recall |
 | `ENGRAM_CODEMAP` | `1` in fresh CLI setup, otherwise off | Set to `1` to expose `code_map`, `store_memory.code_refs` and eligible stdio indexing offers |
 | `ENGRAM_ADMIN_TOOLS` | off | Set to `1` to expose admin tools |
+| `ENGRAM_DECAY_INTERVAL` | `3600000` | Interval of the automatic cleanup of stale events, in milliseconds. `0` turns it off |
 | `ENGRAM_GLOBAL_RULES` | enabled | Set to `0` to skip global instruction updates |
 | `ENGRAM_SYNC_URL` | — | PostgreSQL connection string for multi-device sync. Unset = no sync engine is constructed |
 | `ENGRAM_SYNC_MODE` | `auto` | `auto`, `manual`, or `off` |

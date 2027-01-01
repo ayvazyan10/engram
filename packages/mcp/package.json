@@ -2,6 +2,12 @@
   "name": "@engram-ai-memory/mcp",
   "version": "0.23.0",
   "description": "MCP Server — connects Engram brain to any AI client (Claude Code, Cursor, Windsurf, and more)",
+  "homepage": "https://engram.ayvazyan.pro",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ayvazyan10/engram.git",
+    "directory": "packages/mcp"
+  },
   "main": "./dist/server.js",
   "files": [
     "dist"

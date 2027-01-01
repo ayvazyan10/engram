@@ -2,6 +2,12 @@
   "name": "@engram-ai-memory/core",
   "version": "0.23.0",
   "description": "The Brain — memory engine, embeddings, graph, and retrieval",
+  "homepage": "https://engram.ayvazyan.pro",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ayvazyan10/engram.git",
+    "directory": "packages/core"
+  },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [

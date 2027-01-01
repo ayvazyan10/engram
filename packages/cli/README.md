@@ -43,7 +43,7 @@ If `~/.claude` exists and the Engram plugin is inactive, local setup also regist
 - PostToolUse mirrors writes and edits to project memory Markdown files, excluding `MEMORY.md`. Each save updates the same record. A second script, `engram-code-hint.sh` (5 s), submits Grep patterns and eligible Bash searches to `POST /api/code/hint`.
 - SessionEnd captures a summary on `/clear` and skips `resume`.
 
-The four REST scripts use `jq`, `curl` and the running API. They respect `ENGRAM_API` and `ENGRAM_API_KEY` when set.
+The four REST scripts use `jq` 1.6 or newer and `curl`. All but SessionEnd need the running API: if the installation’s default API is down, SessionEnd saves to the local database directly. They respect `ENGRAM_API` and `ENGRAM_API_KEY` when set.
 
 In the default `project` mode, hooks use `CLAUDE_PROJECT_DIR` or fall back to the hook’s `cwd`. Worktrees share their main repository’s namespace. Outside git, the project folder supplies the namespace, with global scope at home and filesystem roots. The prompt hook also searches shared semantic and procedural memories. `engram update` refreshes previously installed hooks. After an update from an older CLI, SessionStart can restore a missing memory-mirror hook.
 
@@ -70,7 +70,8 @@ Linked worktrees normally use the main checkout’s index. The post-commit hook 
 ## Server Management
 
 ```bash
-engram setup                 # Clone, build and configure without prompting
+engram setup                 # Clone, build and configure. Can ask once about nightly upkeep
+engram setup --non-interactive # Same, without that question
 engram setup --npx           # Fast setup — npx-based MCP config, no clone/build
 engram init                  # Write memory instructions into CLAUDE.md, .cursorrules, …
 engram init --client cursor  # Just one client (claude, cursor, windsurf, cline, codex, opencode, all)
@@ -191,6 +192,19 @@ still works but warns: it puts the key that decrypts every synced memory into
 your shell history and into `ps`. With no terminal to prompt on and neither
 other source set, it exits 1 rather than guessing.
 
+## Nightly Upkeep
+
+Opt in to let your own Claude Code or Codex extract facts from past sessions and review possible contradictions at 04:30 local time:
+
+```bash
+engram nightly enable [agent]  # claude-code or codex. Linux with a systemd user session, or macOS
+engram nightly status          # Agent, schedule and last run
+engram nightly run             # Run now, while enabled
+engram nightly disable         # Remove the schedule
+```
+
+It sends text from past sessions and memories to that AI and spends tokens of your subscription. It needs the local build, not `setup --npx`. See [Nightly upkeep](https://github.com/ayvazyan10/engram/blob/master/docs/CONFIGURATION.md#nightly-upkeep).
+
 ## Reflection
 
 The AI connected over MCP does the reasoning for reflection. These commands show what came of it:
@@ -219,8 +233,9 @@ Config file: `~/.engram/config.json` (mode `0600` — it can hold a Postgres pas
 | `syncMode` | *(unset)* | `auto`, `manual`, or `off` |
 | `syncInterval` | *(unset)* | Background sync interval, in milliseconds |
 | `deviceName` | *(unset)* | Name for this device in sync status (defaults to the hostname) |
+| `nightlyAgent` | *(unset)* | `claude-code`, `codex` or `off`. Written by setup and `engram nightly` |
 
-Every key is settable with `engram configure set <key> <value>`. `port`,
+Every key except `nightlyAgent` is settable with `engram configure set <key> <value>`. `port`,
 `host`, `namespaceMode`, `syncMode` and `syncInterval` are checked, and a bad value is
 refused rather than written.
 

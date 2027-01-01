@@ -46,11 +46,13 @@ body:
     attributes:
       label: Component
       options:
-        - "@engram/core (brain / memory engine)"
-        - "@engram/mcp (Claude Code integration)"
-        - "@engram/server (REST API)"
-        - "@engram/web (dashboard)"
-        - "@engram/adapter-ollama"
+        - "@engram-ai-memory/core (brain / memory engine)"
+        - "@engram-ai-memory/mcp (MCP server)"
+        - "@engram-ai-memory/cli (engram command)"
+        - "Claude Code plugin"
+        - "@engram-ai-memory/server (REST API)"
+        - "@engram-ai-memory/web (dashboard)"
+        - "@engram-ai-memory/adapter-ollama"
         - "Other / unsure"
     validations:
       required: true

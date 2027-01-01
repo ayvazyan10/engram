@@ -1,6 +1,6 @@
 name: Adapter Request
 description: Request or propose an integration with a new AI tool
-labels: ["adapter", "enhancement"]
+labels: ["enhancement"]
 body:
   - type: markdown
     attributes:

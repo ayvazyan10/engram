@@ -9,7 +9,6 @@
 [![CI](https://github.com/ayvazyan10/engram/actions/workflows/ci.yml/badge.svg)](https://github.com/ayvazyan10/engram/actions/workflows/ci.yml)
 [![npm @engram-ai-memory/core](https://img.shields.io/npm/v/@engram-ai-memory/core?label=%40engram-ai-memory%2Fcore&color=6366f1)](https://www.npmjs.com/package/@engram-ai-memory/core)
 [![npm @engram-ai-memory/mcp](https://img.shields.io/npm/v/@engram-ai-memory/mcp?label=%40engram-ai-memory%2Fmcp&color=6366f1)](https://www.npmjs.com/package/@engram-ai-memory/mcp)
-[![Smithery](https://smithery.ai/badge/ayvazyan10/engram)](https://smithery.ai/skills/ayvazyan10/engram)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Node.js 22+](https://img.shields.io/badge/node-%3E%3D22-brightgreen)](https://nodejs.org)
 [![pnpm 9+](https://img.shields.io/badge/pnpm-9%2B-orange)](https://pnpm.io)
@@ -40,7 +39,7 @@ Most AI tools forget what happened in earlier sessions. Engram stores what your 
 | **3 Memory Types** | Episodic (events), Semantic (facts + knowledge graph), Procedural (trigger→action patterns) |
 | **7-Step Recall Pipeline** | Embed → Vector search → Graph expand → Score → Rank → Truncate → Log |
 | **Hybrid Search** | Opt in to combine vector similarity with SQLite FTS5 keyword matches in search and recall |
-| **Memory Decay & GC** | Ebbinghaus forgetting curve, auto-archive stale memories, episodic→semantic consolidation |
+| **Memory Decay & GC** | Ebbinghaus forgetting curve, auto-archive stale events and automatic summaries, episodic→semantic consolidation |
 | **Memory Reflection** | AI-driven insight engine — the AI connected over MCP reasons over your memories to surface patterns, knowledge gaps, trends, and contradictions. Engram needs no separate LLM or API key for reflection. |
 | **Atlas dashboard** | Map, Recall, Code, Review, Timeline, Insights and Settings with light/dark themes and a ⌘K command palette |
 | **Optional Namespaces** | Stdio MCP scopes to the current project by default. Choose unscoped access, filtering or a fixed local namespace |
@@ -49,12 +48,13 @@ Most AI tools forget what happened in earlier sessions. Engram stores what your 
 | **Streaming Recall** | SSE delivers selected search matches first, graph neighbors next, then the assembled context |
 | **Index Persistence** | Reuse compatible cached vectors at startup (see [historical measurements](#performance)) |
 | **[Code map](docs/CONFIGURATION.md#code-map)** | Find definitions, inspect callers and trace the impact of a change alongside linked memories |
-| **CLI Tool** | `engram store/search/recall/stats/forget/export/import/reflections/cloud/map` from the terminal |
+| **CLI Tool** | `engram store/search/recall/stats/forget/export/import/reflections/cloud/map/model/nightly` from the terminal |
 | **Import/Export** | Export live memories as JSON or NDJSON via the CLI. Import those records or memory files from Markdown, ChatGPT and Claude. Matching records can merge |
 | **Webhooks** | Subscribe external systems to memory events (stored, forgotten, decayed, consolidated, contradiction, reflected) |
 | **Tagging & Collections** | Tag cloud, filter by tag, prefix-based collections (e.g. `project:alpha`) |
 | **Plugin System** | 7 lifecycle hooks (onStore, onRecall, onForget, onDecay, onReflect, onStartup, onShutdown) |
-| **Importance Decay** | Source-aware default importance, daily decay for unused memories, protection rules for AI clients |
+| **Importance Decay** | Source-aware default importance, daily decay for unused memories, facts and workflows do not fade |
+| **Nightly Upkeep** | Opt in to let your Claude Code or Codex extract facts from past sessions and review possible contradictions ([details](docs/CONFIGURATION.md#nightly-upkeep)) |
 | **Inline Edit & Bulk Ops** | PATCH individual memories, bulk tag/archive via API and dashboard |
 | **Observability** | Health and index status, read-only recall explanations with ranks and token budgets, Swagger UI at `/docs` |
 
@@ -100,7 +100,7 @@ CLI            ──REST─────────→ ┘
 |---|---|---|
 | **Claude Code** | MCP (15 base tools plus optional admin and code-map tools) | `store_memory`, `recall_context`, `request_reflection`, … |
 | **MCP over HTTP** | Streamable HTTP on the running API server | Connect to `http://localhost:4901/mcp` |
-| **Claude Desktop** | MCP | [Smithery](https://smithery.ai/skills/ayvazyan10/engram) or [`claude_desktop_config.json`](docs/INTEGRATIONS.md#claude-desktop) |
+| **Claude Desktop** | MCP | [`claude_desktop_config.json`](docs/INTEGRATIONS.md#claude-desktop) |
 | **Ollama / OpenAI-compatible APIs** | Memory proxy | Point the client at `:11435` and set `ENGRAM_UPSTREAM` for a different upstream |
 | **Any app** | Direct REST API | `POST /api/recall` + `POST /api/memory` |
 | **Terminal** | CLI | `engram recall "what was the last decision?"` |
@@ -155,9 +155,14 @@ engram cloud migrate-model <source> <target> # Switch the shared model after sto
 engram cloud encrypt         # Initialize sync encryption metadata, then set ENGRAM_SYNC_ENCRYPTION_KEY on every device
 engram cloud devices         # This device's sync identity
 engram cloud disconnect      # Remove sync settings for future launches
+engram nightly enable        # Schedule memory upkeep with your Claude Code or Codex at 04:30 (Linux with systemd, macOS)
+engram nightly status        # Agent, schedule and last run
+engram nightly disable       # Remove the schedule
 ```
 
 `engram cloud encrypt` never prints the passphrase. Set `ENGRAM_SYNC_ENCRYPTION_KEY` for every syncing process, including on the first device. Existing plaintext rows stay plaintext. See [Cloud Sync](docs/CLOUD-SYNC.md#8-end-to-end-encryption).
+
+Nightly upkeep is off until you agree. Interactive local `engram setup` asks once when it finds Claude Code or Codex. It sends text from past sessions and memories to that AI and spends tokens of your subscription. See [Nightly upkeep](docs/CONFIGURATION.md#nightly-upkeep).
 
 Setup enables [code map](docs/CONFIGURATION.md#code-map) tools in fresh MCP entries and preserves an existing `ENGRAM_CODEMAP` setting unless you pass `--no-code-map`. Setup does no indexing. An npx entry can query an index, but the in-chat indexing offer and startup refresh require the compiled CLI beside the MCP package. In eligible local projects the agent asks before indexing and attempting to install a post-commit hook.
 
@@ -351,7 +356,7 @@ With Claude Code detected and its Engram plugin inactive, local `engram setup` i
 - PostToolUse mirrors project memory Markdown files after Write, Edit or MultiEdit, excluding `MEMORY.md`. Edits update the existing memory. A second script, `engram-code-hint.sh` (5 s), submits Grep patterns and eligible Bash searches to `POST /api/code/hint`.
 - SessionEnd saves the last 6000 characters of assistant text at importance 0.3. Each end of a session is one record, so a session you continue with `--continue` is saved again when it ends. It includes `/clear` and skips `resume`. If curl cannot connect to the installation’s default API (exit 7) or the rate limit is used up (`429`), the hook saves the same record directly. It skips this fallback on timeout or when `ENGRAM_API` points elsewhere.
 
-Prompt recall, mirroring, code hints and session capture use `jq` and `curl` and respect `ENGRAM_API` and `ENGRAM_API_KEY`. Prompt recall, mirroring and code hints require the running API.
+Prompt recall, mirroring, code hints and session capture use `jq` 1.6 or newer and `curl` and respect `ENGRAM_API` and `ENGRAM_API_KEY`. Prompt recall, mirroring and code hints require the running API.
 
 The hooks honour the configured namespace mode. In `project` mode, worktrees share the main repository's absolute root. Outside Git, the namespace is the current working directory, with global storage at filesystem roots and the user's home. In project mode, prompt recall also searches shared semantic and procedural memories. `engram update` refreshes the existing Claude MCP entry and installed hooks.
 
@@ -385,17 +390,15 @@ Add to `~/.claude/settings.json`:
 }
 ```
 
-The standalone hook uses `jq` to read the last 6000 characters of assistant text and calls `engram-store-session` when the summary has at least 20 characters.
+The standalone hook uses `jq` 1.6 or newer to read the last 6000 characters of assistant text and calls `engram-store-session` when the summary has at least 20 characters.
 
 Stored sessions are tagged `pending-distill`. The AI connected to Engram calls `get_distill_tasks`, extracts durable facts itself (Engram runs no LLM and needs no API key), and calls `complete_distill`, which stores the facts and then archives the raw session.
 
 ---
 
-## Claude Desktop via Smithery
+## Claude Desktop
 
-[![Install on Smithery](https://smithery.ai/badge/ayvazyan10/engram)](https://smithery.ai/skills/ayvazyan10/engram)
-
-The Smithery launcher runs `npx -y -p @engram-ai-memory/mcp@latest engram-mcp` and defaults to `namespaceMode: none`. Choose `filter` with a namespace to scope the connection. For manual setup, install Node.js 22+ and use the [Claude Desktop JSON example](docs/INTEGRATIONS.md#claude-desktop).
+Install Node.js 22+ and use the [Claude Desktop JSON example](docs/INTEGRATIONS.md#claude-desktop).
 
 ---
 
@@ -475,7 +478,8 @@ This is a summary. [docs/CONFIGURATION.md](docs/CONFIGURATION.md) has the full l
 
 ```bash
 # Load demo memories with knowledge graph connections
-(cd packages/core && npx tsx scripts/demo.ts)
+# (the script runs with the earlier default model)
+(cd packages/core && ENGRAM_EMBEDDING_MODEL=Xenova/paraphrase-multilingual-MiniLM-L12-v2 npx tsx scripts/demo.ts)
 
 # From the repo root, serve the seeded database with the built API and dashboard
 ENGRAM_DB_PATH="$PWD/packages/core/engram.db" node apps/server/dist/index.js
@@ -520,6 +524,7 @@ Embeddings run **locally** using ONNX Runtime. The model weights (about 235 MB) 
 | [docs/API.md](docs/API.md) | REST and MCP reference |
 | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) | LongMemEval retrieval methodology and results status |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Claude Code, Ollama, REST, webhooks, plugins |
+| [docs/CLOUD-SYNC.md](docs/CLOUD-SYNC.md) | Multi-device sync through PostgreSQL |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Monorepo, build system, contributing |
 | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Environment variables, database, tuning |
 
@@ -588,8 +593,9 @@ Engram is local-first and privacy-preserving by design:
 - **Local by default.** Engram stores memories in SQLite (`~/.engram/engram.db`). Recalled content is returned to the connected AI client or, with the proxy, sent to the configured upstream.
 - **Cloud sync is opt-in.** Setting `ENGRAM_SYNC_URL` enables replication to your PostgreSQL database. The stdio MCP server and SessionStart hook also check the package version on GitHub’s master branch using a local cache. See [Cloud Sync](docs/CLOUD-SYNC.md).
 - **All embeddings run on-device.** The configured embedding model runs locally on ONNX Runtime — no external embedding API calls.
-- **Local logs.** Recall history and dashboard analytics stay local. The [prompt hook log](docs/CONFIGURATION.md#cli-packagescli) can include project paths, timestamps, word counts, shortened prompt hashes, ID prefixes, scores and injected matches. It omits prompt text. The code map logs usage, including queries or paths. The index, links and usage logs stay local even when memories sync.
+- **Local logs.** Recall history and dashboard analytics stay local. The [prompt hook log](docs/CONFIGURATION.md#cli-packagescli) can include project paths, session IDs, timestamps, word counts, shortened prompt hashes, ID prefixes, scores and injected matches. It omits prompt text. The code map logs usage, including queries or paths. The index, links and usage logs stay local even when memories sync.
 - **Hook requests.** The local Claude Code prompt hook sends eligible prompts to the configured REST API. For code hints the scripts can send prompt text, search patterns or matching shell commands. Disabling sync only stops replication. Client integrations, hooks, the proxy, model downloads, update checks and configured webhooks can still make network requests.
+- **Nightly upkeep is opt-in.** When enabled, it sends text from past sessions and memories to your own Claude Code or Codex.
 - **Webhooks are opt-in.** If you configure webhooks, memory events are sent to your chosen URL — fully under your control.
 
 Full privacy policy: **https://engram.ayvazyan.pro/privacy**
