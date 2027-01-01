@@ -168,6 +168,7 @@ export interface ModelSwitchOptions {
 
 /** Move the open database to `model`. Until the last step nothing in it changes, and a stopped run goes on where it was. */
 export async function switchStoredModel(model: string, options: ModelSwitchOptions = {}): Promise<{ changed: number; calculated: number }> {
+  sqlite().exec('UPDATE memories SET id = id WHERE false'); // A database that is read-only fails now, not after all the work.
   if (options.background !== false) await stayInBackground();
   if (getEmbeddingModelId() !== model) switchEmbeddingModel(model);
   // Also when nothing is missing: a model that does not load here must not become the one of the store.
