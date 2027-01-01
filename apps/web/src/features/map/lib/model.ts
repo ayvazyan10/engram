@@ -63,3 +63,17 @@ export function regionMembers(model: MapModel, regionId: string): number[] {
   });
   return out;
 }
+
+/** The memories closest to one on the map, nearest first. */
+export function nearestTo(model: Pick<MapModel, 'xs' | 'ys'>, index: number, count: number): number[] {
+  const out: { i: number; d: number }[] = [];
+  for (let i = 0; i < model.xs.length; i++) {
+    if (i === index) continue;
+    const d = Math.hypot(model.xs[i]! - model.xs[index]!, model.ys[i]! - model.ys[index]!);
+    if (out.length === count && d >= out[count - 1]!.d) continue;
+    out.push({ i, d });
+    out.sort((a, b) => a.d - b.d);
+    if (out.length > count) out.pop();
+  }
+  return out.map((o) => o.i);
+}

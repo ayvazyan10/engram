@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useMemoryStore } from '../../store/memoryStore.js';
 import { useNeuralStore } from '../../store/neuralStore.js';
 import { useMediaQuery } from '../../hooks/useMediaQuery.js';
@@ -6,15 +6,19 @@ import { formatRelative } from '../../lib/dates.js';
 import { keyOf } from '../../lib/keys.js';
 import { TYPE_NAME } from '../memory/MemoryRow.js';
 import { loadPolicy } from '../memory/MemorySheet.js';
-import MapCanvas, { type MapCanvasHandle } from './MapCanvas.js';
+import type { MapCanvasHandle } from './MapCanvas.js';
+import FlatMap from './FlatMap.js';
+import type { ReliefHandle } from './relief/ReliefMap.js';
+import type { Shown } from './relief/side.js';
 import { toHash, useRouteStore } from '../../shell/routeStore.js';
-import { LensBar, Legend, ZoomControls } from './MapControls.js';
-import { loadFaults, loadMap, useMapStore } from './mapStore.js';
-import { describeNode, faultLines, honesty, namesFor, pickable, regionName, type LensState } from './lenses.js';
+import { FlatLegend, LensBar, LinksLegend, ReliefLegend, ViewMenu, ZoomControls } from './MapControls.js';
+import { loadFaults, loadMap, loadTitles, useMapStore } from './mapStore.js';
+import { useLinks, useTitles, useWay } from './useLinks.js';
+import { describeNode, faultLines, honesty, inLens, namesFor, pickable, regionName, type Lens, type LensState } from './lenses.js';
 import { step, type Direction } from './lib/hitTest.js';
-import { placeLabels } from './lib/labels.js';
 import { toLayoutPoint, type Rect, type View } from './lib/project.js';
 import { PHONE_QUERY } from '../../shell/frame.js';
+import { mapView, sideOf } from '../../shell/switch/sides.js';
 import './map.css';
 
 interface Props {
@@ -23,36 +27,58 @@ interface Props {
   area: Rect;
 }
 
+/** The views drawn by a part of their own. */
 const VIEWS = [
+  // The sky stands in for the galaxy.
+  { id: 'galaxy', label: 'Galaxy', load: () => import('./views/SkyView.js') },
   { id: 'sky', label: 'Sky', load: () => import('./views/SkyView.js') },
   { id: 'landscape', label: 'Landscape', load: () => import('./views/LandscapeView.js') },
   { id: 'river', label: 'River', load: () => import('./views/RiverView.js') },
   { id: 'pulse', label: 'Pulse', load: () => import('./views/PulseView.js') },
 ].map((view) => ({ ...view, Component: lazy(view.load) }));
+/** All that are picked on the map rather than with the switch. */
+const MORE_VIEWS = [{ id: 'flat', label: 'Flat map' }, ...VIEWS.filter((view) => view.id !== 'galaxy')];
+
+/** three.js comes with the relief, so it is fetched when the map is there to be drawn. If it cannot be, the flat map stays. */
+const ReliefMap = lazy(() => import('./relief/ReliefMap.js').catch(() => ({ default: NoRelief as never })));
+
+function NoRelief({ onLost }: { onLost: () => void }) {
+  // Once: whoever shows the relief takes it away.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(onLost, []);
+  return null;
+}
+
+/** The flat map steps in when the relief takes longer than this; a shorter wait would only flicker. */
+const PATIENCE_MS = 500;
 
 const ARROWS: Record<string, Direction> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+/** How much nearer a memory opened from elsewhere is brought. */
+const CLOSE_UP = 2.5;
 /** The server's default archive threshold, used until its policy arrives. */
 const DEFAULT_THRESHOLD = 0.05;
 
 /**
  * The centre of the window: the map of every memory, placed by meaning, and
- * its tools. The list beside it (features/list), the tree and the field share
- * its state through mapStore and memoryStore. Search drops pins; an opened
- * region is flown to; the keyboard walks from memory to memory and a live
- * region says where it is.
+ * its tools. It is a relief, or the links between the memories drawn from the
+ * same model; the flat map stands in while that is on its way and where there
+ * is no 3D. The list beside it (features/list), the tree
+ * and the field share its state through mapStore and memoryStore. Search
+ * raises its results; an opened region is flown to; the keyboard walks from
+ * memory to memory and a live region says where it is.
  */
 export default function MapView({ area }: Props) {
   const route = useRouteStore((s) => s.route);
-  const active = VIEWS.find((view) => view.id === route.params.view);
+  const active = VIEWS.find((view) => view.id === mapView(route));
   const isMap = !active;
-  const changeView = (id: string) => {
-    const params = { ...route.params };
-    if (id === 'map') delete params.view;
-    else params.view = id;
-    useRouteStore.getState().navigate(toHash({ ...route, params }));
-  };
-  const { status, error, model, payload, lens, cutDays, regionId, focusId, hoverId, names: given, arrivals, faults, faultError, faultsTruncated } = useMapStore();
-  const { setLens, setRegion, setFocus, setHover } = useMapStore.getState();
+  const flat = route.params.view === 'flat';
+  const onLinks = sideOf(route) === 'links';
+  const changeView = (view: string) => useRouteStore.getState().navigate(toHash({ ...route, params: { ...route.params, view } }));
+  const { status, error, model, payload, lens, cutDays, regionId, focusId, hoverId, names: given, arrivals, faults, faultError, faultsTruncated, road, overRoad, path } = useMapStore();
+  const { setLens, setRegion, setFocus, setHover, setRoad, setPath } = useMapStore.getState();
+  const links = useLinks();
+  const way = useWay(links);
+  const titleOf = useTitles();
   const { searchQuery, searchScope, searchResults, weakerResults, projectFilter, hiddenIds } = useMemoryStore();
   const selectedId = useNeuralStore((s) => s.selectedNeuronId);
   const selectNeuron = useNeuralStore((s) => s.selectNeuron);
@@ -62,10 +88,18 @@ export default function MapView({ area }: Props) {
   const [tip, setTip] = useState<{ id: string; at: [number, number] } | null>(null);
   const [said, say] = useState('');
   const [now] = useState(() => Date.now());
+  /** Whether the relief is drawn, on its way, late, or cannot be drawn here. */
+  const [relief, setRelief] = useState<'coming' | 'late' | 'drawn' | 'none'>(() => (typeof WebGL2RenderingContext === 'undefined' ? 'none' : 'coming'));
+  const [above, setAbove] = useState(false);
   const canvas = useRef<MapCanvasHandle>(null);
+  const solid = useRef<ReliefHandle>(null);
   const lastView = useRef<View>({ k: 1, x: 0, y: 0 });
-  const labelEls = useRef(new Map<string, HTMLButtonElement>());
-  const labelSize = useRef(new Map<string, [number, number]>());
+
+  const count = model?.nodes.length ?? 0;
+  const ready = status === 'ready' && model !== null && count > 0;
+  /** The relief is what the reader sees and moves. */
+  const inRelief = isMap && !flat && relief === 'drawn';
+  const camera = useCallback(() => (inRelief ? solid.current : canvas.current), [inRelief]);
 
   // The archive threshold sets how faint a fading memory is drawn. Until the
   // policy arrives (or if it cannot), the server's default stands in.
@@ -75,10 +109,22 @@ export default function MapView({ area }: Props) {
       .catch(() => setThreshold(DEFAULT_THRESHOLD));
   }, []);
 
-  // The Faults lens loads its lines the first time it opens on this map.
+  // Leaving the relief drops its scene, so the next visit starts again.
+  const wanted = isMap && !flat && ready;
   useEffect(() => {
-    if (lens === 'faults' && faults === null && model) void loadFaults();
-  }, [lens, faults, model]);
+    if (!wanted) return;
+    const late = setTimeout(() => setRelief((r) => (r === 'coming' ? 'late' : r)), PATIENCE_MS);
+    return () => {
+      clearTimeout(late);
+      setRelief((r) => (r === 'none' ? r : 'coming'));
+      setAbove(false);
+    };
+  }, [wanted]);
+
+  // The Links view and the Faults lens load the links the first time either opens on this map.
+  useEffect(() => {
+    if ((lens === 'faults' || onLinks) && faults === null && model) void loadFaults();
+  }, [lens, onLinks, faults, model]);
 
   const scopedSearch = searchQuery && searchScope === projectFilter;
   const hits = useMemo(
@@ -88,9 +134,13 @@ export default function MapView({ area }: Props) {
   const pins = useMemo(() => (hits && model ? [...hits].filter((id) => model.at.has(id)) : []), [hits, model]);
   const weak = useMemo(() => new Set(scopedSearch ? weakerResults.map((r) => r.id) : []), [scopedSearch, weakerResults]);
   const lensState = useMemo<LensState>(
-    () => ({ lens, cutDays, now, hits, regionId, hidden: hiddenIds }),
-    [lens, cutDays, now, hits, regionId, hiddenIds]
+    () => ({ lens, cutDays, now, hits, regionId, threshold, hidden: hiddenIds }),
+    [lens, cutDays, now, hits, regionId, threshold, hiddenIds]
   );
+  const counts = useMemo<Partial<Record<Lens, number>>>(() => {
+    const of = (l: Lens) => model?.nodes.filter((node, i) => inLens(node, model.created[i]!, { lens: l, cutDays: 0, now, hits: null, regionId: null })).length;
+    return { new: of('new'), used: of('used') };
+  }, [model, now]);
   const lines = useMemo(
     () => (lens === 'faults' && model && faults ? faultLines(faults, model.at, model.nodes, selectedId, regionId) : null),
     [lens, model, faults, selectedId, regionId]
@@ -110,28 +160,38 @@ export default function MapView({ area }: Props) {
     [regionById, names]
   );
 
-  // Labels are measured once per name, then only moved.
-  useLayoutEffect(() => {
-    labelEls.current.forEach((el, id) => labelSize.current.set(id, [el.offsetWidth, el.offsetHeight]));
-  }, [model, names, phone]);
-
-  const onFrame = useCallback(
-    (view: View) => {
-      lastView.current = view;
-      if (!model) return;
-      const boxes = model.regions.map((r) => {
-        const [lx, ly] = model.anchors.get(r.id)!;
-        const [w, h] = labelSize.current.get(r.id) ?? [120, 34];
-        return { id: r.id, x: lx * view.k + view.x, y: ly * view.k + view.y, w, h };
-      });
-      const spots = placeLabels(boxes, area);
-      labelEls.current.forEach((el, id) => {
-        const at = spots.get(id);
-        el.style.visibility = at ? '' : 'hidden';
-        if (at) el.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px) translate(-50%, -50%)`;
-      });
-    },
-    [model, area]
+  const asked = useMemo(
+    () =>
+      model && {
+        model,
+        lens: lensState,
+        threshold,
+        selected: selectedId === null ? -1 : (model.at.get(selectedId) ?? -1),
+        hits: pins.map((id) => model.at.get(id)!),
+        weak: new Set(pins.filter((id) => weak.has(id)).map((id) => model.at.get(id)!)),
+      },
+    [model, lensState, threshold, selectedId, pins, weak]
+  );
+  // The memory under the pointer has its summary beside it; one a row of the list points at gets its name on the map.
+  const pointed = hoverId !== null && hoverId !== tip?.id ? hoverId : null;
+  const shown = useMemo<Shown | null>(
+    () =>
+      asked && {
+        asked,
+        focus: focusId === null ? -1 : (asked.model.at.get(focusId) ?? -1),
+        hover: pointed === null ? -1 : (asked.model.at.get(pointed) ?? -1),
+        nameOf: (id) => nameOf(id) ?? '',
+        titleOf,
+        faults: lines,
+        links: onLinks || links ? links : null,
+        road: onLinks && links?.roads.some((r) => r.key === road) ? road : null,
+        overRoad,
+        way: onLinks ? (way?.steps ?? null) : null,
+        arrivals,
+        still: reduced,
+        phone,
+      },
+    [asked, focusId, pointed, nameOf, titleOf, lines, onLinks, links, road, overRoad, way, arrivals, reduced, phone]
   );
 
   // A memory that arrives while the map is open is said as well as shown.
@@ -145,9 +205,17 @@ export default function MapView({ area }: Props) {
   }, [arrivals, model, nameOf]);
 
   // A memory opened from the list (or a link) is brought into view.
+  const pickedHere = useRef<string | null>(null);
   useEffect(() => {
     const i = selectedId && model ? model.at.get(selectedId) : undefined;
-    if (i !== undefined) canvas.current?.reveal(i);
+    if (i !== undefined) {
+      // One picked on the relief is under the reader's eyes already.
+      if (inRelief && pickedHere.current !== selectedId) solid.current?.reveal(i, CLOSE_UP);
+      else camera()?.reveal(i);
+    }
+    pickedHere.current = null;
+    // Only a memory newly opened, not the relief's arrival, moves the camera.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, model]);
 
   // A region opened anywhere (its label, the tree, the list, before the map was
@@ -155,24 +223,83 @@ export default function MapView({ area }: Props) {
   // middle of the free part, so the region is shown anew.
   const shownRegion = useRef<string | null>(null);
   useEffect(() => {
-    if (regionId) canvas.current?.showRegion(regionId);
-    else if (shownRegion.current) canvas.current?.fit();
+    if (regionId) camera()?.showRegion(regionId);
+    else if (shownRegion.current) camera()?.fit();
     shownRegion.current = regionId;
-  }, [regionId, area.left, area.right]);
+  }, [regionId, area.left, area.right, camera]);
+
+  // What is chosen in the Links view gives way to a memory, a search, and another view.
+  useEffect(() => {
+    if (selectedId || scopedSearch || !onLinks) setRoad(null);
+  }, [selectedId, scopedSearch, onLinks, setRoad]);
+
+  // Escape gives up a road or a way, wherever the focus is.
+  const chosen = road !== null || path !== null;
+  useEffect(() => {
+    if (!chosen) return;
+    const onEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && !(event.target instanceof HTMLInputElement)) setRoad(null);
+    };
+    addEventListener('keydown', onEscape);
+    return () => removeEventListener('keydown', onEscape);
+  }, [chosen, setRoad]);
+
+  // The days strip marks when the chosen memory and those linked to it were stored, or those of a way.
+  useEffect(() => {
+    const at = selectedId && model ? model.at.get(selectedId) : undefined;
+    const days = (list: readonly number[]) => list.map((i) => model!.created[i]!);
+    const marks = !onLinks || !links || !model ? null
+      : way ? { kind: 'way' as const, own: days([way.from, way.to]), joined: days(way.steps ?? []) }
+        : at !== undefined ? { kind: 'memory' as const, own: days([at]), joined: days(links.bonds[at]!.map((bond) => bond.to)) } : null;
+    useMapStore.setState({ dayMarks: marks });
+    return () => useMapStore.setState({ dayMarks: null });
+  }, [onLinks, links, model, way, selectedId]);
+
+  // Names that several memories share are told apart by their first words, where they will be read.
+  useEffect(() => {
+    if (!onLinks || !model) return;
+    if (selectedId) void loadTitles(selectedId);
+    for (const i of way?.steps ?? []) void loadTitles(model.nodes[i]!.id);
+  }, [onLinks, model, selectedId, way]);
+
+  /** A memory picked on the map. In the Links view a second one asks for the way from the first. */
+  const open = (id: string) => {
+    if (onLinks && inRelief && selectedId && selectedId !== id && model?.at.has(selectedId)) {
+      selectNeuron(null);
+      setPath({ from: selectedId, to: id });
+      setFocus(id);
+      return;
+    }
+    pickedHere.current = id;
+    setFocus(id);
+    selectNeuron(id);
+  };
+  const toggleRegion = (id: string) => setRegion(regionId === id ? null : id);
+  const fit = () => {
+    setAbove(false);
+    camera()?.fit();
+  };
+  const turnAbove = () => {
+    setAbove(!above);
+    solid.current?.fromAbove(!above);
+  };
 
   const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!model || event.altKey || event.ctrlKey || event.metaKey) return;
     const dir = ARROWS[event.key];
+    const key = keyOf(event).toLowerCase();
     if (dir) {
       event.preventDefault();
-      const shown = (i: number) => pickable(model.created[i]!, lensState) && !hiddenIds.has(model.nodes[i]!.id);
+      const canStep = (i: number) => pickable(model.created[i]!, lensState) && !hiddenIds.has(model.nodes[i]!.id);
       const from = focusId ? (model.at.get(focusId) ?? -1) : -1;
       let next: number;
-      if (from !== -1) next = step(model.index, model.xs, model.ys, from, dir, shown);
+      if (from !== -1) next = inRelief ? solid.current!.step(from, dir, canStep) : step(model.index, model.xs, model.ys, from, dir, canStep);
+      // The first step lands on the open memory, or on the one nearest the middle.
+      else if (selectedId && model.at.has(selectedId)) next = model.at.get(selectedId)!;
+      else if (inRelief) next = solid.current!.middle(canStep);
       else {
-        // The first step lands on the open memory, or on the one nearest the middle.
         const [lx, ly] = toLayoutPoint(lastView.current, (area.left + area.right) / 2, (area.top + area.bottom) / 2);
-        next = selectedId && model.at.has(selectedId) ? model.at.get(selectedId)! : model.index.find(lx, ly);
+        next = model.index.find(lx, ly);
       }
       if (next === -1) {
         say('No memory further that way.');
@@ -180,18 +307,24 @@ export default function MapView({ area }: Props) {
       }
       const node = model.nodes[next]!;
       setFocus(node.id);
-      canvas.current?.reveal(next);
+      camera()?.reveal(next);
       say(describeNode(node, nameOf(node.regionId)));
     } else if ((event.key === 'Enter' || event.key === ' ') && focusId) {
       event.preventDefault();
-      selectNeuron(focusId);
+      open(focusId);
     } else if (event.key === '+' || event.key === '=') {
-      canvas.current?.zoomBy(1.5);
+      camera()?.zoomBy(1.5);
     } else if (event.key === '-' || event.key === '_') {
-      canvas.current?.zoomBy(1 / 1.5);
+      camera()?.zoomBy(1 / 1.5);
     } else if (event.key === '0') {
-      canvas.current?.fit();
-    } else if (keyOf(event).toLowerCase() === 'r' && model.regions.length > 0) {
+      fit();
+    } else if (key === 'q' && inRelief) {
+      solid.current!.turn();
+    } else if (key === 't' && inRelief) {
+      turnAbove();
+    } else if (key === 'n') {
+      setLens(lens === 'new' ? 'meaning' : 'new');
+    } else if (key === 'r' && model.regions.length > 0) {
       const at = model.regions.findIndex((r) => r.id === regionId);
       const n = (at + 1) % model.regions.length;
       const next = model.regions[n]!;
@@ -205,8 +338,6 @@ export default function MapView({ area }: Props) {
   };
 
   const tipNode = tip && model ? model.nodes[model.at.get(tip.id) ?? -1] : undefined;
-  const count = model?.nodes.length ?? 0;
-  const ready = status === 'ready' && model !== null && count > 0;
   const faultNote =
     lens !== 'faults'
       ? null
@@ -221,14 +352,11 @@ export default function MapView({ area }: Props) {
             }`;
 
   return (
-    <div className="mp-view" data-lens={lens} data-view={active?.id ?? 'map'}>
+    <div className="mp-view" data-lens={lens} data-view={active?.id ?? (inRelief ? 'relief' : 'map')}>
       <h1 className="at-sr">Memory map</h1>
       <div className="mp-tools">
-        <div className="mp-lens" role="group" aria-label="View">
-          <button type="button" aria-pressed={isMap} onClick={() => changeView('map')}>Map</button>
-          {VIEWS.map((view) => <button key={view.id} type="button" aria-pressed={active === view} onClick={() => changeView(view.id)}>{view.label}</button>)}
-        </div>
-        {isMap && ready && <LensBar lens={lens} onLens={setLens} />}
+        {isMap && ready && <LensBar lens={lens} counts={counts} onLens={setLens} />}
+        <ViewMenu views={MORE_VIEWS} active={MORE_VIEWS.find((v) => v.id === route.params.view)?.id ?? null} onView={changeView} />
       </div>
       {active && named ? (
         <div className="mp-alternate"><Suspense fallback={<p className="mp-view-loading">Loading…</p>}><active.Component payload={named} /></Suspense></div>
@@ -242,51 +370,62 @@ export default function MapView({ area }: Props) {
           tabIndex={0}
           onKeyDown={onKey}
         >
-          <MapCanvas
-            ref={canvas}
-            model={model}
-            area={area}
-            lens={lensState}
-            threshold={threshold}
-            selectedId={selectedId}
-            focusId={focusId}
-            hoverId={hoverId}
-            faults={lines}
-            pins={pins}
-            weak={weak}
-            arrivals={arrivals}
-            reduced={reduced}
-            onHover={(id, at) => {
-              setHover(id);
-              setTip(id && at ? { id, at } : null);
-            }}
-            onPick={(id) => {
-              if (!id) return;
-              setFocus(id);
-              selectNeuron(id);
-            }}
-            onFrame={onFrame}
-          />
-          <div className="mp-labels">
-            {model.regions.map((r) => (
-              <button
-                key={r.id}
-                ref={(el) => {
-                  if (el) labelEls.current.set(r.id, el);
-                  else labelEls.current.delete(r.id);
+          {(flat || relief === 'late' || relief === 'none') && (
+            <FlatMap
+              ref={canvas}
+              model={model}
+              area={area}
+              lens={lensState}
+              threshold={threshold}
+              selectedId={selectedId}
+              focusId={focusId}
+              hoverId={hoverId}
+              faults={lines}
+              pins={pins}
+              weak={weak}
+              arrivals={arrivals}
+              reduced={reduced}
+              names={names}
+              onRegion={toggleRegion}
+              onHover={(id, at) => {
+                setHover(id);
+                setTip(id && at ? { id, at } : null);
+              }}
+              onPick={(id) => {
+                if (id) open(id);
+              }}
+              onView={(view) => {
+                lastView.current = view;
+              }}
+            />
+          )}
+          {!flat && relief !== 'none' && shown && (
+            <Suspense fallback={null}>
+              <ReliefMap
+                ref={solid}
+                shown={shown}
+                area={area}
+                onHover={(i, at) => {
+                  const id = model.nodes[i]?.id ?? null;
+                  setHover(id);
+                  setTip(id && at ? { id, at } : null);
                 }}
-                type="button"
-                className="mp-lbl"
-                data-big={r.count >= count / 8 || undefined}
-                aria-pressed={regionId === r.id}
-                tabIndex={-1}
-                onClick={() => setRegion(regionId === r.id ? null : r.id)}
-              >
-                {regionName(r, names)}
-                <small>{r.count.toLocaleString('en-US')} memories</small>
-              </button>
-            ))}
-          </div>
+                onPick={(i) => {
+                  const id = model.nodes[i]?.id;
+                  if (id) open(id);
+                  else {
+                    selectNeuron(null);
+                    setRoad(null);
+                  }
+                }}
+                onRoad={setRoad}
+                onRoadHover={(key) => useMapStore.setState({ overRoad: key })}
+                onRegion={toggleRegion}
+                onReady={() => setRelief('drawn')}
+                onLost={() => setRelief('none')}
+              />
+            </Suspense>
+          )}
           {tipNode && tip && (
             <div
               className="mp-tip"
@@ -303,7 +442,8 @@ export default function MapView({ area }: Props) {
           )}
           <p id="mp-keys" className="at-sr">
             Arrow keys move between memories, Enter opens one, plus and minus zoom, 0 shows the whole map, R steps through the
-            regions. The list beside the map holds the same memories.
+            regions, N shows what is new{inRelief ? ', Q turns the map, T shows it from above' : ''}. The list beside the map holds
+            the same memories.
           </p>
         </div>
       ) : (
@@ -312,8 +452,23 @@ export default function MapView({ area }: Props) {
 
       {isMap && ready && payload && (
         <>
-          {lens !== 'time' && <Legend note={honesty(payload)} faults={faultNote} />}
-          <ZoomControls onZoom={(f) => canvas.current?.zoomBy(f)} onFit={() => canvas.current?.fit()} />
+          {!flat && (relief === 'late' || relief === 'none') && (
+            <p className="mp-instead" role="status">
+              {relief === 'late' ? `This is the flat map. The ${onLinks ? 'links are' : 'relief is'} on the way.` : `This is the flat map: the ${onLinks ? 'links need' : 'relief needs'} 3D drawing, which is not available here.`}
+            </p>
+          )}
+          {lens === 'time' ? null : inRelief && onLinks ? (
+            <LinksLegend asked={way ? 'way' : selectedId && model.at.has(selectedId) ? 'memory' : hits ? 'search' : null} faults={faultNote} />
+          ) : inRelief ? (
+            <ReliefLegend note={honesty(payload)} faults={faultNote} />
+          ) : (
+            <FlatLegend note={honesty(payload)} faults={faultNote} />
+          )}
+          <ZoomControls
+            onZoom={(f) => camera()?.zoomBy(f)}
+            onFit={fit}
+            {...(inRelief ? { onTurn: () => solid.current?.turn(), fromAbove: above, onAbove: turnAbove } : {})}
+          />
         </>
       )}
 

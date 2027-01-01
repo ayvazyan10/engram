@@ -32,6 +32,7 @@ vi.mock('../../../lib/api.js', () => ({
   api: {
     getMap: vi.fn(),
     getGraphEdges: vi.fn(),
+    getGraph: vi.fn().mockRejectedValue(new Error('not stubbed')),
     getDecayPolicy: vi.fn(),
     search: vi.fn(),
     stats: vi.fn(),
@@ -294,13 +295,70 @@ describe('MapView keyboard', () => {
   });
 });
 
+describe('the Links view', () => {
+  const edges = [
+    { id: '1', sourceId: 'a', targetId: 'b', relationship: 'relates_to', strength: 0.9 },
+    { id: '2', sourceId: 'b', targetId: 'd', relationship: 'relates_to', strength: 0.8 },
+  ];
+  beforeEach(() => {
+    useMapStore.setState({ edges: null, road: null, path: null, titles: new Map() });
+    vi.mocked(api.getGraphEdges).mockResolvedValue({ total: 2, stored: 2, matching: 2, returned: 2, truncated: false, minStrength: 0, limit: 2, edges });
+    useRouteStore.setState({ route: { name: 'map', sub: null, params: { view: 'links' } } });
+  });
+
+  it('loads the links when it opens, and gives a chosen road up on Escape and for a memory', async () => {
+    ready();
+    render(<View />);
+    await waitFor(() => expect(useMapStore.getState().edges).toHaveLength(2));
+    expect(api.getGraphEdges).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/the links need 3D drawing/)).toBeInTheDocument();
+    act(() => useMapStore.getState().setRoad('r1 r2'));
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(useMapStore.getState().road).toBeNull();
+    act(() => useMapStore.getState().setRoad('r1 r2'));
+    act(() => useNeuralStore.getState().selectNeuron('a'));
+    expect(useMapStore.getState().road).toBeNull();
+  });
+
+  it('marks the days of the open memory and of its links, and of a way', async () => {
+    ready();
+    useNeuralStore.setState({ selectedNeuronId: 'b' });
+    const { unmount } = render(<View />);
+    await waitFor(() => expect(useMapStore.getState().dayMarks).toMatchObject({ kind: 'memory' }));
+    expect(useMapStore.getState().dayMarks!.own).toHaveLength(1);
+    expect(useMapStore.getState().dayMarks!.joined).toHaveLength(2);
+    act(() => {
+      useNeuralStore.getState().selectNeuron(null);
+      useMapStore.getState().setPath({ from: 'a', to: 'd' });
+    });
+    expect(useMapStore.getState().dayMarks).toMatchObject({ kind: 'way' });
+    expect(useMapStore.getState().dayMarks!.own).toHaveLength(2);
+    expect(useMapStore.getState().dayMarks!.joined).toHaveLength(3);
+    unmount();
+    expect(useMapStore.getState().dayMarks).toBeNull();
+  });
+});
+
+describe('the lenses', () => {
+  it('bring forward what is new, used or fading, and say how many are new and used', () => {
+    ready();
+    render(<View />);
+    const lenses = within(screen.getByRole('group', { name: 'Lens' }));
+    expect(lenses.getAllByRole('button').map((b) => b.textContent)).toEqual(['All', 'New4', 'Used0', 'Fading', 'Faults', 'Time']);
+    fireEvent.keyDown(map(), { key: 'n' });
+    expect(lenses.getByRole('button', { name: /^New/ })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.keyDown(map(), { key: 'n' });
+    expect(useMapStore.getState().lens).toBe('meaning');
+  });
+});
+
 describe('view switcher', () => {
   it('pushes the view route, preserves the memory param, and lists every view', async () => {
     ready();
     useRouteStore.setState({ route: { name: 'map', sub: null, params: { m: 'a' } } });
     render(<View />);
     const views = within(screen.getByRole('group', { name: 'View' }));
-    expect(views.getAllByRole('button').map((b) => b.textContent)).toEqual(['Map', 'Sky', 'Landscape', 'River', 'Pulse']);
+    expect(views.getAllByRole('button').map((b) => b.textContent)).toEqual(['Flat map', 'Sky', 'Landscape', 'River', 'Pulse']);
     fireEvent.click(views.getByRole('button', { name: 'Sky' }));
     expect(await screen.findByText('Sky scene')).toBeInTheDocument();
     expect(window.location.hash).toBe('#/?m=a&view=sky');
@@ -309,9 +367,10 @@ describe('view switcher', () => {
     expect(screen.queryByRole('list', { name: 'Legend' })).not.toBeInTheDocument();
     expect(document.querySelector('.mp-field')).toBeNull();
     expect(screen.queryByRole('group', { name: 'Zoom' })).not.toBeInTheDocument();
-    fireEvent.click(views.getByRole('button', { name: 'Map' }));
-    expect(window.location.hash).toBe('#/?m=a');
+    fireEvent.click(views.getByRole('button', { name: 'Flat map' }));
+    expect(window.location.hash).toBe('#/?m=a&view=flat');
     expect(screen.getByRole('group', { name: 'Lens' })).toBeInTheDocument();
+    expect(screen.queryByText(/This is the flat map/)).not.toBeInTheDocument();
   });
   it('loads a direct landscape link and follows history hash changes', async () => {
     ready();
@@ -345,11 +404,13 @@ describe('view switcher', () => {
     const suggested = within(await screen.findByLabelText('Suggested questions', {}, { timeout: 5000 }));
     expect(suggested.getAllByRole('button').map((b) => b.textContent)).toEqual(['place · r1', 'place · r2']);
   });
-  it('falls back to Map for an unknown view', () => {
+  it('falls back to the map for an unknown view, and says when it is not the relief', () => {
     ready();
     useRouteStore.setState({ route: { name: 'map', sub: null, params: { view: 'crystal' } } });
     render(<View />);
     expect(screen.getByRole('application')).toBeInTheDocument();
-    expect(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: 'Map' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(screen.getByRole('group', { name: 'View' })).queryByRole('button', { pressed: true })).not.toBeInTheDocument();
+    // jsdom has no WebGL, as a browser without 3D drawing has none.
+    expect(screen.getByText(/the relief needs 3D drawing/)).toHaveAttribute('role', 'status');
   });
 });

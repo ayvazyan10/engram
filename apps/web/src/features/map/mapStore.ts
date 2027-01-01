@@ -1,5 +1,7 @@
 import { create } from 'zustand';
-import { api, ApiError, type MapPayload } from '../../lib/api.js';
+import { api, ApiError, type EdgeSummary, type MapPayload } from '../../lib/api.js';
+import { asMemoryRecord } from '../../hooks/useWebSocket.js';
+import { memoryRowText, toPlainText } from '../../lib/plainText.js';
 import type { ProjectFilter } from '../../store/memoryStore.js';
 import { buildModel, type MapModel } from './lib/model.js';
 import type { Lens } from './lenses.js';
@@ -45,7 +47,18 @@ interface MapState {
   arrivals: ReadonlyMap<string, number>;
   /** The `contradicts` edges, fetched the first time the Faults lens opens. */
   faults: [string, string][] | null;
-  /** Why the fault lines could not be loaded, said in the Faults legend. */
+  /** Every link between live memories, from the same answer: what the Links view draws. */
+  edges: EdgeSummary['edges'] | null;
+  /** The road between two regions that is chosen in the Links view, and the one pointed at, by key. */
+  road: string | null;
+  overRoad: string | null;
+  /** The two memories whose way is shown in the Links view. */
+  path: { from: string; to: string } | null;
+  /** When the memories that the Links view brings forward were stored (epoch ms), for the days strip to mark: the chosen one or the two ends of a way, and all that belong to them. */
+  dayMarks: { kind: 'memory' | 'way'; own: number[]; joined: number[] } | null;
+  /** First words of memories whose label other memories carry too, by id. */
+  titles: ReadonlyMap<string, string>;
+  /** Why the links could not be loaded, said in the Faults legend and by the Links view. */
   faultError: string | null;
   /** The server returned only its strongest edges, so some lines may be missing. */
   faultsTruncated: boolean;
@@ -64,6 +77,9 @@ interface MapState {
   /** Opens a region (the sheet shows it) or closes it with null. */
   setRegion: (id: string | null) => void;
   setPanel: (panel: SheetPanel) => void;
+  /** Chooses a road or a way, or gives both up. */
+  setRoad: (key: string | null) => void;
+  setPath: (path: { from: string; to: string } | null) => void;
   setFocus: (id: string | null) => void;
   setHover: (id: string | null) => void;
   /** An empty name gives the region its automatic name back. */
@@ -80,6 +96,12 @@ export const useMapStore = create<MapState>((set) => ({
   faults: null,
   faultError: null,
   faultsTruncated: false,
+  edges: null,
+  road: null,
+  overRoad: null,
+  path: null,
+  dayMarks: null,
+  titles: new Map(),
   lens: 'meaning',
   cutDays: DEFAULT_CUT_DAYS,
   regionId: null,
@@ -88,9 +110,11 @@ export const useMapStore = create<MapState>((set) => ({
   hoverId: null,
   names: readNames(),
 
-  setLens: (lens) => set({ lens }),
+  setLens: (lens) => set({ lens, road: null, path: null }),
   setCut: (days) => set({ cutDays: days }),
-  setRegion: (id) => set(id ? { regionId: id, panel: 'regions' } : { regionId: null }),
+  setRegion: (id) => set(id ? { regionId: id, panel: 'regions', road: null, path: null } : { regionId: null }),
+  setRoad: (key) => set({ road: key, path: null }),
+  setPath: (path) => set({ path, road: null }),
   setPanel: (panel) => set({ panel }),
   setFocus: (id) => set({ focusId: id }),
   setHover: (id) => set((s) => (s.hoverId === id ? s : { hoverId: id })),
@@ -129,7 +153,7 @@ export async function loadMap(scope: ProjectFilter, sleep: (ms: number) => Promi
   const key = keyOf(scope);
   const before = useMapStore.getState();
   if (before.scopeKey !== key) {
-    useMapStore.setState({ status: 'loading', error: null, payload: null, model: null, scopeKey: key, arrivals: new Map(), regionId: null, focusId: null });
+    useMapStore.setState({ status: 'loading', error: null, payload: null, model: null, scopeKey: key, arrivals: new Map(), regionId: null, focusId: null, road: null, path: null });
   }
   for (let attempt = 0; attempt < PENDING_TRIES; attempt++) {
     try {
@@ -186,14 +210,42 @@ export async function loadMap(scope: ProjectFilter, sleep: (ms: number) => Promi
   }
 }
 
-/** The Faults lens's lines: every `contradicts` edge, ids only. */
+/** Every link, ids only: the Links view's, and among them the Faults lens's lines. */
 export async function loadFaults(): Promise<void> {
   try {
     const res = await api.getGraphEdges();
     const faults = res.edges.filter((e) => e.relationship === 'contradicts').map((e): [string, string] => [e.sourceId, e.targetId]);
-    useMapStore.setState({ faults, faultError: null, faultsTruncated: res.truncated });
+    useMapStore.setState({ edges: res.edges, faults, faultError: null, faultsTruncated: res.truncated });
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) return;
     useMapStore.setState({ faults: [], faultError: err instanceof Error ? err.message : 'Could not reach Engram API', faultsTruncated: false });
+  }
+}
+
+/** As much of a memory's text as the server puts into a label. */
+const TITLE_LENGTH = 80;
+const asked = new Set<string>();
+
+/**
+ * The first words of a memory and of those linked to it, for names on the map:
+ * a label many memories share, such as the name of a kind of report, says
+ * nothing about the one it stands on. Asked once per memory; a failure leaves
+ * the label.
+ */
+export async function loadTitles(id: string): Promise<void> {
+  if (asked.has(id)) return;
+  asked.add(id);
+  try {
+    const { node, neighbors } = await api.getGraph(id);
+    const titles = new Map(useMapStore.getState().titles);
+    for (const row of [node, ...neighbors]) {
+      const record = asMemoryRecord(row);
+      if (!record) continue;
+      // After the shared label comes what this one says.
+      titles.set(record.id, (record.concept && memoryRowText(record).secondary) || toPlainText(record.content).slice(0, TITLE_LENGTH));
+    }
+    useMapStore.setState({ titles });
+  } catch {
+    asked.delete(id);
   }
 }

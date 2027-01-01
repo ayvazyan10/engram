@@ -7,6 +7,9 @@ import {
   describeNode,
   faultLines,
   honesty,
+  inLens,
+  isAsked,
+  isFading,
   lensAlpha,
   pickable,
   regionName,
@@ -30,6 +33,29 @@ describe('retention as strength', () => {
     const mid = retentionAlpha({ retention: Math.sqrt(0.05), protected: false }, 0.05);
     expect(mid).toBeCloseTo(0.65);
     expect(retentionAlpha({ retention: 0.5, protected: false }, 0)).toBeCloseTo(0.3);
+  });
+});
+
+describe('what a lens and a question bring forward', () => {
+  const recent = NOW - 2 * DAY_MS;
+  const old = NOW - 20 * DAY_MS;
+
+  it('New and Used take the last week, Fading what is close to the archive', () => {
+    expect([recent, old].map((at) => inLens(node('a'), at, { ...base, lens: 'new' }))).toEqual([true, false]);
+    const used = (at: number | null) => inLens(node('a', { lastAccessedAt: at === null ? null : new Date(at).toISOString() }), old, { ...base, lens: 'used' });
+    expect([used(recent), used(old), used(null)]).toEqual([true, false, false]);
+    expect(isFading({ retention: 0.08, protected: false }, 0.05)).toBe(true);
+    expect(isFading({ retention: 0.2, protected: false }, 0.05)).toBe(false);
+    expect(isFading({ retention: 0.01, protected: true }, 0.05)).toBe(false);
+  });
+
+  it('asks for lens, region and search together, and never for a memory on its way to the archive', () => {
+    const s: LensState = { ...base, lens: 'new', regionId: 'r1', hits: new Set(['a', 'b']) };
+    expect(isAsked(node('a'), recent, s)).toBe(true);
+    expect(isAsked(node('c'), recent, s)).toBe(false);
+    expect(isAsked(node('b', { regionId: 'r2' }), recent, s)).toBe(false);
+    expect(isAsked(node('a'), old, s)).toBe(false);
+    expect(isAsked(node('a'), recent, { ...s, hidden: new Set(['a']) })).toBe(false);
   });
 });
 

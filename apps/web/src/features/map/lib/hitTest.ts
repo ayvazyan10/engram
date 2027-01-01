@@ -42,10 +42,11 @@ export function pick(
  * The arrow keys' step: from one memory to the closest one in that direction.
  * Delaunay neighbours are tried first, because they are what the eye reads as
  * "next to"; when none lies in the direction, every memory is. Closer and
- * better-aligned wins. -1 at the edge of the map.
+ * better-aligned wins. -1 at the edge of the map. Without an index (memories
+ * drawn away from their places) every memory is tried at once.
  */
 export function step(
-  index: Delaunay<number>,
+  index: Delaunay<number> | null,
   xs: ArrayLike<number>,
   ys: ArrayLike<number>,
   from: number,
@@ -74,6 +75,6 @@ export function step(
     }
     return at;
   };
-  const near = best(index.neighbors(from));
+  const near = index ? best(index.neighbors(from)) : -1;
   return near !== -1 ? near : best(Array.from({ length: xs.length }, (_, i) => i));
 }
