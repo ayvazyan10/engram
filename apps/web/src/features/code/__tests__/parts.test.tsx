@@ -15,27 +15,27 @@ describe('code parts', () => {
   });
 
   it('splits identifiers and queries into their words', () => {
-    expect(nameParts('createDevAgentServer')).toEqual(['create', 'dev', 'agent', 'server']);
-    expect(nameParts('DEV_AGENT_PORT')).toEqual(['dev', 'agent', 'port']);
+    expect(nameParts('createBillingServer')).toEqual(['create', 'billing', 'server']);
+    expect(nameParts('BILLING_PORT')).toEqual(['billing', 'port']);
     expect(nameParts('a b')).toEqual([]);
   });
 
   it('marks the parts a name shares with the query', () => {
-    const { container } = render(<Marked text="createServerManager" query="createDevAgentServer" />);
+    const { container } = render(<Marked text="createServerManager" query="createBillingServer" />);
     expect([...container.querySelectorAll('mark')].map((m) => m.textContent)).toEqual(['create', 'Server']);
     const plain = render(<Marked text="serve" query="x" />);
     expect(plain.container.querySelector('mark')).toBeNull();
   });
 
   it('links an area, a file and a symbol', () => {
-    expect(areaHref('dev-chat')).toBe('#/code?area=dev-chat');
+    expect(areaHref('checkout')).toBe('#/code?area=checkout');
     expect(fileHref('lib/a.ts')).toBe('#/code?file=lib%2Fa.ts');
     expect(fileHref('lib/a.ts', 'serve')).toBe('#/code?file=lib%2Fa.ts&sym=serve');
   });
 
   it('names paths, spans, counts and kinds', () => {
-    expect(baseName('lib/dev-agent/http.ts')).toBe('http.ts');
-    expect(dirName('lib/dev-agent/http.ts')).toBe('lib/dev-agent');
+    expect(baseName('lib/billing/http.ts')).toBe('http.ts');
+    expect(dirName('lib/billing/http.ts')).toBe('lib/billing');
     expect(dirName('README.md')).toBe('');
     expect(lineSpan(26, 26)).toBe('line 26');
     expect(lineSpan(217, 254)).toBe('lines 217–254');
@@ -53,15 +53,15 @@ describe('code parts', () => {
 describe('import matrix', () => {
   it('abbreviates names for a narrow column', () => {
     expect(abbreviate('content-engine')).toBe('ce');
-    expect(abbreviate('facebook')).toBe('fac');
+    expect(abbreviate('orders')).toBe('ord');
   });
 
   it('keeps pairs at the floor or above, names the hub, importers first', () => {
     const m = buildMatrix(OVERVIEW);
-    expect(m.ids).toEqual(['facebook', 'dev-agent']);
-    expect(m.hub).toBe('dev-agent');
-    expect(m.inbound[0]).toEqual({ id: 'dev-agent', n: 15 });
-    expect(m.imports.get('dev-agent>facebook')).toBe(12);
+    expect(m.ids).toEqual(['orders', 'billing']);
+    expect(m.hub).toBe('billing');
+    expect(m.inbound[0]).toEqual({ id: 'billing', n: 15 });
+    expect(m.imports.get('billing>orders')).toBe(12);
   });
 });
 

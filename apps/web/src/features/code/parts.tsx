@@ -2,7 +2,10 @@ import type { ReactNode } from 'react';
 import { keyOf } from '../../lib/keys.js';
 import type { CodeHit, CodeLayer, CodeMemoryRef } from '../../lib/api.js';
 
-/** Shade steps on Atlas's ordinal ramp (terrain, then heat 1–4): 0 is blank. */
+/** A phone shows one thing at a time, as code-phone.css lays it out. */
+export const NARROW = '(max-width: 800px)';
+
+/** Shade steps on Atlas's ordinal ramp (half of the first step, then heat 1–4): 0 is blank. */
 export function shade(n: number): number {
   if (!n) return 0;
   if (n < 10) return 1;
@@ -49,7 +52,7 @@ export function dirName(path: string): string {
   return at === -1 ? '' : path.slice(0, at);
 }
 
-/** The words of an identifier or query: `createDevAgentServer` → create, dev, agent, server. */
+/** The words of an identifier or query: `createBillingServer` → create, billing, server. */
 export function nameParts(text: string): string[] {
   const words = text
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')

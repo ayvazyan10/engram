@@ -116,7 +116,7 @@ export default function AreaInspector({ ns, overview, area, onChanged }: Props) 
             Probably one feature with {other.name}
           </h3>
           <p>{suggestion.reason}</p>
-          <dl className="cd-stats cd-after">
+          <dl className="cd-stats">
             <div><dt>files after</dt><dd>{fmt(area.files + other.files)}</dd></div>
             <div><dt>imports</dt><dd>{fmt(suggestion.imports)}</dd></div>
             <div><dt>calls</dt><dd>{fmt(suggestion.calls)}</dd></div>

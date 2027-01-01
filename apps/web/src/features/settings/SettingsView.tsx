@@ -100,26 +100,30 @@ export default function SettingsView() {
 
       <section className="at-section" aria-labelledby="set-colours">
         <h2 id="set-colours">Colours</h2>
-        <p>Paper and ink by day, a night chart after dark. Match system follows your device.</p>
-        <div className="at-seg" role="radiogroup" aria-labelledby="set-colours">
-          {MODES.map((m) => (
-            <label key={m.mode} className="at-seg-opt">
-              <input type="radio" name="colour-mode" value={m.mode} checked={mode === m.mode} onChange={() => setMode(m.mode)} />
-              <Icon name={m.icon} size={16} />
-              {m.label}
-            </label>
-          ))}
+        <p>Light or dark. Match system follows your device.</p>
+        <div className="st-panel">
+          <div className="at-seg" role="radiogroup" aria-labelledby="set-colours">
+            {MODES.map((m) => (
+              <label key={m.mode} className="at-seg-opt">
+                <input type="radio" name="colour-mode" value={m.mode} checked={mode === m.mode} onChange={() => setMode(m.mode)} />
+                <Icon name={m.icon} size={16} />
+                {m.label}
+              </label>
+            ))}
+          </div>
         </div>
       </section>
 
       <section className="at-section" aria-labelledby="set-connect">
         <h2 id="set-connect">Connect an AI</h2>
         <p>Add Engram to Claude Code, Claude Desktop, Cursor, VS Code or Codex. Copy the config, restart the tool, and it remembers from then on.</p>
-        <ConnectClients />
-        <a className="at-btn sec st-watch" href="#/welcome">
-          <Icon name="plug" size={16} />
-          Watch for the next memory
-        </a>
+        <div className="st-panel">
+          <ConnectClients />
+          <a className="at-btn sec st-watch" href="#/welcome">
+            <Icon name="plug" size={16} />
+            Watch for the next memory
+          </a>
+        </div>
       </section>
 
       <section className="at-section" aria-labelledby="set-health">
@@ -129,7 +133,7 @@ export default function SettingsView() {
             Check again
           </button>
         </div>
-        <dl className="st-rows">
+        <dl className="st-panel st-rows">
           <Row
             label="Server"
             note={health ? `Up ${describeUptime(health.uptime)}` : undefined}
@@ -172,7 +176,7 @@ export default function SettingsView() {
       <section className="at-section" aria-labelledby="set-decay">
         <h2 id="set-decay">Forgetting</h2>
         <p>How memories fade when no AI recalls them. Shown here, changed through the API.</p>
-        <dl className="st-rows">
+        <dl className="st-panel st-rows">
           <Row label="Half-life" note={decay ? `Retention halves every ${decay.halfLifeDays} days without a recall` : undefined}>
             {decay ? `${decay.halfLifeDays} ${decay.halfLifeDays === 1 ? 'day' : 'days'}` : pending(reads.decay)}
           </Row>
@@ -188,9 +192,9 @@ export default function SettingsView() {
       <section className="at-section" aria-labelledby="set-sync">
         <h2 id="set-sync">Cloud sync</h2>
         {sync && !sync.enabled ? (
-          <p>Off. Set ENGRAM_SYNC_URL on the server to keep memories in step across devices.</p>
+          <p className="st-panel">Off. Set ENGRAM_SYNC_URL on the server to keep memories in step across devices.</p>
         ) : (
-          <dl className="st-rows">
+          <dl className="st-panel st-rows">
             <Row label="State" state={sync ? (sync.state === 'error' ? 'bad' : 'good') : undefined}>
               {sync ? describeSyncState(sync.state) : pending(reads.sync)}
             </Row>
@@ -215,7 +219,7 @@ export default function SettingsView() {
 
       <section className="at-section" aria-labelledby="set-access">
         <h2 id="set-access">Access</h2>
-        <dl className="st-rows">
+        <dl className="st-panel st-rows">
           <Row label="API key" note={apiKey ? 'Kept for this tab only, and forgotten when it closes' : 'Set ENGRAM_API_KEY on the server to require one'}>
             {apiKey ? 'Required, and this tab has it' : 'Not required'}
           </Row>
@@ -228,7 +232,7 @@ export default function SettingsView() {
       {health && (
         <section className="at-section" aria-labelledby="set-about">
           <h2 id="set-about">About</h2>
-          <p className="at-data">Engram server v{health.version}</p>
+          <p className="at-data st-panel">Engram server v{health.version}</p>
         </section>
       )}
     </div>

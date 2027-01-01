@@ -167,7 +167,7 @@ describe('StoreMemoryModal fields (M5, M9)', () => {
     const select = screen.getByLabelText(/type/i);
     expect(select.className).toContain('ec-select');
     // The field colour must preserve the shared select caret image.
-    expect(getComputedStyle(select).backgroundColor).toBe('var(--raised)');
+    expect(getComputedStyle(select).backgroundColor).toBe('var(--well)');
     expect(getComputedStyle(select).backgroundImage).toContain('linear-gradient');
 
   });

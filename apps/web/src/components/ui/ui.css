@@ -1,4 +1,4 @@
-/* Shared Atlas dialogs and recovery surfaces. */
+/* Dialogs, the API-key gate and the error page: one surface over the dimmed window. */
 .ui-overlay {
   position: fixed;
   inset: 0;
@@ -6,22 +6,22 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--s-4);
+  padding: 16px;
   background: var(--scrim);
-  backdrop-filter: blur(4px);
 }
 
 .ui-modal,
 .ui-unlock {
-  max-width: 90vw;
+  max-width: 100%;
   max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--edge-control);
   border-radius: var(--r-sheet);
   background: var(--surface);
+  box-shadow: var(--lift-tool);
   color: var(--ink);
-  box-shadow: var(--shadow);
+  font: var(--w-quiet) var(--t-base) var(--font);
 }
 
 .ui-modal { overflow: hidden; }
@@ -31,31 +31,33 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--s-3);
-  padding: var(--s-3) var(--s-5);
+  gap: 12px;
+  padding: 10px 10px 10px 18px;
   border-bottom: 1px solid var(--rule);
 }
 
-.ui-modal-title { font-size: 15px; font-weight: 640; }
+.ui-modal-title { font: var(--w-name) var(--t-head) var(--font); }
 
 .ui-close {
   flex: none;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   border: 0;
   border-radius: var(--r-control);
-  background: transparent;
+  background: none;
   color: var(--ink-2);
 }
+
+.ui-close:hover { color: var(--ink); }
 
 .ui-modal-body {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--s-4);
-  padding: var(--s-5);
+  gap: 14px;
+  padding: 16px 18px;
   overflow-y: auto;
 }
 
@@ -64,70 +66,69 @@
   flex-wrap: wrap;
   display: flex;
   justify-content: flex-end;
-  gap: var(--s-2);
-  padding: var(--s-3) var(--s-5);
+  gap: 8px;
+  padding: 12px 18px;
   border-top: 1px solid var(--rule);
 }
 
 .ui-primary,
 .ui-secondary {
   min-height: 34px;
-  padding: var(--s-1) var(--s-4);
+  padding: 0 14px;
   border: 1px solid transparent;
   border-radius: var(--r-control);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
+  font: var(--w-control) var(--t-base) var(--font);
 }
 
 .ui-primary { background: var(--ink); color: var(--on-ink); }
-.ui-secondary { background: var(--raised); border-color: var(--rule); color: var(--ink); }
+.ui-secondary { background: var(--control); border-color: var(--edge-control); color: var(--ink); }
 
 .ui-input {
   width: 100%;
   min-width: 0;
   min-height: 34px;
-  padding: var(--s-2) var(--s-3);
-  border: 1px solid var(--rule);
+  padding: 7px 10px;
+  border: 1px solid var(--edge-well);
   border-radius: var(--r-control);
   /* Keep the native select's CSS caret image. */
-  background-color: var(--raised);
+  background-color: var(--well);
+  box-shadow: var(--cut);
   color: var(--ink);
-  font-family: inherit;
-  font-size: 14px;
+  font: var(--w-quiet) var(--t-base) var(--font);
 }
 
+.ui-input:hover { border-color: var(--ink-3); }
+
 .ui-input.ec-select { padding-right: 28px; }
-.ui-textarea { min-height: 96px; font-size: 14.5px; line-height: 1.55; resize: vertical; }
-.ui-form-row { display: flex; gap: var(--s-3); }
-.ui-field { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--s-1); }
-.ui-label { font-size: 13px; font-weight: 600; color: var(--ink-3); }
-.ui-importance { color: var(--ink-2); }
+.ui-textarea { min-height: 112px; font: var(--w-quiet) var(--t-read) var(--font); resize: vertical; }
+.ui-form-row { display: flex; gap: 14px; }
+.ui-field { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ui-label { color: var(--ink-2); font: var(--w-control) var(--t-base) var(--font); }
+.ui-importance { float: right; color: var(--ink); }
 .ui-range { width: 100%; min-height: 34px; accent-color: var(--ink); }
 
 .ui-hint,
-.ui-footer-note { margin: 0; font-size: 13px; line-height: 1.45; color: var(--ink-3); }
-.ui-hint b { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.ui-footer-note { margin: 0; color: var(--ink-2); font: var(--w-quiet) var(--t-base) var(--font); }
+.ui-hint b { color: var(--ink); font-weight: var(--w-control); overflow-wrap: anywhere; }
 .ui-footer-note { flex: 1 1 160px; align-self: center; color: var(--ink); }
 @media (max-width: 480px) { .ui-footer-note { flex-basis: 100%; } }
 
 .ui-form-error {
-  padding: var(--s-2) var(--s-3);
-  border-left: 3px solid var(--fault);
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--fault) 45%, var(--rule));
   border-radius: var(--r-control);
-  background: var(--raised);
+  background: color-mix(in srgb, var(--fault) 8%, var(--surface));
   color: var(--ink);
-  font-size: 13px;
-  line-height: 1.45;
+  font: var(--w-quiet) var(--t-base) var(--font);
   overflow-wrap: anywhere;
 }
 
-.ui-unlock-overlay { z-index: 2000; backdrop-filter: blur(6px); }
-.ui-unlock { width: 380px; align-items: center; padding: var(--s-7) var(--s-7) var(--s-5); overflow-y: auto; }
-.ui-unlock-icon { flex: none; width: 30px; height: 30px; margin-bottom: var(--s-2); }
-.ui-unlock-title, .ui-error-title { font-size: 18px; font-weight: 640; letter-spacing: -0.01em; text-align: center; }
-.ui-unlock-subtitle { margin: var(--s-2) 0 var(--s-5); color: var(--ink-2); font-size: 14px; line-height: 1.55; text-align: center; }
-.ui-unlock-actions { display: flex; justify-content: flex-end; gap: var(--s-2); margin-top: var(--s-4); width: 100%; }
+.ui-unlock-overlay { z-index: 2000; }
+.ui-unlock { width: 380px; padding: 22px 24px 24px; overflow-y: auto; }
+.ui-unlock-icon { flex: none; width: 24px; height: 24px; margin: 0 0 10px -3px; color: var(--ink-2); }
+.ui-unlock-title, .ui-error-title { font: var(--w-name) var(--t-title) var(--font); letter-spacing: var(--track-title); }
+.ui-unlock-subtitle { margin: 4px 0 16px; color: var(--ink-2); font: var(--w-quiet) var(--t-base) var(--font); }
+.ui-unlock-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; width: 100%; }
 .ui-unlock-submit { flex: 1; }
 
 .ui-error-boundary {
@@ -137,13 +138,13 @@
   justify-content: center;
   width: 100%;
   height: 100%;
-  gap: var(--s-2);
-  padding: var(--s-5);
+  gap: 4px;
+  padding: 20px;
   background: var(--paper);
   color: var(--ink);
   text-align: center;
 }
 
-.ui-error-icon { font-size: 28px; line-height: 1; color: var(--fault); }
-.ui-error-message { max-width: 440px; color: var(--ink-2); font-size: 14px; line-height: 1.5; }
-.ui-retry { margin-top: var(--s-2); }
+.ui-error-icon { font: var(--w-quiet) var(--t-display) var(--font); color: var(--fault); }
+.ui-error-message { max-width: 440px; color: var(--ink-2); font: var(--w-quiet) var(--t-control) var(--font); }
+.ui-retry { margin-top: 14px; }

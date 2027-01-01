@@ -6,7 +6,7 @@ import { showToast } from '../../shell/Toasts.js';
 import { Icon } from '../../shell/icons.js';
 import { messageOf, useCodeStore } from './codeStore.js';
 import { MemoryList } from './Memories.js';
-import { CodeState, Hint, Ring, baseName, fileHref, fmt, ignoreKey, kindMark, plural } from './parts.js';
+import { CodeState, Hint, NARROW, Ring, baseName, fileHref, fmt, ignoreKey, kindMark, plural } from './parts.js';
 
 /** Top-level symbols the file summary lists. */
 const OUTLINE_SHOWN = 6;
@@ -123,6 +123,7 @@ export default function AreaView({ ns, id }: { ns: string; id: string }) {
         <p className="cd-seglegend">
           {layerFiles.map(([l, n]) => (
             <span key={l}>
+              <i data-layer={l} aria-hidden="true" />
               <b>{fmt(n)}</b> {l}
             </span>
           ))}
@@ -192,7 +193,7 @@ function FileTable({ files, currentPath, onPick }: { files: CodeFileEntry[]; cur
         {files.map((f) => (
           <tr key={f.path} data-current={f.path === currentPath || undefined} onClick={() => onPick(f.path)}>
             <th scope="row">
-              <a href={fileHref(f.path)} onClick={(e) => { if (window.matchMedia?.('(min-width: 721px)').matches && f.path !== currentPath) { e.preventDefault(); onPick(f.path); } }}>
+              <a href={fileHref(f.path)} onClick={(e) => { if (window.matchMedia?.(NARROW).matches === false && f.path !== currentPath) { e.preventDefault(); onPick(f.path); } }}>
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true">
                   <path d="M6.5 3.5h7l4 4v13h-11z" />
                   <path d="M13.5 3.5v4h4" />

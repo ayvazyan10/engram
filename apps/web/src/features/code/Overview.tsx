@@ -9,7 +9,7 @@ import AreaInspector from './AreaInspector.js';
 import SearchPanel, { type SearchResult } from './SearchPanel.js';
 import { messageOf, useCodeStore } from './codeStore.js';
 import { showToast } from '../../shell/Toasts.js';
-import { Hint, Ring, areaHref, fmt, hitHref, ignoreKey, plural, pressKey } from './parts.js';
+import { Hint, NARROW, Ring, areaHref, fmt, hitHref, ignoreKey, plural, pressKey } from './parts.js';
 
 /** Areas listed before "Show more". */
 export const FIRST_AREAS = 18;
@@ -176,7 +176,7 @@ export default function Overview({ ns, overview }: Props) {
               areas={shown}
               layers={layers}
               selectedId={selectedId}
-              onSelect={(id) => (window.matchMedia?.('(max-width: 720px)').matches ? navigate(areaHref(id)) : setPicked(id))}
+              onSelect={(id) => (window.matchMedia?.(NARROW).matches ? navigate(areaHref(id)) : setPicked(id))}
               onOpen={(id) => navigate(areaHref(id))}
               hits={hits}
               pairs={pairs}

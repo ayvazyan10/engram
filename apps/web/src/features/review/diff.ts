@@ -1,4 +1,4 @@
-/** One run of text in a pair card: `changed` runs get the highlighter. */
+/** One run of text in a pair card: `changed` runs are marked. */
 export interface DiffRun {
   text: string;
   changed: boolean;
@@ -15,7 +15,7 @@ export const DIFF_WORD_CAP = 600;
  * A word-level diff of two memories: each side's text as runs, where a
  * changed run is a stretch of words the other side does not share (by longest
  * common subsequence). Whitespace between two changed words joins their run,
- * so the highlighter lays one stroke over a phrase rather than one per word.
+ * so one mark covers a phrase rather than one per word.
  */
 export function wordDiff(a: string, b: string): { a: DiffRun[]; b: DiffRun[]; changed: number; cut: boolean } {
   const A = tokens(a);

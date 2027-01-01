@@ -55,7 +55,7 @@ export function buildMatrix(overview: CodeOverview): Matrix {
   return { ids, imports, hub: ranked[0]?.id ?? null, inbound: ranked.slice(0, 3) };
 }
 
-/** Imports between areas: row imports column. The hub is outlined in ink, cycles in fault orange. */
+/** Imports between areas: row imports column. The hub is outlined in ink, cycles in red. */
 export default function ImportMatrix({ overview, selectedId, onSelect }: Props) {
   const { ids, imports, hub, inbound } = buildMatrix(overview);
   const names = new Map(overview.areas.map((a) => [a.id, a.name]));
@@ -77,7 +77,7 @@ export default function ImportMatrix({ overview, selectedId, onSelect }: Props) 
         <h2 className="cd-h3">Imports between areas</h2>
         <span className="cd-quiet">row imports column</span>
       </div>
-      <div className="cd-mx-grid" style={{ gridTemplateColumns: `minmax(84px, max-content) repeat(${ids.length}, 20px)` }}>
+      <div className="cd-mx-grid" style={{ gridTemplateColumns: `minmax(84px, max-content) repeat(${ids.length}, 22px)` }}>
         <span />
         {ids.map((id) => (
           <span key={id} className="cd-mx-cl" data-hub={id === hub || undefined} title={nameOf(id)}>

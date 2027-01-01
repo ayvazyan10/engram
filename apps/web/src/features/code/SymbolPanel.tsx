@@ -56,7 +56,9 @@ export function Callers({ detail }: { detail: CodeSymbolDetail }) {
             <a href={fileHref(c.path, c.symbolKind === 'file' ? null : c.name)} title={`${c.symbolKind}, ${at(c.path, c.startLine)}`}>
               <span className="cd-ix">{i + 1}</span>
               <span className="cd-nm">{c.name}</span>
-              <span className="cd-where">{where(c.path, symbol.path)}</span>
+              <span className="cd-where">
+                <bdi>{where(c.path, symbol.path)}</bdi>
+              </span>
               <span className="cd-conf" style={{ ['--c' as string]: `${Math.round(c.confidence * 100)}%` }}>
                 <i aria-hidden="true" />
                 {c.confidence.toFixed(1)}
