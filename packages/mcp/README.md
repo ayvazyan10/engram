@@ -73,7 +73,7 @@ Restart your AI client. Both transports have 15 base tools. `ENGRAM_ADMIN_TOOLS=
 
 With `ENGRAM_CODEMAP=1`, `store_memory` accepts up to 20 `code_refs` with a repository-relative `path` and optional `symbol`. Check `codeRefsError` before retrying. A memory can be saved even if linking fails. Pass `{"answer":"yes"}` to `code_map_setup` only with explicit permission to index and try to install a post-commit hook. `{"answer":"no"}` records a refusal. See the [MCP code-map reference](https://github.com/ayvazyan10/engram/blob/master/docs/API.md#mcp-code-map).
 
-`search_memory` accepts `topK` or its alias `limit` (integers 1–50, default 10). `topK` wins if both are supplied. The default cosine threshold is 0.45. Hybrid keyword matches may score lower. Search and recall skip `auto-stored` summaries by default. Pass `tags: ["auto-stored"]` to request them. An explicit `sources` filter also lifts the exclusion in `recall_context`. `search_memory` rejects `sources`.
+`search_memory` accepts `topK` or its alias `limit` (integers 1–50, default 10). `topK` wins if both are supplied. The default cosine threshold [fits the embedding model](https://github.com/ayvazyan10/engram/blob/master/docs/CONFIGURATION.md#similarity-limits). Hybrid keyword matches may score lower. Search and recall skip `auto-stored` summaries by default. Pass `tags: ["auto-stored"]` to request them. An explicit `sources` filter also lifts the exclusion in `recall_context`. `search_memory` rejects `sources`.
 
 ## Recommended Workflow
 
@@ -93,7 +93,7 @@ When a stored fact changes    → update_memory({ id: memoryId, content: correct
 | `ENGRAM_NAMESPACE_MODE` | `project` | Scope to the main git root or current directory. Outside git, home and filesystem roots use global scope, as does a deleted working directory. Also accepts `none`, `filter`, `isolated` |
 | `ENGRAM_NAMESPACE` | — | Overrides project detection, selects a namespace in `filter`, and is required in `isolated` |
 | `ENGRAM_SOURCE` | reported MCP client name (stdio), otherwise `mcp-client` | Default source for tool calls |
-| `ENGRAM_EMBEDDING_MODEL` | automatic | New stores use `Xenova/paraphrase-multilingual-MiniLM-L12-v2`. Existing stores prefer the most common live vector label, falling back to `Xenova/all-MiniLM-L6-v2` if all are unlabelled. An explicit model takes effect at startup. Run `re_embed` to convert stored vectors |
+| `ENGRAM_EMBEDDING_MODEL` | automatic | New stores use `hotchpotch/bekko-embedding-v1-a25m`. Existing stores keep their model. They prefer the most common live vector label, falling back to `Xenova/all-MiniLM-L6-v2` if all are unlabelled. An explicit model takes effect at startup. Run `re_embed` to convert stored vectors |
 | `ENGRAM_HYBRID_SEARCH` | off | Set to `1` or `true` to include BM25 keyword matches in search and recall |
 | `ENGRAM_CODEMAP` | `1` in fresh CLI setup, otherwise off | Set to `1` to expose `code_map`, `store_memory.code_refs` and eligible stdio indexing offers |
 | `ENGRAM_ADMIN_TOOLS` | off | Set to `1` to expose admin tools |

@@ -37,10 +37,10 @@ startCommand:
         type: string
         title: Embedding Model
         description: >
-          Xenova (ONNX) embedding model to use for semantic similarity.
+          ONNX embedding model to use for semantic similarity.
           Leave blank for automatic selection. New databases use
-          Xenova/paraphrase-multilingual-MiniLM-L12-v2 (384 dimensions).
-          Existing databases prefer the most common model label among live vectors
+          hotchpotch/bekko-embedding-v1-a25m (384 dimensions).
+          Existing databases keep their model. They prefer the most common model label among live vectors
           and fall back to Xenova/all-MiniLM-L6-v2 if all are unlabelled.
           An explicit model takes effect at startup. Re-embed to convert old vectors.
         default: ""

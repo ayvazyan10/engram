@@ -163,11 +163,11 @@ export function readEnvNumber(
   return raw === undefined ? undefined : parseEnvNumber(name, raw, spec);
 }
 
-/** Similarity required before store() can merge into an existing memory. */
-export function readDedupThreshold(env: EnvSource): number {
+/** Similarity required before store() can merge into an existing memory. Unset, it follows the embedding model. */
+export function readDedupThreshold(env: EnvSource): number | undefined {
   return readEnvNumber(env, 'ENGRAM_DEDUP_THRESHOLD', {
     min: Number.MIN_VALUE, max: 1, integer: false,
-  }) ?? 0.97;
+  });
 }
 
 /**

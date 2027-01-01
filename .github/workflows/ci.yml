@@ -47,11 +47,11 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: 'pnpm'
 
-      - name: Cache Xenova embedding models
+      - name: Cache embedding models
         uses: actions/cache@v5
         with:
           path: ~/.engram/models
-          key: xenova-multilingual-and-minilm-v2
+          key: embedding-models-v3
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -84,7 +84,7 @@ jobs:
       - name: Download embedding models
         run: >-
           pnpm --filter @engram-ai-memory/core exec node -e "import('./dist/index.js').then(async ({ switchEmbeddingModel, embed }) => {
-          for (const m of ['Xenova/paraphrase-multilingual-MiniLM-L12-v2', 'Xenova/all-MiniLM-L6-v2']) { switchEmbeddingModel(m); await embed('warm up'); } })"
+          for (const m of ['hotchpotch/bekko-embedding-v1-a25m', 'Xenova/paraphrase-multilingual-MiniLM-L12-v2', 'Xenova/all-MiniLM-L6-v2']) { switchEmbeddingModel(m); await embed('warm up'); } })"
 
       - name: Test with coverage
         run: pnpm turbo run test:coverage

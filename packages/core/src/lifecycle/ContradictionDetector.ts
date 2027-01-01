@@ -14,6 +14,7 @@
 import { and, inArray, isNull } from 'drizzle-orm';
 import { getDb, schema } from '../db/index.js';
 import type { Memory } from '../db/schema.js';
+import { similarityLimits } from '../embedding/Embedder.js';
 import type { VectorSearch } from '../retrieval/VectorSearch.js';
 import {
   assertBoolean,
@@ -80,7 +81,7 @@ export interface ContradictionCheckResult {
 export interface ContradictionConfig {
   /** Enable/disable contradiction checking on store (default: true) */
   enabled: boolean;
-  /** Minimum similarity to consider two memories as same-topic candidates (default: 0.65) */
+  /** Minimum similarity to consider two memories as same-topic candidates (default: follows the embedding model) */
   similarityThreshold: number;
   /** Minimum contradiction confidence to flag (default: 0.4) */
   confidenceThreshold: number;
@@ -208,17 +209,20 @@ const SENTIMENT_OPPOSITES: Array<[RegExp, RegExp]> = [
 
 export class ContradictionDetector {
   private config: ContradictionConfig;
+  /** The similarity threshold somebody set. Without one it follows the embedding model. */
+  private similarityThreshold: number | undefined;
 
   constructor(config: Partial<ContradictionConfig> = {}) {
     // Validated here too, not only in updateConfig: a config rejected at
     // construction is a caller error reported at the call, rather than a
     // detector that looks fine until the first store().
     this.config = mergeContradictionConfig(config);
+    this.similarityThreshold = config.similarityThreshold;
   }
 
   /** Get the current config. */
   getConfig(): ContradictionConfig {
-    return { ...this.config };
+    return { ...this.config, similarityThreshold: this.similarityThreshold ?? similarityLimits().contradiction };
   }
 
   /** Update config at runtime. */
@@ -226,6 +230,7 @@ export class ContradictionDetector {
     // Merged and validated before assignment, so a rejected update leaves the
     // previous config exactly as it was.
     this.config = mergeContradictionConfig(partial, this.config);
+    this.similarityThreshold = partial.similarityThreshold ?? this.similarityThreshold;
   }
 
   /**
@@ -258,7 +263,7 @@ export class ContradictionDetector {
     const candidates = vectorSearch.search(
       newEmbedding,
       this.config.maxCandidates + 1, // +1 to account for self
-      this.config.similarityThreshold,
+      this.getConfig().similarityThreshold,
       undefined, // all types
       namespace,
     );
@@ -477,9 +482,9 @@ export class ContradictionDetector {
     // `confidence >= confidenceThreshold` is false for everything and detection
     // is silently off. At that threshold every surviving candidate is by
     // definition maximally relevant, so 1 is the right answer.
-    const headroom = 1 - this.config.similarityThreshold;
+    const headroom = 1 - this.getConfig().similarityThreshold;
     const topicRelevance = headroom > 0
-      ? Math.min(1.0, (similarity - this.config.similarityThreshold) / headroom)
+      ? Math.min(1.0, (similarity - this.getConfig().similarityThreshold) / headroom)
       : 1;
 
     // Final confidence = signal strength × topic relevance, with signal count bonus

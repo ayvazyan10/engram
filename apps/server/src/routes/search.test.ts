@@ -217,3 +217,8 @@ describe('POST /api/recall/explain', () => {
     }
   });
 });
+
+it('tells the prompt hook the limits of the embedding model', async () => {
+  const { hint } = (await app.inject({ method: 'POST', url: '/api/search', payload: { query: 'Search hit' } })).json();
+  expect(hint).toEqual({ minSimilarity: 0.55, maxGap: 0.05, nearMiss: 0.35 });
+});

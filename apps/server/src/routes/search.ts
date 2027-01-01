@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import type { OutgoingHttpHeaders } from 'node:http';
 import { brain, realtime } from '../index.js';
-import { contentDates, memoryName, type MemoryType, type RecallOptions } from '@engram-ai-memory/core';
+import { contentDates, memoryName, similarityLimits, type MemoryType, type RecallOptions } from '@engram-ai-memory/core';
 import { dropNotGivenFields, strictObjectBody, strictQueryString } from '../lib/strictBody.js';
 
 const filterProperties = {
@@ -53,7 +53,7 @@ export const searchRoutes: FastifyPluginAsync = async (app) => {
           // `slice(0, topK)`, and a negative topK makes that return everything
           // above the threshold — the cap of 50 silently became "no cap".
           topK: { type: 'integer', default: 10, minimum: 1, maximum: 50 },
-          threshold: { type: 'number', default: 0.45, minimum: 0, maximum: 1 },
+          threshold: { type: 'number', minimum: 0, maximum: 1 },
           types: {
             type: 'array',
             items: { type: 'string', enum: ['episodic', 'semantic', 'procedural'] },
@@ -84,7 +84,7 @@ export const searchRoutes: FastifyPluginAsync = async (app) => {
       const start = Date.now();
       const memories = await brain.search(req.body.query, {
         topK: req.body.topK ?? 10,
-        threshold: req.body.threshold ?? 0.45,
+        threshold: req.body.threshold,
         types: req.body.types,
         sources: req.body.sources,
         since: req.body.since,
@@ -94,9 +94,12 @@ export const searchRoutes: FastifyPluginAsync = async (app) => {
         namespace: req.body.namespace,
         global: req.body.global,
       });
+      const { hint, hintGap, hintNearMiss } = similarityLimits();
       return {
         count: memories.length,
         latencyMs: Date.now() - start,
+        // The prompt hook cannot know the embedding model, and its limits depend on it.
+        hint: { minSimilarity: hint, maxGap: hintGap, nearMiss: hintNearMiss },
         results: memories.map(({ embedding: _embedding, ...memory }) => ({ ...memory, ...contentDates(memory), name: memoryName(memory) })),
       };
     },

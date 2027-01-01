@@ -1,6 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { statementDate } from '@engram-ai-memory/core';
-import type { NeuralBrain, SyncEngine, DecayPolicyConfig } from '@engram-ai-memory/core';
+import type { NeuralBrain, SyncEngine } from '@engram-ai-memory/core';
 import { z } from 'zod';
 import { partitionByExistence, forgetReport, hasMissingIds } from './forget.js';
 import { nameFields, registerMemoryTools } from './memory-tools.js';
@@ -181,18 +181,13 @@ function registerDecayPolicy({ server, brain, ensureInitialized }: ToolContext):
     }, async ({ action, halfLifeDays, archiveThreshold, importanceDecayRate, importanceFloor, consolidationEnabled }) => {
       await ensureInitialized();
       if (action === 'update') {
-        const updates: Partial<DecayPolicyConfig> = {};
+        const updates: Parameters<typeof brain.updateDecayPolicy>[0] = {};
         if (halfLifeDays !== undefined) updates.halfLifeDays = halfLifeDays;
         if (archiveThreshold !== undefined) updates.archiveThreshold = archiveThreshold;
         if (importanceDecayRate !== undefined) updates.importanceDecayRate = importanceDecayRate;
         if (importanceFloor !== undefined) updates.importanceFloor = importanceFloor;
-        if (consolidationEnabled !== undefined) {
-          // Merge to preserve consolidation settings the caller omitted.
-          updates.consolidation = {
-            ...brain.getDecayPolicy().consolidation,
-            enabled: consolidationEnabled,
-          };
-        }
+        // The brain keeps the consolidation settings the caller omitted.
+        if (consolidationEnabled !== undefined) updates.consolidation = { enabled: consolidationEnabled };
         brain.updateDecayPolicy(updates);
       }
       const policy = brain.getDecayPolicy();

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { FastifyPluginAsync } from 'fastify';
-import { DecayEngine, visibleConnection, getDb, schema, unpackFP16 } from '@engram-ai-memory/core';
+import { DecayEngine, visibleConnection, getDb, schema, similarityLimits, unpackFP16 } from '@engram-ai-memory/core';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { brain } from '../index.js';
 import { isRunning, runExclusive } from '../lib/exclusive.js';
@@ -66,7 +66,8 @@ async function snapshot(scope: Scope): Promise<Snapshot> {
 
 async function compute(input: Snapshot, previous?: CachedMap, force = false): Promise<CachedMap> {
   const started = performance.now();
-  const links = input.edges.filter((e) => e.relationship === 'relates_to' && e.strength >= 0.5);
+  const linkLimit = similarityLimits().link;
+  const links = input.edges.filter((e) => e.relationship === 'relates_to' && e.strength >= linkLimit);
   const full = force || !previous || Math.abs(input.rows.length - previous.fullCount) >= Math.max(1, previous.fullCount * 0.1);
   const projection = full ? await project(input.rows.map((row) => {
     let vector: Float32Array | null = null;

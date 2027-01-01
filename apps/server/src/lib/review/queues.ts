@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { contentDates, cosineSimilarity, DecayEngine, getDb, sameStatement, schema, unpackFP16 } from '@engram-ai-memory/core';
+import { contentDates, cosineSimilarity, DecayEngine, getDb, sameStatement, schema, similarityLimits, unpackFP16 } from '@engram-ai-memory/core';
 import { and, eq, getTableColumns, gte, inArray, isNull } from 'drizzle-orm';
 import { brain } from '../../index.js';
 import { configuredScope } from '../scope.js';
@@ -8,8 +8,6 @@ import { redactField, scanSecrets, type Finding } from './secrets.js';
 type Memory = typeof schema.memories.$inferSelect;
 export type Scope = { namespace?: string; global?: 'true'; includeGlobal?: 'true' };
 export type DismissQueue = 'duplicates' | 'fading' | 'secrets';
-/** Two memories this alike are offered as near-duplicates. */
-const DUPLICATE = 0.95;
 export const dismissalKey = 'review.dismissed.v1';
 export function itemKey(queue: DismissQueue, ids: string[]): string {
   return JSON.stringify([queue, ...[...ids].sort()]);
@@ -67,6 +65,7 @@ export function reviewReader() {
       throw Object.assign(new Error('global access is not allowed in isolated mode'), { statusCode: 400 });
     }
     const db = getDb();
+    const duplicate = similarityLimits().nearDuplicate;
     const conditions = [isNull(schema.memories.archivedAt)];
     if (scope.namespace !== undefined) conditions.push(eq(schema.memories.namespace, scope.namespace));
     if (scope.global === 'true') conditions.push(isNull(schema.memories.namespace));
@@ -79,7 +78,7 @@ export function reviewReader() {
     const visible = db.select({ id: schema.memories.id }).from(schema.memories).where(and(...conditions));
     const byId = new Map(rows.map((row) => [row.id, row]));
     const edges = db.select().from(schema.memoryConnections).where(and(
-      eq(schema.memoryConnections.relationship, 'relates_to'), gte(schema.memoryConnections.strength, DUPLICATE),
+      eq(schema.memoryConnections.relationship, 'relates_to'), gte(schema.memoryConnections.strength, duplicate),
       isNull(schema.memoryConnections.deletedAt), inArray(schema.memoryConnections.sourceId, visible),
       inArray(schema.memoryConnections.targetId, visible),
     )).orderBy(schema.memoryConnections.id).all().filter((e) => e.sourceId !== e.targetId && byId.has(e.sourceId) && byId.has(e.targetId));
@@ -121,7 +120,7 @@ export function reviewReader() {
     for (const edge of edges) {
       if (dismissed.has(itemKey('duplicates', [edge.sourceId, edge.targetId]))) continue;
       const strength = currentSimilarity(edge.sourceId, edge.targetId) ?? edge.strength;
-      if (strength < DUPLICATE) continue;
+      if (strength < duplicate) continue;
       result.duplicates.push(pair(lite.get(edge.sourceId)!, lite.get(edge.targetId)!, { id: edge.id, strength },
         sameStatement(byId.get(edge.sourceId)!, byId.get(edge.targetId)!)));
     }

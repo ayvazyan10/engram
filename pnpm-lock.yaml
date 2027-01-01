@@ -327,6 +327,9 @@ importers:
       '@engram-ai-memory/tsconfig':
         specifier: workspace:*
         version: link:../../tooling/tsconfig
+      '@huggingface/tokenizers':
+        specifier: 0.3.0
+        version: 0.3.0
       '@testcontainers/postgresql':
         specifier: ^12.1.0
         version: 12.1.0
@@ -1301,6 +1304,9 @@ packages:
   '@huggingface/jinja@0.2.2':
     resolution: {integrity: sha512-/KPde26khDUIPkTGU82jdtTW9UAuvUTumCAbFs/7giR0SxsvZC4hru51PBvpijH6BVkHcROcvZM/lpy5h1jRRA==}
     engines: {node: '>=18'}
+
+  '@huggingface/tokenizers@0.3.0':
+    resolution: {integrity: sha512-QcDF5ptcpX7hy2UBY2cMfNXnixwlvnIfEb8KQQU+UrrpPJZ9DCCuD5aBYfhrAQB0Q/IL7R3aOOXKoCWEUUJkUA==}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -5463,6 +5469,8 @@ snapshots:
       hono: 4.13.28
 
   '@huggingface/jinja@0.2.2': {}
+
+  '@huggingface/tokenizers@0.3.0': {}
 
   '@humanfs/core@0.19.2':
     dependencies:

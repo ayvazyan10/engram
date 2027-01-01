@@ -3,6 +3,7 @@ import { defineConfig, coverageConfigDefaults } from 'vitest/config';
 export default defineConfig({
   test: {
     testTimeout: 60000,
+    setupFiles: ['./vitest.setup.ts'],
     // One brain singleton per process — tool tests must not race each other.
     fileParallelism: false,
     coverage: {

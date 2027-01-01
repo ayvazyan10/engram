@@ -90,6 +90,6 @@ it('takes a null threshold as not given when it consolidates (APPS-3)', async ()
   try {
     const response = await app.inject({ method: 'POST', url: '/api/consolidate', payload: { minClusterSize: null, threshold: null } });
     expect(response.statusCode).toBe(200);
-    expect(consolidate).toHaveBeenCalledWith(3, 0.6);
+    expect(consolidate).toHaveBeenCalledWith(3, undefined);
   } finally { consolidate.mockRestore(); }
 });

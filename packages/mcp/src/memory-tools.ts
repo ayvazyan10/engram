@@ -158,8 +158,7 @@ function registerSearchMemory({ server, brain, ensureInitialized }: ToolContext)
           .min(0)
           .max(1)
           .optional()
-          .default(0.45)
-          .describe('Minimum cosine similarity (0.0–1.0). Hybrid search can also return keyword matches below this threshold.'),
+          .describe('Minimum cosine similarity (0.0–1.0). Left out, it fits the embedding model. Hybrid search can also return keyword matches below this threshold.'),
         types: z
           .array(z.enum(['episodic', 'semantic', 'procedural']))
           .optional()

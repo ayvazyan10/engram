@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { eq, isNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { getDb, schema } from '../../../../packages/core/src/db/index.ts';
-import { embed, packFP16 } from '../../../../packages/core/src/embedding/Embedder.ts';
+import { DEFAULT_MODEL_ID, embed, packFP16, switchEmbeddingModel } from '../../../../packages/core/src/embedding/Embedder.ts';
 import { tiersFor } from '../security/rateLimit.js';
 import { memoryStatement } from '../../../../packages/core/src/memory/statement.ts';
 import { compareTexts } from '../../../web/src/lib/dates.ts';
@@ -33,6 +33,7 @@ beforeAll(async () => {
   vi.stubEnv('ENGRAM_NAMESPACE_MODE', 'none');
   vi.stubEnv('ENGRAM_NAMESPACE', '');
   ({ brain, buildApp } = await import('../index.js'));
+  switchEmbeddingModel('Xenova/paraphrase-multilingual-MiniLM-L12-v2');
   await brain.initialize();
 });
 beforeEach(async () => {
@@ -103,6 +104,20 @@ describe('Review API', () => {
       const response = await get(`/api/review/${queue}`);
       expect(response.json().items.map((item: { identical: boolean }) => item.identical)).toEqual(cases.map(([same]) => same));
       expect(response.body).not.toContain(secret);
+    }
+  });
+
+  it('goes by the near-duplicate limit of the embedding model', async () => {
+    memory('a'); memory('b', { content: 'other words' });
+    edge('close', 'a', 'b', { strength: 0.9 });
+    const model = brain.getEmbeddingModel();
+    const duplicates = async () => (await get('/api/review/summary')).json().duplicates;
+    expect(await duplicates()).toBe(0);
+    switchEmbeddingModel(DEFAULT_MODEL_ID);
+    try {
+      expect(await duplicates()).toBe(1);
+    } finally {
+      switchEmbeddingModel(model);
     }
   });
 

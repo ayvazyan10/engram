@@ -7,6 +7,23 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ---
 
+## [Unreleased]
+
+Engram has a new search model that finds more. In our test with 92 questions, the right memory was among the first ten for 60 of them, and for 35 with the earlier model. Your existing store keeps its model after the update. Nothing is re-embedded.
+
+### Added
+
+- A new search model, `hotchpotch/bekko-embedding-v1-a25m`, for new and empty databases. It is multilingual, reads twice as much of a long memory and runs on your computer like the others, on Linux, macOS (Apple and Intel) and Windows. The first use downloads about 235 MB, twice as much as before. Existing databases keep the model their memories were embedded with, and get the same vectors as before. Engram 0.22 and earlier cannot run the new model, so update every client and computer that shares a database.
+
+### Changed
+
+- The similarity limits follow the search model, because the new one gives lower scores. This goes for search, recall, links, merging, near-duplicates in Review, consolidation, contradiction candidates and the Claude Code prompt hook. Nothing changes for databases on an earlier model, and a limit you set yourself stays. See [similarity limits](docs/CONFIGURATION.md#similarity-limits).
+- The Claude Code prompt hook gets its limits from the server. Run `engram update` to install the new hook. An old hook shows fewer memories with the new model.
+- `POST /api/search` also returns `hint`, the limits of the prompt hook. `engram search` and `search_memory` use the limit of the model when you give no threshold.
+- Changing one decay setting no longer saves the consolidation threshold with it. A threshold that an earlier version saved this way stays as it is until you set `consolidation.similarityThreshold`.
+
+---
+
 ## [0.22.2] — 2027-01-01
 
 Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.22.2. `@engram-ai-memory/vis` stays at 0.5.1. Private workspace versions unchanged.

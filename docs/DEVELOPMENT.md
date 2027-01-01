@@ -227,6 +227,8 @@ pnpm turbo run test:coverage
 
 Every package with a `test` script has a matching `test:coverage` script, and CI runs `test:coverage` in place of `test` — it runs the same suites and additionally fails a package that drops below its own thresholds.
 
+Tests that need a real model use `paraphrase-multilingual-MiniLM-L12-v2`, which `vitest.setup.ts` activates. Only `default-model.test.ts` runs the larger default model. Both are downloaded to `~/.engram/models` once.
+
 Test files generally live under `src/` as `*.test.ts` or `*.test.tsx`. The web package also tests its bundle checker under `scripts/`.
 
 ### Key test areas

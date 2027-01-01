@@ -78,8 +78,8 @@ export interface ConsolidationConfig {
   enabled: boolean;
   /** Minimum episodic memories to form a cluster */
   minClusterSize: number;
-  /** Similarity threshold for clustering */
-  similarityThreshold: number;
+  /** Similarity threshold for clustering. Left out, it follows the embedding model. */
+  similarityThreshold?: number;
   /** Only consolidate episodes older than this (ms) */
   minEpisodicAgeMs: number;
 }
@@ -87,7 +87,6 @@ export interface ConsolidationConfig {
 const DEFAULT_CONSOLIDATION: ConsolidationConfig = {
   enabled: true,
   minClusterSize: 3,
-  similarityThreshold: 0.6,
   minEpisodicAgeMs: 24 * 60 * 60 * 1000, // 24 hours
 };
 
@@ -249,6 +248,7 @@ function assertValidPolicy(policy: DecayPolicyConfig): void {
   }
   for (const [field, range] of Object.entries(CONSOLIDATION_RANGES)) {
     const value = policy.consolidation[field as keyof typeof CONSOLIDATION_RANGES];
+    if (field === 'similarityThreshold' && value === undefined) continue;
     assertNumberInRange(LABEL, `consolidation.${field}`, value, range as NumericRange);
   }
   if (typeof policy.consolidation.enabled !== 'boolean') {
@@ -291,8 +291,7 @@ export function mergePolicy(partial: Partial<DecayPolicyConfig>): DecayPolicyCon
     consolidation: {
       enabled: partial.consolidation?.enabled ?? DEFAULT_CONSOLIDATION.enabled,
       minClusterSize: partial.consolidation?.minClusterSize ?? DEFAULT_CONSOLIDATION.minClusterSize,
-      similarityThreshold:
-        partial.consolidation?.similarityThreshold ?? DEFAULT_CONSOLIDATION.similarityThreshold,
+      similarityThreshold: partial.consolidation?.similarityThreshold,
       minEpisodicAgeMs:
         partial.consolidation?.minEpisodicAgeMs ?? DEFAULT_CONSOLIDATION.minEpisodicAgeMs,
     },

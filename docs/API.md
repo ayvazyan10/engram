@@ -146,14 +146,14 @@ Consolidate episodic memories into semantic summaries. Clusters similar episodes
 ```json
 {
   "minClusterSize": 3,
-  "threshold": 0.6
+  "threshold": 0.54
 }
 ```
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `minClusterSize` | number ≥ 2 | — | Min episodes to form a cluster (default: 3) |
-| `threshold` | number 0–1 | — | Similarity threshold for clustering (default: 0.6) |
+| `threshold` | number 0–1 | — | Similarity threshold for clustering. The default [fits the embedding model](CONFIGURATION.md#similarity-limits) |
 
 Returned `content` is limited to the first 200 characters.
 
@@ -321,7 +321,7 @@ Sparse over a fixed 7×24 grid the client already knows, so an absent cell is un
 Store a new memory. The brain automatically:
 - Generates an embedding with the active model
 - Adds to vector index and knowledge graph
-- **Auto-links** to up to three namespace-scoped neighbors with cosine similarity ≥ 0.5 (creates `relates_to` edges)
+- **Auto-links** to up to three namespace-scoped neighbors that are [similar enough](CONFIGURATION.md#similarity-limits) (creates `relates_to` edges)
 - **Auto-extracts** a concept label if none provided
 - **Contradiction detection** — returns heuristic candidates for verification
 
@@ -599,7 +599,7 @@ Search visible memories by retrieval relevance. Each result is a memory row plus
 |---|---|---|---|
 | `query` | string | yes | Nonempty natural language search query |
 | `topK` | integer 1–50 | — | Number of results, default 10 |
-| `threshold` | number 0–1 | — | Minimum similarity score, default 0.45 |
+| `threshold` | number 0–1 | — | Minimum similarity score. The default [fits the embedding model](CONFIGURATION.md#similarity-limits) |
 | `types` | string[] | — | Filter to specific memory types |
 | `sources` | string[] | — | Restrict results to listed sources. A null source matches only if the list includes `""`. |
 | `since`, `until` | date-time string | — | Inclusive bounds on the day of an event, or [the date a fact is from](ARCHITECTURE.md#the-date-a-text-is-from) |
@@ -625,6 +625,7 @@ Omit both project fields for all results allowed by the brain's current scope. S
 {
   "count": 1,
   "latencyMs": 28,
+  "hint": { "minSimilarity": 0.5, "maxGap": 0.05, "nearMiss": 0.35 },
   "results": [
     {
       "id": "uuid",
@@ -637,11 +638,13 @@ Omit both project fields for all results allowed by the brain's current scope. S
 }
 ```
 
+`hint` holds the limits of the Claude Code prompt hook for the active embedding model: the lowest score it shows, how far below the best hit it still shows one, and the lowest score it logs. They do not filter `results`.
+
 ---
 
 ### `POST /api/recall`
 
-Assemble working memory for a query and return formatted context for the client. Recall starts with up to 20 eligible hits by default (up to 80 with filters) and expands the first 10 through two levels of the graph. The default cosine threshold is 0.3. With hybrid search enabled, keyword matches can also qualify.
+Assemble working memory for a query and return formatted context for the client. Recall starts with up to 20 eligible hits by default (up to 80 with filters) and expands the first 10 through two levels of the graph. The cosine threshold [fits the embedding model](CONFIGURATION.md#similarity-limits). With hybrid search enabled, keyword matches can also qualify.
 
 The [context assembler](ARCHITECTURE.md#context-assembler-contextassembler) ranks candidates by retrieval relevance, recency of the text, stored importance and access frequency. It skips a memory that says the same as one before it. It keeps the first hit even if it exceeds the token budget, then skips entries that do not fit. By default, recall updates access statistics and records the context assembly.
 
@@ -847,7 +850,7 @@ Retrieve the current decay policy configuration.
   "importanceFloor": 0.05,
   "consolidation": {
     "enabled": true, "minClusterSize": 3,
-    "similarityThreshold": 0.6, "minEpisodicAgeMs": 86400000
+    "similarityThreshold": 0.54, "minEpisodicAgeMs": 86400000
   },
   "protectionRuleCount": 6
 }
@@ -1022,7 +1025,7 @@ Retrieve the contradiction detection configuration.
 ```json
 {
   "enabled": true,
-  "similarityThreshold": 0.65,
+  "similarityThreshold": 0.55,
   "confidenceThreshold": 0.4,
   "maxCandidates": 10,
   "defaultStrategy": "keep_both",
@@ -1061,7 +1064,7 @@ Check the status of embeddings on live memories in scope. `mixedEmbeddingModels`
 **Response `200`**
 ```json
 {
-  "currentModel": "Xenova/paraphrase-multilingual-MiniLM-L12-v2",
+  "currentModel": "hotchpotch/bekko-embedding-v1-a25m",
   "currentDimension": 384,
   "totalEmbedded": 101,
   "currentModelCount": 101,
@@ -1094,7 +1097,7 @@ Re-generate existing embeddings for live memories in scope. Useful after switchi
 ```json
 {
   "total": 3, "processed": 3, "failed": 0, "failedIds": [], "durationMs": 150,
-  "model": "Xenova/paraphrase-multilingual-MiniLM-L12-v2",
+  "model": "hotchpotch/bekko-embedding-v1-a25m",
   "message": "Re-embedded 3 memories in 150ms"
 }
 ```
@@ -1520,7 +1523,7 @@ type SingleItem = {
 ```
 
 - `contradictions`: confirmed unresolved `contradicts` edges, ordered by edge ID.
-- `duplicates`: existing live `relates_to` edges with strength >= 0.95 whose memories are still that similar, ordered by edge ID. `strength` is the similarity of their current vectors, so a memory that was rewritten leaves the queue; the stored strength counts when the vectors cannot be compared. `sharedWordRatio` is the intersection/union of lowercase word sets in the masked content (0 for empty sets).
+- `duplicates`: existing live `relates_to` edges at or above the [near-duplicate limit](CONFIGURATION.md#similarity-limits) whose memories are still that similar, ordered by edge ID. `strength` is the similarity of their current vectors, so a memory that was rewritten leaves the queue; the stored strength counts when the vectors cannot be compared. `sharedWordRatio` is the intersection/union of lowercase word sets in the masked content (0 for empty sets).
 - `fading`: not protected by the current decay policy, importance >= 0.6, and server retention < twice `archiveThreshold`; importance descending, then memory ID.
 - `secrets`: at least one finding in content, concept, or summary, ordered by memory ID. Findings use UTF-16 offsets into the **original** field, with exclusive `end` and `length = end - start`.
 
@@ -1585,7 +1588,7 @@ The dashboard's Map switcher adds four lazy views at `#/?view=sky|landscape|rive
 
 ### `GET /api/map`
 
-Returns a cached 2D map of live memories visible to this brain. Coordinates lie in `[-1, 1]`. PCA-2 is refined with a deterministic force layout over existing `relates_to` links with strength ≥ 0.5; `fallback` indicates insufficient usable embeddings.
+Returns a cached 2D map of live memories visible to this brain. Coordinates lie in `[-1, 1]`. PCA-2 is refined with a deterministic force layout over existing `relates_to` links at or above the [link limit](CONFIGURATION.md#similarity-limits); `fallback` indicates insufficient usable embeddings.
 
 **Query parameters**
 
@@ -1605,7 +1608,7 @@ Unknown query parameters and invalid values return `400`. In isolated mode `glob
   "computeMs": 12.4,
   "method": "fallback",
   "explainedVariance": [0, 0],
-  "embeddingModel": "Xenova/paraphrase-multilingual-MiniLM-L12-v2",
+  "embeddingModel": "hotchpotch/bekko-embedding-v1-a25m",
   "nodes": [{
     "id": "memory-id", "x": 0.2, "y": -0.3,
     "type": "semantic", "importance": 0.7, "retention": 0.42,
@@ -1758,7 +1761,7 @@ The only query parameter is optional `global=true`, which selects null-namespace
   "explainedVariance": [0.24093698985178116, 0.09472036395954171, 0.046422251410887],
   "fingerprint": "m:651:2026-09-04T12:59:20.787Z:2026-09-04T11:27:59.722Z:812:-:global=false",
   "generatedAt": "2026-09-04T16:23:26.925Z",
-  "embeddingModel": "Xenova/paraphrase-multilingual-MiniLM-L12-v2",
+  "embeddingModel": "hotchpotch/bekko-embedding-v1-a25m",
   "computeMs": 157,
   "nodes": [
     {
@@ -2081,7 +2084,7 @@ For `search_memory` and `recall_context`, `since` and `until` are inclusive on t
 |---|---|---|
 | `store_memory` | `content` nonempty string; `type?` memory type (semantic; episodic memories fade and are archived when nobody recalls them), `source?`, `concept?`, `sessionId?`, `namespace?` strings, `tags?` string[], `importance?` number 0–1 (same defaults as REST store), `global?` boolean, `code_refs?` array with `ENGRAM_CODEMAP=1` (see [MCP code map](#mcp-code-map)) | `{ id, type, importance, deduplicated, message, contradictionCandidates?, codeRefsError? }`. Global true overrides namespace; conflicting writes are refused in isolated mode. Candidates have `count` and `items` with `existingMemoryId`, `concept?`, `content` (first 500 characters), `createdAt`, `contentUpdatedAt?`, `confidence`, signal names and `suggestedStrategy`. A text that is stored again (`deduplicated: true`) names the conflicts that are still open. |
 | `update_memory` | `id` string (full ID or unique prefix ≥ 8 characters), plus at least one of `content?` nonempty string, `importance?` number 0–1, `tags?` string[], `concept?` string | `{ id, content, importance, tags, concept, message }` with the replacement values and parsed tags |
-| `search_memory` | `query` string, or a memory ID or its first 8 characters to read that memory in full (one of another project needs `crossNamespace: true`); `topK?` or its alias `limit?` (integer 1–50, default 10, `topK` wins), `threshold?` number 0–1 (0.45, hybrid keyword matches may score lower), `types?` memory type[], `since?`, `until?` ISO date-time strings with timezone, `tags?` string[], `crossNamespace?` boolean (false) | `{ count, results }`. Each hit has `id`, `type`, `content` (first 500 characters), `summary`, `importance`, `source`, `createdAt` and, when the text is from another date, `contentUpdatedAt`. `concept` is [the name](ARCHITECTURE.md#what-a-memory-says) when the text does not begin with it, `namespace` the project (null: global) when several are searched. |
+| `search_memory` | `query` string, or a memory ID or its first 8 characters to read that memory in full (one of another project needs `crossNamespace: true`); `topK?` or its alias `limit?` (integer 1–50, default 10, `topK` wins), `threshold?` number 0–1 (default fits the embedding model, hybrid keyword matches may score lower), `types?` memory type[], `since?`, `until?` ISO date-time strings with timezone, `tags?` string[], `crossNamespace?` boolean (false) | `{ count, results }`. Each hit has `id`, `type`, `content` (first 500 characters), `summary`, `importance`, `source`, `createdAt` and, when the text is from another date, `contentUpdatedAt`. `concept` is [the name](ARCHITECTURE.md#what-a-memory-says) when the text does not begin with it, `namespace` the project (null: global) when several are searched. |
 | `recall_context` | `query` string; `maxTokens?` integer 100–8000 (2000), `types?` memory type[], `sources?`, `tags?` string[], `since?`, `until?` ISO date-time strings with timezone, `crossNamespace?`, `progressive?` booleans (false) | Formatted context text, or `No relevant memories found.` A named memory reads `name: text`; when several projects are read, its project follows the date. Progressive mode assembles the final text from streaming recall. |
 | `add_knowledge` | `concept`, `content` strings; `tags?` string[], `importance?` number 0–1 (0.7) | `{ id, concept, message }` for a semantic memory |
 | `forget` | `ids` string[] (full IDs or unique prefixes ≥ 8 characters), `reason?` string (reported as `not specified` if omitted) | `{ archived, notFound, reason, message }`. Valid IDs are archived once. Missing or ambiguous IDs set `isError`. |

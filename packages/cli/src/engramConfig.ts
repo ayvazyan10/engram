@@ -75,7 +75,7 @@ export function defaultConfig(engramHome: string): EngramConfig {
     host: '127.0.0.1',
     namespace: null,
     namespaceMode: 'project',
-    // Empty = automatic: the database's own model, or the multilingual default for a new one.
+    // Empty = automatic: the database's own model, or the default for a new one.
     embeddingModel: '',
     indexPath: path.join(engramHome, 'engram.db.index'),
     repoPath: path.join(engramHome, 'repo'),

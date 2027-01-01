@@ -28,8 +28,9 @@ post() {
       -H @- -d @/dev/fd/3 3<<<"$3" <<<"${ENGRAM_API_KEY:+Authorization: Bearer $ENGRAM_API_KEY}" ;;
   esac
 }
-MIN_SIM="${ENGRAM_RECALL_MIN_SIM:-0.55}"
-GAP="${ENGRAM_RECALL_MAX_GAP:-0.05}"
+# Unset, both come with the search answer: they depend on the embedding model.
+MIN_SIM="${ENGRAM_RECALL_MIN_SIM:-null}"
+GAP="${ENGRAM_RECALL_MAX_GAP:-null}"
 SOURCE="${ENGRAM_SOURCE:-claude-code}"
 LOG="${ENGRAM_HOME:-$HOME/.engram}/logs/recall.log"
 NAMESPACE_MODE=__NAMESPACE_MODE__
@@ -136,10 +137,10 @@ SEEN='{}'
 # Search returns the stored tags and raw cosine score. Recall drops the tags.
 # Long texts all look alike to the embedding model, so only the start of the prompt is the query.
 BODY=$(jq -c --arg ns "$PROJECT" --arg mode "$NAMESPACE_MODE" --argjson min "$MIN_SIM" --argjson gap "$GAP" '
-  .prompt[:400] as $q | if ($gap | type) != "number" or $gap < 0 or $gap > 1 then error("invalid GAP") else . end
-  | if ($min | type) != "number" or $min < 0 or $min > 1 then error("invalid MIN_SIM") else . end
-  # Ask below the gate so the log shows near misses; the gate applies below.
-  | {query:$q, threshold:([$min, 0.35] | min), topK:20}
+  .prompt[:400] as $q | if $gap != null and (($gap | type) != "number" or $gap < 0 or $gap > 1) then error("invalid GAP") else . end
+  | if $min != null and (($min | type) != "number" or $min < 0 or $min > 1) then error("invalid MIN_SIM") else . end
+  # Ask for the closest ones whatever their score: the gate comes with the answer and applies below.
+  | {query:$q, threshold:0, topK:20}
   + if $ns != "" then {namespace:$ns} elif $mode == "none" then {}
     elif $mode == "isolated" then error("missing namespace") else {global:true} end' <<<"$INPUT") || exit 0
 RESULT=""
@@ -152,7 +153,7 @@ if [ -n "$PROJECT" ] && [ "$NAMESPACE_MODE" != isolated ]; then
   GLOBAL=$(post /api/search 3 "$BODY") || exit 0
   RES=$(printf '%s\n%s\n' "$RES" "$GLOBAL" | jq -esc '
     if length != 2 then error("missing search response") else . end
-    | map(.results | if type == "array" then . else error("invalid results") end) | {results:add}
+    | {hint:.[0].hint, results:(map(.results | if type == "array" then . else error("invalid results") end) | add)}
   ') || exit 0
 fi
 
@@ -163,8 +164,12 @@ RESULT=$(printf '%s' "$RES" | jq -c --argjson min "$MIN_SIM" --argjson gap "$GAP
   def ids: map({id8:.id[:8], sim:.score});
   def transcript: test("^\\s*(user\\s*:|assistant\\s*:|claude code session [^:\\n]+:|session summary\\s*:)"; "i");
   def sim2: (. * 100 | round) as $n | "\(($n / 100) | floor).\(("0" + ($n % 100 | tostring))[-2:])";
-  .results | if type == "array" then . else error("invalid results") end
-  | map(select((.score | type) == "number")
+  # An older server sends no limits: these are the ones of its models.
+  ($min // .hint.minSimilarity // 0.55) as $min | ($gap // .hint.maxGap // 0.05) as $gap
+  # Near misses are for the log.
+  | ([$min, .hint.nearMiss // 0.35] | min) as $near
+  | .results | if type == "array" then . else error("invalid results") end
+  | map(select((.score | type) == "number" and .score >= $near)
       # Raw transcripts are noise whatever their type (consolidation stores them as semantic).
       | select((.content | transcript | not) and ((.summary // "") | transcript | not))
       | select(.type == "semantic" or .type == "procedural" or

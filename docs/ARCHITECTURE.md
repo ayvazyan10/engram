@@ -46,8 +46,8 @@ Engram is a **monorepo** composed of a core brain engine, integration interfaces
        │  └──────────┘  └──────────┘              │
        │                                           │
        │  ┌──────────────────────────────────────┐ │
-       │  │       Embedder (@xenova/transformers) │ │
-       │  │ paraphrase-multilingual-MiniLM-L12-v2 │ │
+       │  │               Embedder                │ │
+       │  │       bekko-embedding-v1-a25m         │ │
        │  │       ONNX — local inference          │ │
        │  └──────────────────────────────────────┘ │
        └──────────────────┬───────────────────────┘
@@ -115,13 +115,13 @@ await brain.store({ content, type, concept, tags, importance });
 const result = await brain.recall(query, { maxTokens: 2000 });
 const memories = await brain.search(query, { topK: 10 });
 await brain.forget(id);  // forget(id, keptId) archives only while the memory kept instead is there
-const consolidated = await brain.consolidate(3, 0.6);  // episodic → semantic
+const consolidated = await brain.consolidate(3);  // episodic → semantic
 const stats = await brain.stats();
 ```
 
 A process works with one database file. Several brains may share it, for example one per namespace. The file stays open until the last of them shuts down, and `initialize()` with a different `dbPath` throws until then. All brains of a process also share one embedding model: opening an isolated project whose memories use another model than an open brain throws. A call that is still running when its own brain shuts down fails with an error. Use a separate process for a second database.
 
-Search defaults to a cosine threshold of 0.45. Hybrid keyword matches can score below it. Recall uses 0.3 by default.
+How alike two texts score depends on the embedding model, so the default cosine thresholds of search, recall, linking, merging, consolidation and contradiction checks [go with it](CONFIGURATION.md#similarity-limits). `similarityLimits(modelId)` returns them. Hybrid keyword matches can score below the search threshold.
 
 ### Neural behavior on store
 
@@ -129,7 +129,7 @@ Search defaults to a cosine threshold of 0.45. Hybrid keyword matches can score 
 
 1. **Embed** — build the embedding text for the memory type and generate a vector in the active model’s dimension.
 2. **Index** — add the new vector and graph node. A memory of the same namespace and type that [says the same](#what-a-memory-says) can instead merge tags and importance into the existing record.
-3. **Auto-link** — select up to three neighbours at similarity ≥ 0.5 and commit their bidirectional `relates_to` edges with the new memory. The contradiction detector can also nominate a pair for the connected model to verify.
+3. **Auto-link** — select up to three neighbours that are [similar enough](CONFIGURATION.md#similarity-limits) and commit their bidirectional `relates_to` edges with the new memory. The contradiction detector can also nominate a pair for the connected model to verify.
 4. **Auto-concept** — if no `concept` is supplied, `extractConcept()` derives a label of up to five words when possible, before embedding.
 
 ### Memory consolidation
@@ -148,9 +148,10 @@ The dedicated memory classes have their own defaults. `brain.store()` also consi
 
 ### Embedder
 
-New databases use `@xenova/transformers` with the default `Xenova/paraphrase-multilingual-MiniLM-L12-v2` model (384-dim, ~118 MB quantized, multilingual).
+New databases use `hotchpotch/bekko-embedding-v1-a25m` (384-dim, multilingual, ~235 MB download). It runs directly on ONNX Runtime with the tokenizer of a bundled `@huggingface/tokenizers`. Every other model runs through a bundled `@xenova/transformers`, so existing stores keep getting the same vectors.
 
 - **Inference**: local ONNX inference in Node.js. Uncached models download on first use. No API key is required.
+- **Length**: the default model reads the first 1024 tokens of a text.
 - **Dimensions**: 384 float32 values for the default model. Known widths are listed in `Embedder.ts`, and the brain probes unknown models.
 - **Storage**: FP16 compression — each float32 becomes two little-endian bytes in a `Buffer`.
 - **Lazy loading**: model loads on first embed call, cached for the process lifetime

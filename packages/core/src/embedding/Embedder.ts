@@ -1,9 +1,10 @@
 /**
- * Embedder — wraps the bundled @xenova/transformers for local text embeddings.
+ * Embedder — local text embeddings through ONNX Runtime, in this process.
  *
- * Uses Xenova/paraphrase-multilingual-MiniLM-L12-v2 (384-dim), cached after first use.
- * No server round-trip required; runs entirely in Node.js via ONNX Runtime.
- * `#transformers` is built by scripts/bundle-transformers.mjs.
+ * The default model runs directly, with the bundled @huggingface/tokenizers.
+ * All other models run through the bundled @xenova/transformers, whose vectors
+ * the rows of existing stores were made with. Models are downloaded once.
+ * `#transformers` and `#tokenizers` are built by scripts/bundle-transformers.mjs.
  */
 
 import { randomUUID } from 'crypto';
@@ -20,8 +21,10 @@ let pipeline: any = null;
 let embedder: any = null;
 
 /** Default embedding model. Can be overridden via ENGRAM_EMBEDDING_MODEL env var. */
-const DEFAULT_MODEL_ID = 'Xenova/paraphrase-multilingual-MiniLM-L12-v2';
+const DEFAULT_MODEL_ID = 'hotchpotch/bekko-embedding-v1-a25m';
 const DEFAULT_EMBEDDING_DIM = 384;
+/** The default model reads this much of a text. It takes up to 8192 tokens, but time and memory grow with the length. */
+const DEFAULT_MODEL_MAX_TOKENS = 1024;
 
 /**
  * Active model ID (resolved at first embed call).
@@ -35,6 +38,7 @@ let activeModelId: string = readEnvString(process.env, 'ENGRAM_EMBEDDING_MODEL')
 
 /** Known model dimensions, including dimensions learned by a brain's probe embedding. */
 const MODEL_DIMENSIONS: Record<string, number> = {
+  'hotchpotch/bekko-embedding-v1-a25m': 384,
   'Xenova/paraphrase-multilingual-MiniLM-L12-v2': 384,
   'Xenova/all-MiniLM-L6-v2': 384,
   'Xenova/all-MiniLM-L12-v2': 384,
@@ -43,6 +47,49 @@ const MODEL_DIMENSIONS: Record<string, number> = {
   'Xenova/gte-small': 384,
   'Xenova/gte-base': 768,
 };
+
+/** Cosine limits. How alike two texts score depends on the model, so these go with it. */
+export interface SimilarityLimits {
+  /** Lowest score search() returns. */
+  search: number;
+  /** Lowest score recall() considers. */
+  recall: number;
+  /** Lowest score at which a trigger counts as matching the situation. */
+  trigger: number;
+  /** Lowest score at which a new memory is linked to a neighbour, and a link counts on the map. */
+  link: number;
+  /** Lowest score at which a repeated text is merged on store. */
+  merge: number;
+  /** Lowest score at which Review offers two memories as near-duplicates. */
+  nearDuplicate: number;
+  /** Lowest score at which episodes are consolidated. */
+  consolidation: number;
+  /** Lowest score at which two memories are checked for a contradiction. */
+  contradiction: number;
+  /** The prompt hook: lowest score it shows, how far below the best one it still shows, lowest score it logs. */
+  hint: number;
+  hintGap: number;
+  hintNearMiss: number;
+}
+
+const COMMON_LIMITS: SimilarityLimits = {
+  search: 0.45, recall: 0.3, trigger: 0.3, link: 0.5, merge: 0.97, nearDuplicate: 0.95,
+  consolidation: 0.6, contradiction: 0.65, hint: 0.55, hintGap: 0.05, hintNearMiss: 0.35,
+};
+
+/** Models whose scores need other limits than the common ones. */
+const MODEL_LIMITS: Record<string, SimilarityLimits> = {
+  // Measured so that each use finds or compares as much as the earlier default did at its own limits.
+  'hotchpotch/bekko-embedding-v1-a25m': {
+    search: 0.36, recall: 0.25, trigger: 0.3, link: 0.45, merge: 0.9, nearDuplicate: 0.88,
+    consolidation: 0.54, contradiction: 0.55, hint: 0.5, hintGap: 0.05, hintNearMiss: 0.35,
+  },
+};
+
+/** Cosine limits of a model, or of the active one. */
+export function similarityLimits(modelId = activeModelId): SimilarityLimits {
+  return MODEL_LIMITS[modelId] ?? COMMON_LIMITS;
+}
 
 const EMBEDDING_DIM = MODEL_DIMENSIONS[activeModelId] ?? DEFAULT_EMBEDDING_DIM;
 
@@ -86,29 +133,67 @@ function modelCache(dir: string) {
   };
 }
 
+/** The default model: its tokenizer is newer than the old runtime can read, so tokenizing and pooling happen here. */
+async function loadDefaultModel(cacheDir: string) {
+  const cache = modelCache(cacheDir);
+  const download = async (file: string): Promise<string> => {
+    const url = `https://huggingface.co/${DEFAULT_MODEL_ID}/resolve/main/${file}`;
+    if (!await cache.match(url)) {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`Could not download ${url}: HTTP ${response.status}`);
+      await cache.put(url, response);
+    }
+    return path.join(cacheDir, DEFAULT_MODEL_ID, file);
+  };
+  const readJson = async (file: string) => JSON.parse(await fs.promises.readFile(await download(file), 'utf8'));
+
+  const { Tokenizer } = await import('#tokenizers');
+  const { InferenceSession, Tensor } = (await import('onnxruntime-node')).default;
+  const tokenizer = new Tokenizer(await readJson('tokenizer.json'), await readJson('tokenizer_config.json'));
+  const session = await InferenceSession.create(await download('onnx/model.onnx'));
+
+  return async (text: string): Promise<{ data: Float32Array }> => {
+    let { ids } = tokenizer.encode(text);
+    // The closing token stays when a text is cut.
+    if (ids.length > DEFAULT_MODEL_MAX_TOKENS) ids = [...ids.slice(0, DEFAULT_MODEL_MAX_TOKENS - 1), ids.at(-1)!];
+    const tensor = (values: number[]) => new Tensor('int64', BigInt64Array.from(values, BigInt), [1, values.length]);
+    const output = await session.run({ input_ids: tensor(ids), attention_mask: tensor(ids.map(() => 1)) });
+    const tokens = output['last_hidden_state']!.data as Float32Array;
+    // Mean over the tokens, then length 1.
+    const sum = new Float64Array(tokens.length / ids.length);
+    for (let i = 0; i < tokens.length; i++) sum[i % sum.length]! += tokens[i]!;
+    const length = Math.hypot(...sum);
+    return { data: Float32Array.from(sum, (value) => value / length) };
+  };
+}
+
 export async function getEmbedder(): Promise<typeof embedder> {
   if (embedder) return embedder;
   if (embedderLoading) return embedderLoading;
 
   const loadingFor = activeModelId;
 
+  // Outside the package folder, which every update replaces.
+  const cacheDir = path.join(os.homedir(), '.engram', 'models');
+
   const load = (async () => {
-    if (!pipeline) {
+    if (!pipeline && loadingFor !== DEFAULT_MODEL_ID) {
       const transformers = await import('#transformers');
-      // Outside the package folder, which every update replaces.
-      transformers.env.cacheDir = path.join(os.homedir(), '.engram', 'models');
+      transformers.env.cacheDir = cacheDir;
       transformers.env.useFSCache = false;
       transformers.env.useCustomCache = true;
-      transformers.env.customCache = modelCache(transformers.env.cacheDir);
+      transformers.env.customCache = modelCache(cacheDir);
       // Checkouts already hold models here from 0.20.0 and earlier: read them
       // instead of downloading again. npm installs have no such folder.
       transformers.env.localModelPath = path.join(__dirname, '../../node_modules/@xenova/transformers/.cache');
       pipeline = transformers.pipeline;
     }
 
-    const loaded = await pipeline('feature-extraction', loadingFor, {
-      quantized: true, // use quantized ONNX weights (~118MB for the default model)
-    });
+    const loaded = loadingFor === DEFAULT_MODEL_ID
+      ? await loadDefaultModel(cacheDir)
+      : await pipeline('feature-extraction', loadingFor, {
+        quantized: true, // use quantized ONNX weights
+      });
 
     // The active model was switched while this load was running. The result was
     // already correctly kept out of the cache — but it was still handed back to

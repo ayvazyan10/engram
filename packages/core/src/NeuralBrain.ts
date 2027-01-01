@@ -23,6 +23,7 @@ import type { Memory, MemoryType, NewMemory, NewMemoryConnection, NewSession, Re
 import {
   embed, embedBatch, memoryEmbeddingText, packFP16, unpackFP16,
   getEmbeddingModelId, getModelDimension, getEmbeddingDimension, switchEmbeddingModel, DEFAULT_MODEL_ID, MODEL_DIMENSIONS,
+  similarityLimits,
 } from './embedding/Embedder.js';
 import { KnowledgeGraph } from './graph/KnowledgeGraph.js';
 import { contradictionStatus, insertContradictionCandidate, upsertConnections, visibleConnection } from './graph/connectionStore.js';
@@ -278,6 +279,7 @@ export type SearchHit = Memory & { score: number };
 
 export interface SearchOptions extends Pick<RecallOptions, 'since' | 'until' | 'tags'> {
   topK?: number;
+  /** Lowest cosine similarity to return. Defaults to the limit of the embedding model. */
   threshold?: number;
   types?: MemoryType[];
   sources?: string[];
@@ -608,7 +610,7 @@ export class NeuralBrain {
     this.vectorSearch.setDimension(await this.resolveModelDimension(currentModel));
     this.vectorSearch.setModelId(currentModel);
     this.indexStatus.dimension = this.vectorSearch.dimension;
-    this.decayEngine.updatePolicy(this.getDecayPolicy());
+    this.decayEngine.updatePolicy(this.readDecayPolicy());
     const indexPath = this.resolveIndexPath();
 
     this.vectorSearch.clear();
@@ -1069,7 +1071,7 @@ export class NeuralBrain {
     assertSyncText(record);
     const file = input.metadata?.['claudeMemoryFile'];
     const mirror = source === 'claude-code' && type === 'semantic' && typeof file === 'string' && input.tags?.includes('memory-file');
-    const duplicate = mirror ? undefined : this.deduplicateStore(record, embedding, dedupThreshold, input.extracted);
+    const duplicate = mirror ? undefined : this.deduplicateStore(record, embedding, dedupThreshold ?? similarityLimits().merge, input.extracted);
     if (duplicate) {
       await this.refreshIndexBaseline();
       return duplicate;
@@ -1083,7 +1085,7 @@ export class NeuralBrain {
     try {
       // Namespace-scoped: the shared in-memory index holds every tenant's
       // vectors, so an unscoped search created cross-namespace graph edges.
-      const similar = this.vectorSearch.search(embedding, 4, 0.5, undefined, record.namespace);
+      const similar = this.vectorSearch.search(embedding, 4, similarityLimits().link, undefined, record.namespace);
       edges = similar
         .filter((s) => s.id !== record.id)
         .slice(0, 3)
@@ -1413,7 +1415,7 @@ export class NeuralBrain {
     const acrossProjects = exactNamespace === undefined && crossNamespace;
     // Tags live on stored rows. Keep the ranking until enough visible rows have been loaded.
     const candidateLimit = Number.MAX_SAFE_INTEGER;
-    const threshold = options.threshold ?? 0.45;
+    const threshold = options.threshold ?? similarityLimits().search;
     const results = this.config.hybridSearch
       ? hybridSearch(this.vectorSearch, query, queryVec, candidateLimit, threshold,
         options.types, namespace, acrossProjects, includeGlobal)
@@ -1686,18 +1688,18 @@ export class NeuralBrain {
    * original episodes are archived (not deleted).
    *
    * @param minClusterSize Minimum episodes to form a cluster (default: 3)
-   * @param threshold Similarity threshold for clustering (default: 0.6)
+   * @param threshold Similarity threshold for clustering (default: the limit of the embedding model)
    * @param olderThanIso Only consider episodes created before this timestamp.
    *   Auto-consolidation passes its minEpisodicAgeMs cutoff here; without it,
    *   brand-new memories were clustered and archived immediately.
    * @returns Array of newly created semantic memories
    */
-  async consolidate(minClusterSize = 3, threshold = 0.6, olderThanIso?: string): Promise<Memory[]> {
+  async consolidate(minClusterSize = 3, threshold?: number, olderThanIso?: string): Promise<Memory[]> {
     return this.consolidateEpisodes(minClusterSize, threshold, olderThanIso, false);
   }
 
   private async consolidateEpisodes(
-    minClusterSize: number, threshold: number, olderThanIso: string | undefined, automatic: boolean, sharedId = false,
+    minClusterSize: number, threshold: number | undefined, olderThanIso: string | undefined, automatic: boolean, sharedId = false,
   ): Promise<Memory[]> {
     this.assertInitialized();
     const db = getDb();
@@ -1715,6 +1717,7 @@ export class NeuralBrain {
     const episodes = rows.filter((m) => !kept(m));
     if (episodes.length < minClusterSize) return [];
     await this.syncIndexFromStore();
+    const limit = threshold ?? similarityLimits().consolidation;
 
     const available = new Map(episodes.map((m) => [m.id, m]));
     const clusters: Memory[][] = [];
@@ -1726,7 +1729,7 @@ export class NeuralBrain {
       await nextTurn();
       this.assertInitialized();
       const vec = unpackFP16(Buffer.from(ep.embedding as ArrayBuffer));
-      const similar = this.vectorSearch.search(vec, this.vectorSearch.size, threshold, ['episodic'], ep.namespace);
+      const similar = this.vectorSearch.search(vec, this.vectorSearch.size, limit, ['episodic'], ep.namespace);
       // Apply the limit to eligible, unused episodes in the seed's stored namespace.
       const cluster: Memory[] = [];
       for (const hit of similar) {
@@ -2005,7 +2008,7 @@ export class NeuralBrain {
    */
   async runDecaySweep(dryRun = false): Promise<DecaySweepResult> {
     this.assertInitialized();
-    if (dryRun) this.decayEngine.updatePolicy(this.getDecayPolicy());
+    if (dryRun) this.decayEngine.updatePolicy(this.readDecayPolicy());
     else this.claimDecaySweep(false);
     return this.performDecaySweep(dryRun);
   }
@@ -2062,7 +2065,7 @@ export class NeuralBrain {
     const key = this.decayRunKey();
     const db = this.openDb();
     const policy = db.transaction((tx) => {
-      const current = this.getDecayPolicy();
+      const current = this.readDecayPolicy();
       const now = Date.now();
       if (onlyIfDue && !this.isDecayDue(current, syncs, now)) return null;
       // Commit before the asynchronous work. A failed sweep retries next interval.
@@ -2136,6 +2139,15 @@ export class NeuralBrain {
 
   /** Get the current decay policy configuration. */
   getDecayPolicy(): DecayPolicyConfig {
+    const policy = this.readDecayPolicy();
+    return { ...policy, consolidation: {
+      ...policy.consolidation,
+      similarityThreshold: policy.consolidation.similarityThreshold ?? similarityLimits().consolidation,
+    } };
+  }
+
+  /** As set: a similarity threshold nobody gave is left out, so that it is not saved and follows the model. */
+  private readDecayPolicy(): DecayPolicyConfig {
     const current = this.decayEngine.getPolicy();
     const stored = this.openDb().select().from(schema.localMeta)
       .where(eq(schema.localMeta.key, 'decay_policy')).get();
@@ -2154,7 +2166,7 @@ export class NeuralBrain {
   }): void {
     const db = this.openDb();
     const policy = db.transaction((tx) => {
-      const current = this.getDecayPolicy();
+      const current = this.readDecayPolicy();
       const merged = mergePolicy({ ...current, ...partial,
         consolidation: { ...current.consolidation, ...partial.consolidation },
       });

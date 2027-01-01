@@ -263,7 +263,7 @@ export class DecayEngine {
   async autoConsolidate(
     consolidateFn: (
       minClusterSize: number,
-      threshold: number,
+      threshold: number | undefined,
       olderThanIso: string
     ) => Promise<{ id: string }[]>,
     namespace?: string | null
