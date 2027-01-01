@@ -10,13 +10,13 @@ const item = (id: string, patch: Partial<RecallItem> = {}): RecallItem => ({
 });
 
 describe('explain → route', () => {
-  it('uses rank, includes only charted selected items, preserves graph provenance and rank gaps', () => {
+  it('numbers the memories given in rank order as the answer does, and keeps the number of one that has no place on the map', () => {
     const model = buildModel(payload({ nodes: [node('a', { x: 0, y: 0 }), node('b', { x: 1, y: 0 }), node('c', { x: 1, y: 1 })] }));
     const items = [item('c', { rank: 4, position: 1, via: 'graph' }), item('a', { rank: 1, position: 2 }),
       item('b', { rank: 2, included: false, reason: 'over_budget', offset: null, position: null }), item('missing', { rank: 3 })];
     const stops = routeLayout(items, model);
     expect(stops.map(({ id, rank, via, index }) => ({ id, rank, via, index }))).toEqual([
-      { id: 'a', rank: 1, via: 'vector', index: 0 }, { id: 'c', rank: 4, via: 'graph', index: 2 },
+      { id: 'a', rank: 1, via: 'vector', index: 0 }, { id: 'c', rank: 3, via: 'graph', index: 2 },
     ]);
     expect(stops[0]).toMatchObject({ x: model.xs[0], y: model.ys[0], distance: 0 });
     expect(stops[1]!.distance).toBeCloseTo(Math.hypot(model.xs[2]! - model.xs[0]!, model.ys[2]! - model.ys[0]!));

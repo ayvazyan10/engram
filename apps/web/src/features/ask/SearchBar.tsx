@@ -6,6 +6,7 @@ import { useRouteStore } from '../../shell/routeStore.js';
 import { mapView } from '../../shell/switch/sides.js';
 import { goTo } from '../../shell/switch/switchStore.js';
 import { Icon } from '../../shell/icons.js';
+import { explain, leaveAnswer } from '../recall/recallStore.js';
 import './ask.css';
 
 /** The search the field asks for, and the looser second pass when it finds
@@ -38,15 +39,19 @@ export async function searchWithFallback(
 }
 
 /**
- * The one field of the window. It searches as you type (after a short pause)
- * or at once on Enter, and shows the map, where the results are pins and a
- * list; Ask takes the words to Recall instead. Escape clears. A project change
- * re-runs the search, and a reply that a newer search has overtaken is dropped.
+ * The one field of the window, for a search and for a question. It searches as
+ * you type (after a short pause) or at once on Enter, and shows the map, where
+ * the results are pins and a list. Ask takes the words as a question instead:
+ * the map then shows what an AI would be told, the field holds the question,
+ * and Enter asks it as it was changed. Escape clears, or leaves the answer. A
+ * project change runs an active search again for that project.
  */
 export default function SearchBar() {
   const { searchQuery, isSearching, projectFilter, setSearchQuery, setSearchResults, setSearching, setHighlightedIds } =
     useMemoryStore();
-  const [input, setInput] = useState(searchQuery);
+  const asking = useRouteStore((s) => s.route.name === 'recall');
+  const question = useRouteStore((s) => s.route.params.q ?? '');
+  const [input, setInput] = useState(asking ? question : searchQuery);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const latest = useRef(0);
@@ -103,8 +108,35 @@ export default function SearchBar() {
     setHighlightedIds(new Set());
   }, [setSearchQuery, setSearchResults, setSearching, setHighlightedIds]);
 
+  // The question takes the field over from a search still on its way, and the
+  // search (or nothing) has it back when the answer is left.
+  useEffect(() => {
+    if (!asking) {
+      setInput(useMemoryStore.getState().searchQuery);
+      return;
+    }
+    clearPause();
+    ++latest.current;
+    asked.current = null;
+    setSearching(false);
+    setError(null);
+    setInput(question);
+    if (question) return;
+    // After the key that led here (G, then R), which the field would take for a letter.
+    const timer = setTimeout(() => inputRef.current?.focus(), 0);
+    return () => clearTimeout(timer);
+  }, [asking, question, setSearching]);
+
+  const ask = () => {
+    const next = input.trim();
+    if (next && next === question) void explain(next, projectFilter);
+    else useRouteStore.getState().setParam('q', next || null);
+    if (next) inputRef.current?.blur();
+  };
+
   const onChange = (value: string) => {
     setInput(value);
+    if (asking) return;
     clearPause();
     const query = value.trim();
     if (!query) {
@@ -141,7 +173,7 @@ export default function SearchBar() {
   }, [setSearching]);
 
   return (
-    <div className="as-field" role="search">
+    <div className="as-field" role="search" data-asking={asking || undefined}>
       <div className="as-box">
         {isSearching ? <span className="as-spin" aria-hidden="true" /> : <Icon name="search" size={18} />}
         <input
@@ -149,7 +181,14 @@ export default function SearchBar() {
           value={input}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') {
+            if (asking) {
+              if (e.key === 'Enter') ask();
+              else if (e.key === 'Escape') {
+                e.preventDefault();
+                inputRef.current?.blur();
+                leaveAnswer();
+              }
+            } else if (e.key === 'Enter') {
               const query = input.trim();
               clearPause();
               if (query && query !== asked.current) void run(query);
@@ -160,13 +199,13 @@ export default function SearchBar() {
               } else inputRef.current?.blur();
             }
           }}
-          placeholder="Search, or ask what your AI knows"
+          placeholder={asking ? 'What might your AI be asked?' : 'Search, or ask what your AI knows'}
           aria-label="Search memories"
           aria-keyshortcuts="/"
           spellCheck={false}
           autoComplete="off"
         />
-        {input && (
+        {input && !asking && (
           <button
             type="button"
             className="as-clear"
@@ -180,10 +219,23 @@ export default function SearchBar() {
             <Icon name="close" size={16} />
           </button>
         )}
-        <a className="as-ask" href={`#/recall${input.trim() ? `?${new URLSearchParams({ q: input.trim() })}` : ''}`} title="What my AI would be told">
-          Ask
-          {!input && <kbd aria-hidden="true">/</kbd>}
-        </a>
+        {!asking ? (
+          <a className="as-ask" href={`#/recall${input.trim() ? `?${new URLSearchParams({ q: input.trim() })}` : ''}`} title="What my AI would be told">
+            Ask
+            {!input && <kbd aria-hidden="true">/</kbd>}
+          </a>
+        ) : input.trim() && input.trim() !== question ? (
+          <button type="button" className="as-ask" onClick={ask}>
+            Ask
+            <kbd aria-hidden="true">Enter</kbd>
+          </button>
+        ) : (
+          <button type="button" className="as-ask as-leave" onClick={leaveAnswer} aria-label="Show everything" aria-keyshortcuts="Escape">
+            <span>Show everything</span>
+            <kbd aria-hidden="true">Esc</kbd>
+            <Icon name="close" size={16} />
+          </button>
+        )}
       </div>
       {error && (
         <p className="as-error" role="alert">

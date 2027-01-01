@@ -613,7 +613,7 @@ describe('Shell routes', () => {
     expect(document.title).toBe('Recall — Engram');
     expect(api.explainRecall).toHaveBeenCalledWith('is sync encrypted', 2000, undefined);
     expect(api.recall).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('tab', { name: 'Exact' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Exact text' }));
 
     fireEvent.click(await screen.findByRole('button', { name: 'Open memory aaaaaaaa-1111' }));
     expect(useNeuralStore.getState().selectedNeuronId).toBe('aaaaaaaa-1111');

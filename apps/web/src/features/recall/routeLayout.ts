@@ -4,6 +4,7 @@ import { toScreen, type Rect, type View } from '../map/lib/project.js';
 
 export interface RouteStop {
   id: string;
+  /** Its number in the answer: 1 for the first memory given. */
   rank: number;
   via: RecallItem['via'];
   index: number;
@@ -13,16 +14,17 @@ export interface RouteStop {
   distance: number;
 }
 
-/** Rank is retrieval order; position/offset describe the separate context order. */
+/** The stops in the order of retrieval, each with the number its row has in the answer; position/offset describe the separate context order. */
 export function routeLayout(items: readonly RecallItem[], model: MapModel | null): RouteStop[] {
   const stops: RouteStop[] = [];
-  for (const item of [...items].sort((a, b) => a.rank - b.rank)) {
+  const given = items.filter((item) => item.included).sort((a, b) => a.rank - b.rank);
+  for (const [i, item] of given.entries()) {
     const index = model?.at.get(item.id);
-    if (!item.included || index === undefined || !model) continue;
+    if (index === undefined || !model) continue;
     const x = model.xs[index]!;
     const y = model.ys[index]!;
     const prev = stops[stops.length - 1];
-    stops.push({ id: item.id, rank: item.rank, via: item.via, index, x, y,
+    stops.push({ id: item.id, rank: i + 1, via: item.via, index, x, y,
       distance: prev ? prev.distance + Math.hypot(x - prev.x, y - prev.y) : 0 });
   }
   return stops;
