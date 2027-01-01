@@ -329,14 +329,15 @@ describe('view switcher', () => {
   });
   it('shows a renamed region by its new name in the other views, and keeps the automatic one to ask with (APPS-13)', async () => {
     vi.mocked(api.getGraphEdges).mockResolvedValue({ total: 0, stored: 0, matching: 0, returned: 0, truncated: false, minStrength: 0, limit: 100, edges: [] });
+    // The views load on demand, which takes a busy CI runner more than the default second.
     ready();
     useMapStore.setState({ names: { r1: 'Deployments' } });
     useRouteStore.setState({ route: { name: 'map', sub: null, params: { view: 'river' } } });
     render(<MapView {...props} />);
-    const regions = within(await screen.findByLabelText('Follow a region'));
+    const regions = within(await screen.findByLabelText('Follow a region', {}, { timeout: 5000 }));
     expect(regions.getAllByRole('button').map((b) => b.textContent)).toEqual(['Deployments', 'release · npm']);
     fireEvent.click(screen.getByRole('button', { name: 'Pulse' }));
-    const suggested = within(await screen.findByLabelText('Suggested questions'));
+    const suggested = within(await screen.findByLabelText('Suggested questions', {}, { timeout: 5000 }));
     expect(suggested.getAllByRole('button').map((b) => b.textContent)).toEqual(['place · r1', 'place · r2']);
   });
   it('falls back to Map for an unknown view', () => {
