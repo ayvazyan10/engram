@@ -58,6 +58,8 @@ const BACKOFF_INITIAL_MS = 1_000;
 const BACKOFF_MAX_MS = 60_000;
 /** How long closing may take, so that a dead line cannot keep the process alive. */
 const DISPOSE_TIMEOUT_MS = 3_000;
+/** How long the first memory of an empty store may wait for the sync database. */
+const SHARED_MODEL_TIMEOUT_MS = 8_000;
 
 export interface SyncConfig {
   /** Postgres connection string. */
@@ -198,6 +200,27 @@ export class SyncEngine {
     this.intervalTimer.unref?.();
 
     this.syncAutomatically();
+  }
+
+  /**
+   * For a program with an empty store, before its first memory: the store takes over the model of the others,
+   * and one memory on another model would keep it out. Nobody can save while Postgres does not answer, so the
+   * wait is short and never fails.
+   */
+  async waitForSharedModel(): Promise<void> {
+    if (this.config.mode !== 'auto' || this.hasVectors()) return;
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      this.ensureConnected(false).catch(() => {}), // The sync reports it.
+      new Promise((resolve) => { timer = setTimeout(resolve, SHARED_MODEL_TIMEOUT_MS); }),
+    ]);
+    clearTimeout(timer);
+  }
+
+  /** Whether the store has a model of its own. As in NeuralBrain, archived memories have no say. */
+  private hasVectors(): boolean {
+    const { id, embedding, archivedAt } = schema.memories;
+    return this.db.select({ id }).from(schema.memories).where(and(isNotNull(embedding), isNull(archivedAt))).limit(1).get() !== undefined;
   }
 
   /** What `NeuralBrain.runDecaySweepIfDue` runs first. Undefined when this engine only syncs on request. */
@@ -458,7 +481,7 @@ export class SyncEngine {
       const exchanged = this.db.select({ id }).from(schema.memories)
         .where(or(ne(deviceId, this.deviceId), lt(updatedAt, lastPushAt))).all().map((row) => row.id);
       if ((known && known !== value) || (await this.pgClient!.missingMemoryIds(exchanged)).length > 0) {
-        console.warn('[engram] Postgres was set up again, or lacks memories that were synced before. ' +
+        console.warn('[engram] Postgres was set up again or moved to another search model, or lacks memories that were synced before. ' +
           'Everything on this device is sent again.');
         writeCursor(this.db, this.syncId, { lastPushAt: null, pullCursor: null });
       }
@@ -481,8 +504,7 @@ export class SyncEngine {
     }
     if (getEmbeddingModelId() === this.checkedEmbeddingModel || !this.pgClient) return;
     // A new computer has no vectors yet: it starts on the model of the others instead of the default.
-    const { id, embedding } = schema.memories;
-    if (!this.db.select({ id }).from(schema.memories).where(isNotNull(embedding)).limit(1).get()) {
+    if (!this.hasVectors()) {
       const shared = await this.pgClient.getSharedEmbeddingModel();
       if (shared && shared !== getEmbeddingModelId()) {
         if (readEnvString(process.env, 'ENGRAM_EMBEDDING_MODEL')) {

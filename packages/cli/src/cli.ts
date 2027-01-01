@@ -42,6 +42,7 @@ import { B, D, G, C, R, Y, X, ok, fail, step, warn, detail } from './ui.js';
 import {
   reportSyncFailure, reportGlobalInstallFailure, reportInstallFailure,
 } from './reporters.js';
+import type { PgSyncClient } from '@engram-ai-memory/core';
 import type { EngramConfig } from './engramConfig.js';
 import { registerMapCommands } from './codemapCommands.js';
 import { modelHint, registerModelCommands } from './modelCommands.js';
@@ -837,13 +838,14 @@ cloudCmd
     }
   });
 
-async function migrateRemoteEmbeddings(syncUrl: string, source?: string): Promise<number> {
+/** Work on the sync database itself, outside of a sync. */
+async function withSyncDatabase<T>(syncUrl: string, work: (client: PgSyncClient, encryptionKey?: string) => Promise<T>): Promise<T> {
   const { createPgSyncConnection, PgSyncClient } = await import('@engram-ai-memory/core');
   const { syncEncryptionKey } = await import('./syncOptions.js');
   const key = syncEncryptionKey();
   const conn = await createPgSyncConnection(syncUrl);
   try {
-    return await new PgSyncClient(conn).migrateEmbeddingModel(source, key);
+    return await work(new PgSyncClient(conn), key);
   } finally {
     await conn.close();
   }
@@ -852,7 +854,7 @@ async function migrateRemoteEmbeddings(syncUrl: string, source?: string): Promis
 cloudCmd
   .command('sync')
   .description('Run a one-shot sync cycle (push + pull)')
-  .option('--re-embed', 'Push this device’s edits before converting the shared database to its embedding model')
+  .option('--re-embed', 'Move the shared database, and with it every other computer, to the search model of this one')
   .action(async (opts: { reEmbed?: boolean }) => {
     const config = loadConfig();
     if (!config.syncUrl) {
@@ -888,13 +890,18 @@ cloudCmd
     }
 
     const engine = new SyncEngine(syncEngineOptions({ syncUrl: config.syncUrl }));
+    let moving = false;
     try {
       console.log('Syncing…');
       if (reEmbedded !== undefined) {
+        // First of all, so that the other computers pause instead of fetching vectors they cannot search yet.
+        await withSyncDatabase(config.syncUrl, (client, key) => client.claimEmbeddingModel(key));
+        moving = true;
         const first = await engine.sync({ skipEmbeddingModelCheck: true });
-        const converted = await migrateRemoteEmbeddings(config.syncUrl);
+        const converted = await withSyncDatabase(config.syncUrl, (client, key) => client.migrateEmbeddingModel(undefined, key));
         const last = await engine.sync();
         console.log(`Re-embedded ${reEmbedded} locally, pushed ${first.pushed.memories + last.pushed.memories} memories, converted ${converted} remotely.`);
+        console.log('Every other computer pauses its sync until you run engram model switch there.');
         return;
       }
       const result = await engine.sync();
@@ -906,6 +913,7 @@ cloudCmd
       }
     } catch (err) {
       console.error(`❌ Sync failed: ${(err as Error).message}`);
+      if (moving) console.error('   The sync database is only partly moved. No memory is lost, and the other computers wait. Run engram cloud sync --re-embed again to finish.');
       process.exitCode = 1;
     } finally {
       await engine.dispose();
@@ -923,7 +931,7 @@ cloudCmd
     }
     const { switchEmbeddingModel } = await import('@engram-ai-memory/core');
     switchEmbeddingModel(target);
-    const migrated = await migrateRemoteEmbeddings(syncUrl, source);
+    const migrated = await withSyncDatabase(syncUrl, (client, key) => client.migrateEmbeddingModel(source, key));
     console.log(`Migrated ${migrated} remote memories from "${source}" to "${target}".`);
   });
 

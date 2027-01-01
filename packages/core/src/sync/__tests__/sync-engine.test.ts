@@ -20,6 +20,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
+import { once } from 'node:events';
 import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -1214,10 +1215,28 @@ describeWithPg('SyncEngine — multi-device convergence (Phase 2)', () => {
       expect(await switchStoredModel(next, { background: false })).toEqual({ changed: 3, calculated: 3 });
       await expect(syncAsDevice(a, { encryptionKey })).rejects.toThrow('engram cloud sync --re-embed');
 
+      // The automatic sync of a program on B is running all the time.
+      switchEmbeddingModel(old);
+      activateDevice(b);
+      const running = new SyncEngine({ syncUrl: PG_URL, mode: 'manual', encryptionKey });
+      await running.pull();
+
       // engram cloud sync --re-embed
       const client = new PgSyncClient({ db: pgConn.db, pool: pgConn.pool });
+      switchEmbeddingModel(next);
+      if (encryptionKey) await expect(client.claimEmbeddingModel()).rejects.toThrow('ENGRAM_SYNC_ENCRYPTION_KEY');
+      await client.claimEmbeddingModel(encryptionKey);
+      // Nothing of the new model has arrived yet, and B stops already.
+      switchEmbeddingModel(old);
+      await expect(running.pull()).rejects.toThrow(`engram model switch ${next}`);
+      await running.dispose();
+      const setUp = await client.getSetupTime();
+      activateDevice(a);
+      switchEmbeddingModel(next);
       const engine = new SyncEngine({ syncUrl: PG_URL, mode: 'manual', encryptionKey });
       try {
+        await client.claimEmbeddingModel(encryptionKey); // Run again after an interruption.
+        expect(await client.getSetupTime()).toBe(setUp);
         await engine.sync({ skipEmbeddingModelCheck: true });
         expect(await client.migrateEmbeddingModel(undefined, encryptionKey)).toBe(0);
         await engine.sync();
@@ -1241,6 +1260,85 @@ describeWithPg('SyncEngine — multi-device convergence (Phase 2)', () => {
       expect(models()).toEqual([next]);
       expect(onA.map((row) => row.content)).toEqual(['Note one, corrected', 'Note two', 'Note three', 'Note four']);
       expect(onA.map((row) => [row.content, row.embedding, row.archivedAt])).toEqual(onB.map((row) => [row.content, row.embedding, row.archivedAt]));
+    } finally {
+      switchEmbeddingModel(before);
+    }
+  });
+
+  it.each([undefined, 'a passphrase'])('keeps a correction that was not sent yet when the sync database converts the older text (key: %s)', async (encryptionKey) => {
+    const before = getEmbeddingModelId();
+    const old = 'Xenova/all-MiniLM-L6-v2';
+    const a = device();
+    const b = device();
+    try {
+      switchEmbeddingModel(old);
+      const at = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
+      const text = async (content: string) => ({ content, embedding: packFP16(await embed(content)), embeddingModel: getEmbeddingModelId() });
+      insertMemory({ id: 'meeting', deviceId: activateDevice(b), createdAt: at(60), updatedAt: at(60), ...await text('The meeting is on Monday') });
+      await syncAsDevice(b, { encryptionKey });
+      activateDevice(b);
+      getDb().update(schema.memories).set({ ...await text('The meeting is on Tuesday'), updatedAt: at(30) }).run();
+
+      activateDevice(a);
+      switchEmbeddingModel(before);
+      const client = new PgSyncClient({ db: pgConn.db, pool: pgConn.pool });
+      await client.claimEmbeddingModel(encryptionKey);
+      expect(await client.migrateEmbeddingModel(undefined, encryptionKey)).toBe(1);
+
+      activateDevice(b);
+      await switchStoredModel(before, { background: false });
+      await syncAsDevice(b, { encryptionKey });
+      await syncAsDevice(a, { encryptionKey });
+      for (const computer of [a, b]) {
+        activateDevice(computer);
+        expect(readMemory('meeting')?.content).toBe('The meeting is on Tuesday');
+      }
+    } finally {
+      switchEmbeddingModel(before);
+    }
+  });
+
+  it('waits with the first memory of an empty store for the model of the others, but not for a dead line', async () => {
+    const before = getEmbeddingModelId();
+    const shared = 'Xenova/all-MiniLM-L6-v2';
+    const a = device();
+    const b = device();
+    const engine = (syncUrl: string, mode: 'auto' | 'manual' = 'auto') => new SyncEngine({ syncUrl, mode, debounceMs: 60_000 });
+    try {
+      switchEmbeddingModel(shared);
+      insertMemory({ id: 'first', deviceId: activateDevice(a), embedding: packFP16(await embed('Semantic memory')), embeddingModel: shared });
+      // An archived memory does not decide about the model.
+      await syncAsDevice(a);
+      activateDevice(a);
+      getDb().update(schema.memories).set({ archivedAt: new Date().toISOString() }).run();
+      switchEmbeddingModel(before);
+      await syncAsDevice(a);
+      expect(getEmbeddingModelId()).toBe(shared);
+
+      switchEmbeddingModel(before);
+      activateDevice(b);
+      const manual = engine(PG_URL, 'manual');
+      await manual.waitForSharedModel();
+      await manual.dispose();
+      expect(getEmbeddingModelId()).toBe(before);
+      const joining = engine(PG_URL);
+      await joining.waitForSharedModel();
+      expect(getEmbeddingModelId()).toBe(shared);
+      await joining.dispose();
+
+      const silent = net.createServer(() => {}).listen(0, '127.0.0.1');
+      await once(silent, 'listening');
+      const dead = engine(`postgres://u:p@127.0.0.1:${(silent.address() as net.AddressInfo).port}/x?sslmode=disable`);
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const waiting = dead.waitForSharedModel();
+        await vi.advanceTimersByTimeAsync(8000);
+        await waiting;
+      } finally {
+        vi.useRealTimers();
+        silent.close();
+        void dead.dispose();
+      }
     } finally {
       switchEmbeddingModel(before);
     }

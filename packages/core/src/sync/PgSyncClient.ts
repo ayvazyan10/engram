@@ -335,9 +335,9 @@ const KDF_META_KEY = 'encryption_kdf';
 /** Present when encryption was set up on an empty database, so nothing in it may ever be plaintext. */
 const CIPHERTEXT_ONLY_META_KEY = 'encryption_ciphertext_only';
 const MODEL_META_KEY = 'embedding_model';
-const MODEL_MISMATCH_GUIDANCE =
-  'If another device moved the sync database to its model, run "engram model switch <that model>" on this one. ' +
-  'If this device changed its model first, update Engram on the others, then run "engram cloud sync --re-embed" here.';
+/** `--re-embed` puts its model down before it sends vectors, so memories of another model mean that it was stopped. */
+const UNFINISHED_MOVE = 'If this stays, moving the sync database to another model was interrupted: ' +
+  'run "engram cloud sync --re-embed" again on the computer where it was started.';
 
 /** Every key that marks a database as having E2E encryption established. */
 const ENCRYPTION_META_KEYS = [SALT_META_KEY, SENTINEL_META_KEY, KDF_META_KEY];
@@ -437,7 +437,8 @@ export class PgSyncClient {
         // Check the LWW winner. After a fleet migration an older local model
         // can legitimately lose the upsert and then pull the migrated row.
         const mixed = result.rows.find((row) => row.embedding_model !== null && row.embedding_model !== model);
-        if (mixed) throw new Error(`Embedding model mismatch for memory ${mixed.id}: expected "${model}", found "${mixed.embedding_model}". ${MODEL_MISMATCH_GUIDANCE}`);
+        if (mixed) throw new Error(`Embedding model mismatch for memory ${mixed.id}: expected "${model}", found "${mixed.embedding_model}". `
+          + `Run "engram model switch ${model}" here, which also repairs single memories. ${UNFINISHED_MOVE}`);
       }
       await client.query('COMMIT');
       return result;
@@ -728,7 +729,9 @@ export class PgSyncClient {
     if (claimed !== model) {
       throw new Error(
         `Embedding model mismatch: local uses "${model}" but the sync database uses "${claimed}". ` +
-          MODEL_MISMATCH_GUIDANCE
+          `To use that model on this computer too, run: engram model switch ${claimed}. ` +
+          'To move the sync database to the model of this computer instead, and with it ALL other computers, ' +
+          'update Engram on every one of them, then run "engram cloud sync --re-embed" here.'
       );
     }
   }
@@ -743,7 +746,7 @@ export class PgSyncClient {
     const result = await client.query<{ embedding_model: string }>(
       'SELECT DISTINCT embedding_model FROM memories WHERE embedding_model IS NOT NULL LIMIT 2'
     );
-    if (result.rows.length > 1) throw new Error(`Embedding model mismatch: the sync database contains multiple models. ${MODEL_MISMATCH_GUIDANCE}`);
+    if (result.rows.length > 1) throw new Error(`Embedding model mismatch: the sync database contains multiple models. ${UNFINISHED_MOVE}`);
     return result.rows[0]?.embedding_model ?? null;
   }
 
@@ -766,6 +769,24 @@ export class PgSyncClient {
       });
       afterId = rows.at(-1)!.id;
     }
+  }
+
+  /**
+   * Put down the model of this process as the one of the database, before any vector of it arrives. With the
+   * date changed too, every running sync connects again (see `getSetupTime`, also in earlier versions), sees a
+   * model that is not its own and pauses. Otherwise it would fetch vectors that its programs cannot search.
+   */
+  async claimEmbeddingModel(encryptionKey?: string): Promise<void> {
+    if (await this.hasEncryptionMetadata()) {
+      if (!encryptionKey) throw new Error('Set ENGRAM_SYNC_ENCRYPTION_KEY to migrate this encrypted database.');
+      await new EncryptionManager(this).initialize(encryptionKey);
+    }
+    await this.pool.query(
+      `INSERT INTO sync_metadata (key, value) VALUES ($1, $2)
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, created_at = now(), updated_at = now()
+       WHERE sync_metadata.value <> EXCLUDED.value`,
+      [MODEL_META_KEY, getEmbeddingModelId()]
+    );
   }
 
   /** Regenerate non-target remote vectors in one transaction. Fleet migrations require a specific source. */
@@ -817,8 +838,9 @@ export class PgSyncClient {
           if (!vector.length) throw new Error(`Empty embedding for memory ${row.id}.`);
           const replacement = { ...plain, embedding: packFP16(vector) };
           const stored = manager ? manager.encryptRow(replacement) : replacement;
-          // Every replica must pull this revision, including the original writer.
-          const updatedAt = new Date(Math.max(Date.now(), Date.parse(row.updatedAt) + 1,
+          // Every replica must pull this revision, including the original writer. One millisecond
+          // later and not "now", or it would win over a correction that another device has not sent yet.
+          const updatedAt = new Date(Math.max(Date.parse(row.updatedAt) + 1,
             Date.parse(row.archivedAt ?? row.updatedAt) + 1)).toISOString();
           const result = await tx.update(pgMemories).set({
             content: stored.content, embedding: stored.embedding, embeddingDim: vector.length,

@@ -107,6 +107,7 @@ function createServer(notice: string): McpServer {
 // ─── Initialization ───────────────────────────────────────────────────────────
 
 let initPromise: Promise<void> | null = null;
+let sharedModel: Promise<void> | undefined;
 let stopDecayChecks: (() => void) | undefined;
 let shuttingDown = false;
 
@@ -160,11 +161,13 @@ async function ensureInitialized(): Promise<void> {
       logError: (message: string) => console.error(message),
     }));
     syncEngine.start();
+    sharedModel = syncEngine.waitForSharedModel();
     console.error(`[engram] Cloud sync enabled: ${redactSyncUrl(syncUrl)}`);
     if (syncSettings.encryptionKey) {
       console.error('🔐 E2E encryption enabled for cloud sync');
     }
   }
+  await sharedModel;
 }
 
 // ─── Start server ─────────────────────────────────────────────────────────────

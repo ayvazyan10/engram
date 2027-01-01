@@ -492,6 +492,7 @@ async function start() {
     if (SYNC_ENCRYPTION_KEY) {
       console.info('🔐 E2E encryption enabled for cloud sync');
     }
+    await syncEngine.waitForSharedModel(); // Before anybody can store the first memory.
   }
 
   app = await buildApp();
