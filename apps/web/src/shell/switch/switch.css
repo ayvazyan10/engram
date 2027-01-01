@@ -1,0 +1,138 @@
+/** The switch between the two sides of the map: a milled plate in a slot. Where it stands is frame.css. */
+
+.sw {
+  position: relative;
+  display: flex;
+  height: 40px;
+  padding: 0 3px;
+  background: var(--slot);
+  border-radius: 9px;
+  box-shadow: var(--slot-cut);
+  /* A finger that moves sideways here drags the plate; up and down still scrolls. */
+  touch-action: pan-y;
+  user-select: none;
+  cursor: pointer;
+}
+
+.sw[data-hand="drag"] {
+  cursor: grabbing;
+}
+
+.sw button {
+  position: relative;
+  flex: 1;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: var(--w-control) var(--t-control) var(--font);
+  text-align: left;
+  white-space: nowrap;
+  touch-action: pan-y;
+  cursor: inherit;
+}
+
+.sw button > span {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+}
+
+.sw button:hover,
+.sw:not([data-away])[data-at="relief"] [data-side="relief"],
+.sw:not([data-away])[data-at="second"] [data-side="second"] {
+  color: var(--ink);
+}
+
+.sw:not([data-away])[data-at="relief"] [data-side="relief"],
+.sw:not([data-away])[data-at="second"] [data-side="second"] {
+  font-weight: var(--w-name);
+}
+
+.sw-plate,
+.sw-tile {
+  position: absolute;
+  left: 0;
+  background: var(--plate);
+  pointer-events: none;
+  will-change: transform;
+  transition: background-color var(--dur-hover) linear;
+}
+
+.sw-plate {
+  top: 3px;
+  bottom: 3px;
+  border-radius: 7px;
+  box-shadow: var(--lift-plate);
+}
+
+/* Over the words: as the plate crosses, the drawing passes in front of them. */
+.sw-tile {
+  left: 1px;
+  top: 4px;
+  bottom: 4px;
+  width: 52px;
+  border-radius: 6px 0 0 6px;
+}
+
+.sw:hover :is(.sw-plate, .sw-tile) {
+  background: var(--plate-hover);
+}
+
+.sw[data-hand] :is(.sw-plate, .sw-tile) {
+  background: var(--plate-press);
+}
+
+/* Beside the two sides the plate waits, unlit, where the reader came from. */
+.sw[data-away] .sw-plate {
+  opacity: 0.5;
+}
+
+.sw[data-away] .sw-tile {
+  background: none;
+  opacity: 0.6;
+}
+
+.sw-tile svg {
+  position: absolute;
+  left: 4px;
+  top: calc(50% - 15px);
+  overflow: visible;
+  fill: var(--ring-fill);
+  stroke: var(--ring);
+  stroke-width: 1.15;
+  stroke-linejoin: round;
+}
+
+.sw-tile path:first-child {
+  stroke: var(--ring-shore);
+}
+
+/* The slot shows the focus of the side inside it. */
+.at-shell .sw button:focus-visible {
+  outline: none;
+}
+
+.sw:has(button:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (max-width: 800px) {
+  .sw {
+    height: 48px;
+    border-radius: 12px;
+  }
+
+  .sw button {
+    font: var(--w-control) var(--t-head) var(--font);
+  }
+
+  .sw-plate {
+    border-radius: 9px;
+  }
+}
