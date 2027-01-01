@@ -137,7 +137,7 @@ The prompt hook sends eligible prompts to the configured API. For code hints the
 | `config.json` | The CLI's configuration, mode `0600`. Keys: `dbPath`, `port`, `host`, `namespace`, `namespaceMode`, `embeddingModel`, `indexPath`, `repoPath`, `syncUrl`, `syncInterval`, `syncMode`, `deviceName` (shown by `engram cloud status` and `engram cloud devices`, default the hostname) and `nightlyAgent`, which setup and `engram nightly` write and `engram configure set` refuses |
 | `engram.db` | Default database (`dbPath`), with `engram.db.index` beside it. After a [change of the search model](#move-existing-memories-to-another-model) also one `engram.db.vectors-<model>` file per model |
 | `codemap.db` | [Code map](#code-map), beside the database |
-| `version-notice.json` | Newest released version, beside the database. The MCP server and SessionStart read it from GitHub at most once a day |
+| `version-notice.json` | Newest released version, beside the database. The MCP server and SessionStart read it from GitHub at most once a day, or again at the next start when that failed |
 | `hooks/` | Claude Code hook scripts installed by local setup |
 | `server.pid` | PID of the server started by `engram start`, also with `--foreground` |
 | `logs/server.log` | Detached server output |
