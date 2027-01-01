@@ -13,7 +13,7 @@ import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultConfig } from '../engramConfig.js';
 import type { EngramConfig } from '../engramConfig.js';
-import { modelHint, registerModelCommands, switchObstacles } from '../modelCommands.js';
+import { modelHint, registerModelCommands, storeUsers } from '../modelCommands.js';
 
 const cloud = vi.hoisted(() => ({ model: null as string | null, pages: [] as unknown[][], error: undefined as Error | undefined, closed: 0 }));
 
@@ -139,7 +139,8 @@ describe('engram model switch', () => {
 
   it.each([
     ['still uses the old model', async (_method: string, route: string) => route === '/api/embeddings/status' ? { currentModel: OLD } : [], `still uses ${OLD}. Restart it`],
-    ['fails to search', async () => { throw new Error('API 500: /api/search'); }, 'cannot search with it. Restart it'],
+    ['fails to search', async () => { throw new Error('API 500: /api/search'); }, 'cannot search with it. Run engram update, then engram stop and engram start'],
+    ['wants a key', async () => { throw new Error('API 401: /api/search'); }, 'was not checked (API 401: /api/search). It needs the key that ENGRAM_API_KEY does not hold here'],
     ['does not run', async () => { throw new TypeError('fetch failed'); }, undefined],
   ])('reports a server that %s', async (_name, answer, expected) => {
     store([OLD]);
@@ -193,11 +194,14 @@ describe('engram model switch', () => {
   });
 });
 
-describe('switchObstacles', () => {
-  const write = (file: string, contents: unknown): void => {
-    fs.mkdirSync(path.dirname(path.join(home, file)), { recursive: true });
-    fs.writeFileSync(path.join(home, file), typeof contents === 'string' ? contents : JSON.stringify(contents));
+describe('storeUsers', () => {
+  const write = (file: string, contents: unknown): string => {
+    const target = path.join(home, file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, typeof contents === 'string' ? contents : JSON.stringify(contents));
+    return target;
   };
+  const obstacles = (model = NEW) => storeUsers(model, config, home).obstacles;
 
   it('finds the model that each AI client fixes, and ignores blank, equal and foreign ones', () => {
     store([OLD]);
@@ -207,38 +211,121 @@ describe('switchObstacles', () => {
     write('.codeium/windsurf/mcp_config.json', '{ broken');
     write('.codex/config.toml', `[mcp_servers.engram.env]\n# ENGRAM_EMBEDDING_MODEL = "x"\n"ENGRAM_EMBEDDING_MODEL" = "${OLD}"\n`);
     write('.config/opencode/opencode.json', { mcp: { engram: { environment: { ENGRAM_EMBEDDING_MODEL: NEW } } } });
-    expect(switchObstacles(NEW, config.dbPath, home)).toEqual([
+    expect(obstacles()).toEqual([
       `Cursor fixes the model ${OLD}. Remove ENGRAM_EMBEDDING_MODEL from ${path.join(home, '.cursor/mcp.json')} and restart Cursor.`,
       `Codex CLI fixes the model ${OLD}. Remove ENGRAM_EMBEDDING_MODEL from ${path.join(home, '.codex/config.toml')} and restart Codex CLI.`,
     ]);
   });
 
-  it.runIf(process.platform === 'linux')('finds running programs with a fixed model, or older than this version', async () => {
-    store([OLD]);
-    const open = async (pin: string) => {
-      const child = spawn(process.execPath, ['-e', `require('fs').openSync(${JSON.stringify(config.dbPath)}); console.log('open'); setInterval(() => {}, 1000)`],
-        { env: { PATH: process.env['PATH'], ENGRAM_EMBEDDING_MODEL: pin }, stdio: ['ignore', 'pipe', 'ignore'] });
-      await new Promise((resolve) => child.stdout.once('data', resolve));
-      return child;
-    };
-    const fixed = await open(OLD);
-    const free = await open('');
-    try {
-      const obstacles = switchObstacles(NEW, config.dbPath, home);
-      expect(obstacles).toHaveLength(1);
-      expect(obstacles[0]).toMatch(new RegExp(`^PID ${fixed.pid} .*was started with the fixed model ${OLD}`));
-
-      // Engram installed after they started.
-      const installed = () => vi.spyOn(fs, 'statSync').mockReturnValueOnce({ mtimeMs: Date.now() + 60_000 } as never);
-      installed();
-      expect(switchObstacles(NEW, config.dbPath, home)[1]).toMatch(new RegExp(`^PID ${free.pid} .*started before this version`));
-      installed();
-      // Every version runs the earlier models, so going back is always possible.
-      expect(switchObstacles(OLD, config.dbPath, home)).toEqual([]);
-    } finally {
-      fixed.kill();
-      free.kill();
+  /** An Engram in `folder` whose programs only open the database. `update` makes it one that knows the new model. */
+  function install(folder: string, scripts: string[]): { update: () => void } {
+    const core = `${folder}/@engram-ai-memory/core`;
+    write(`${core}/package.json`, { name: '@engram-ai-memory/core', main: './dist/index.js' });
+    write(`${core}/dist/index.js`, '');
+    for (const script of scripts) {
+      write(script, `require('fs').openSync(${JSON.stringify(config.dbPath)}); console.log('open'); setInterval(() => {}, 1000)`);
     }
+    return { update: () => { write(`${core}/dist/embedding/tokenizers.mjs`, ''); } };
+  }
+
+  it('names each older Engram that would start later, with the update that helps there', () => {
+    store([OLD]);
+    const repo = install('.engram-repo/node_modules', ['.engram-repo/apps/server/dist/index.js']);
+    config.repoPath = path.join(home, '.engram-repo');
+    const mcp = 'npm/lib/node_modules/@engram-ai-memory/mcp';
+    const global = install(`${mcp}/node_modules`, [`${mcp}/dist/server.js`]);
+    fs.mkdirSync(path.join(home, 'npm/bin'));
+    fs.symlinkSync(path.join(home, mcp, 'dist/server.js'), path.join(home, 'npm/bin/engram-mcp'));
+    vi.stubEnv('PATH', path.join(home, 'npm/bin'));
+    write('.cursor/mcp.json', { mcpServers: { engram: { command: 'engram-mcp' } } });
+    const npx = install('.npm/_npx/1a2b/node_modules', ['.npm/_npx/1a2b/node_modules/@engram-ai-memory/mcp/dist/server.js']);
+    write('.codex/config.toml', `[mcp_servers.engram]\ncommand = "node"\nargs = ["${path.join(home, '.npm/_npx/1a2b/node_modules/@engram-ai-memory/mcp/dist/server.js')}"]\n`);
+    const other = install('work/app/node_modules', ['work/app/start.js']);
+    write('.claude.json', { mcpServers: { engram: { command: 'node', args: [path.join(home, 'work/app/start.js')] } } });
+
+    const older = (folder: string) => `The Engram in ${path.join('~', folder)} is older and cannot run the new model.`;
+    expect(obstacles()).toEqual([
+      `${older('work/app')} Update it there, then restart what uses it.`,
+      `${older(mcp)} Run npm install -g @engram-ai-memory/mcp@latest, then restart what uses it.`,
+      `${older('.npm/_npx/1a2b')} Restart what uses it. Its settings must name @engram-ai-memory/mcp@latest, or npx takes the old one again.`,
+      `${older('.engram-repo')} Update it there, then restart what uses it.`,
+    ]);
+    // Every version runs the earlier models, so going back is always possible.
+    expect(obstacles(OLD)).toEqual([]);
+    for (const each of [repo, global, npx, other]) each.update();
+    expect(obstacles()).toEqual([]);
+  });
+
+  it.runIf(process.platform === 'linux')('judges a running program by the Engram it runs, and groups many sessions', async () => {
+    store([OLD]);
+    const children: ReturnType<typeof spawn>[] = [];
+    const run = async (script: string, folder: string, env: Record<string, string> = {}) => {
+      const cwd = path.join(home, folder);
+      fs.mkdirSync(cwd, { recursive: true });
+      const child = spawn(process.execPath, [...script.startsWith('-e') ? ['-e', script.slice(3)] : [path.join(home, script)]],
+        { cwd, env: { PATH: process.env['PATH'], ...env }, stdio: ['ignore', 'pipe', 'ignore'] });
+      children.push(child);
+      await new Promise((resolve) => child.stdout.once('data', resolve));
+      return child.pid;
+    };
+    const claude = { ENGRAM_SOURCE: 'claude-code' };
+    // The layout of a checkout: packages/core, linked from where it is used.
+    install('repo/link', ['repo/apps/server/dist/index.js', 'repo/packages/mcp/dist/server.js']);
+    fs.renameSync(path.join(home, 'repo/link/@engram-ai-memory/core'), path.join(home, 'repo/packages/core'));
+    fs.rmSync(path.join(home, 'repo/link'), { recursive: true });
+    fs.mkdirSync(path.join(home, 'repo/node_modules/@engram-ai-memory'), { recursive: true });
+    fs.symlinkSync('../../packages/core', path.join(home, 'repo/node_modules/@engram-ai-memory/core'));
+    config.repoPath = path.join(home, 'repo');
+    try {
+      const server = await run('repo/apps/server/dist/index.js', 'repo');
+      for (const folder of ['a', 'b', 'c', 'd', 'e', 'f', 'a']) await run('repo/packages/mcp/dist/server.js', `projects/${folder}`, claude);
+      const fixed = await run('repo/packages/mcp/dist/server.js', 'projects/g', { ...claude, ENGRAM_EMBEDDING_MODEL: OLD });
+      const strange = await run(`-e require('fs').openSync(${JSON.stringify(config.dbPath)}); console.log('open'); setInterval(() => {}, 1000)`, 'projects/h');
+
+      const since = '\\d+ \\w+,? \\d\\d:\\d\\d';
+      const sessions = `Claude Code: 7 running, the oldest since ${since}, in ~/projects/a, ~/projects/b, ~/projects/c, ~/projects/d, ~/projects/e and 1 more folders`;
+      const http = `Engram server: PID ${server}, since ${since}. Restart it with engram stop and engram start, or through its service.`;
+      const fixedOne = `Started with the fixed model ${OLD}. Restart:\n +Claude Code: PID ${fixed}, since ${since}, in ~/projects/g`;
+      const check = ({ obstacles: found, unknown }: ReturnType<typeof storeUsers>, ...expected: string[]) => {
+        expect(found).toHaveLength(expected.length);
+        for (const [i, pattern] of expected.entries()) expect(found[i]).toMatch(new RegExp(`^${pattern}$`));
+        // Said, not counted as an obstacle: nobody could do anything about it.
+        expect(unknown).toHaveLength(1);
+        expect(unknown![0]).toMatch(new RegExp(`^\\S*node -e require.*…: PID ${strange}, since ${since}, in ~/projects/h$`));
+      };
+      // An older checkout, however young its programs are.
+      check(storeUsers(NEW, config, home),
+        `The Engram in ~/repo is older and cannot run the new model. Run engram update, then restart what uses it.\n +${http}\n +${sessions}`, fixedOne);
+
+      // Updated, but they still run what they loaded before.
+      await new Promise((resolve) => setTimeout(resolve, 1100)); // Start times come in whole seconds.
+      const tokenizers = write('repo/packages/core/dist/embedding/tokenizers.mjs', '');
+      check(storeUsers(NEW, config, home), `Started before the last update of Engram. Restart:\n +${http}\n +${sessions}`, fixedOne);
+
+      // Restarted. A later build writes the file again and changes nothing for them.
+      for (const child of children.splice(0, 8)) { child.kill(); await new Promise((resolve) => child.once('exit', resolve)); }
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+      await run('repo/packages/mcp/dist/server.js', 'projects/a', claude);
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+      fs.writeFileSync(tokenizers, 'built again');
+      check(storeUsers(NEW, config, home), fixedOne);
+      expect(storeUsers(OLD, config, home)).toEqual({ obstacles: [], unknown: [] });
+    } finally {
+      for (const child of children) child.kill();
+    }
+  }, 30_000);
+
+  it('says so where nothing tells who uses the store', async () => {
+    store([OLD]);
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+    try {
+      await model('switch', NEW);
+    } finally {
+      Object.defineProperty(process, 'platform', platform);
+    }
+    expect(process.exitCode).toBeUndefined();
+    expect(text().match(/does not tell which programs use your memories/g)).toHaveLength(2);
   });
 });
 

@@ -10,6 +10,7 @@ import path from 'path';
 import fs, { statSync } from 'fs';
 import childProcess, { execFileSync } from 'child_process';
 import type { ChildProcess } from 'child_process';
+import { createRequire } from 'node:module';
 
 /** What `ps -eo pid=,etime=,args=` prints, read from /proc: small containers have no ps. */
 function linuxProcesses(): string {
@@ -27,12 +28,16 @@ function linuxProcesses(): string {
   }).join('\n');
 }
 
-interface RunningProcess {
+export interface RunningProcess {
   pid: number;
   /** When it started, in ms since 1970. */
   startedAt: number;
   args: string;
 }
+
+/** What node runs in this command line: its script and the arguments after it. */
+const nodeScript = (args: string): string | undefined =>
+  /^(?:\S*\/)?node(?:js)?\s+(?:--[\w-]+(?:=\S+)?\s+)*(?:--\s+)?(.+)$/.exec(args)?.[1];
 
 function runningProcesses(): RunningProcess[] {
   const output = process.platform === 'linux' ? linuxProcesses() : execFileSync('ps', ['-eo', 'pid=,etime=,args=', '-ww'], {
@@ -58,32 +63,62 @@ export function staleServerPids(repoPath: string, restartedPid?: number): number
   );
   return runningProcesses().filter(({ pid, startedAt, args }) => {
     if (pid === restartedPid) return false;
-    const invoked = /^(?:\S*\/)?node(?:js)?\s+(?:--[\w-]+(?:=\S+)?\s+)*(?:--\s+)?(.+)$/.exec(args)?.[1];
+    const invoked = nodeScript(args);
     const script = scripts.find(file => invoked === file || invoked?.startsWith(file + ' '));
     return script !== undefined && startedAt < statSync(script).mtimeMs;
   }).map(({ pid }) => pid);
 }
 
-/** The other processes that have this file open. Windows does not tell: none there. */
-export function processesUsing(file: string): RunningProcess[] {
-  let pids: number[] = [];
+/** lsof exits with 1 when it finds nothing for one of the things it was asked. Null: it cannot run here. */
+function lsof(...args: string[]): string | null {
+  try {
+    return execFileSync('lsof', args, processLookupOptions);
+  } catch (err) {
+    const { status, stdout } = err as { status?: number; stdout?: string };
+    return status === 1 ? stdout ?? '' : null;
+  }
+}
+
+export interface DatabaseUser extends RunningProcess {
+  /** The folder it works in, which for an AI app is the project. */
+  cwd?: string;
+}
+
+/** The other processes that have this file open. Null where nothing tells, as on Windows. */
+export function processesUsing(file: string): DatabaseUser[] | null {
+  const folders = new Map<number, string | undefined>();
   if (process.platform === 'linux') {
     const real = fs.realpathSync(file);
-    pids = fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name)).filter((pid) => {
+    for (const pid of fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name))) {
       try {
-        return fs.readdirSync(`/proc/${pid}/fd`).some((fd) => {
+        const open = fs.readdirSync(`/proc/${pid}/fd`).some((fd) => {
           try { return fs.readlinkSync(`/proc/${pid}/fd/${fd}`) === real; } catch { return false; }
         });
-      } catch {
-        return false; // Another user's process, or it ended meanwhile.
-      }
-    }).map(Number);
-  } else if (process.platform === 'darwin') {
-    try {
-      pids = execFileSync('lsof', ['-t', '--', file], processLookupOptions).split(/\s+/).filter(Boolean).map(Number);
-    } catch { /* lsof also fails when nobody has it open. */ }
+        if (open) folders.set(Number(pid), fs.readlinkSync(`/proc/${pid}/cwd`));
+      } catch { /* Another user's process, or it ended meanwhile. */ }
+    }
+  } else {
+    const pids = process.platform === 'darwin' ? lsof('-t', '--', file) : null;
+    if (pids === null) return null;
+    for (const pid of pids.split(/\s+/).filter(Boolean)) folders.set(Number(pid), undefined);
+    // Prints a line p<pid> and a line n<folder> for each.
+    const found = folders.size > 0 ? lsof('-a', '-d', 'cwd', '-Fn', '-p', [...folders.keys()].join(',')) ?? '' : '';
+    for (const [, pid, cwd] of found.matchAll(/^p(\d+)\n(?:f.*\n)?n(.*)$/gm)) folders.set(Number(pid), cwd);
   }
-  return pids.length === 0 ? [] : runningProcesses().filter(({ pid }) => pid !== process.pid && pids.includes(pid));
+  folders.delete(process.pid);
+  return folders.size === 0 ? [] : runningProcesses().filter(({ pid }) => folders.has(pid))
+    .map((found) => ({ ...found, cwd: folders.get(found.pid) }));
+}
+
+/** The @engram-ai-memory/core that a program loaded, by its command line. Undefined when that does not lead to one. */
+export function coreOf(args: string, cwd = '/'): string | undefined {
+  // Its arguments follow the script, and both may hold spaces: try the whole, then without the last word, and so on.
+  for (let script = nodeScript(args) ?? ''; script; script = script.slice(0, Math.max(0, script.lastIndexOf(' ')))) {
+    try {
+      return createRequire(fs.realpathSync(path.resolve(cwd, script))).resolve('@engram-ai-memory/core');
+    } catch { /* No such file, or not a part of Engram. */ }
+  }
+  return undefined;
 }
 
 /** 0.0.0.0 / :: are bind addresses, not connectable — map them to loopback. */
