@@ -13,8 +13,6 @@ Engram exposes multiple integration surfaces:
 
 ## Smithery (stdio launcher for MCP clients)
 
-[![Install on Smithery](https://smithery.ai/badge/ayvazyan10/engram)](https://smithery.ai/skills/ayvazyan10/engram)
-
 The Smithery launcher accepts `dbPath`, `namespace`, `namespaceMode` (`none` by default, `filter` or `isolated`), `embeddingModel`, `syncUrl` and `syncMode` (`auto` by default, `manual` or `off`). It runs `npx -y -p @engram-ai-memory/mcp@latest engram-mcp`. Choose `filter` with a namespace for a scoped connection. For manual setup use the [Claude Desktop example](#claude-desktop).
 
 ---
@@ -40,6 +38,8 @@ Example client configuration (replace the key placeholder with your configured k
   }
 }
 ```
+
+In Claude Code the entry also needs `"type": "http"`.
 
 ### Claude Code plugin (recommended)
 
@@ -120,6 +120,7 @@ Set `ENGRAM_SOURCE` to your client: `claude-code`, `cursor`, `codex`, `opencode`
 
 ```bash
 cd /path/to/neuralcore
+pnpm install
 pnpm turbo run build --filter=@engram-ai-memory/mcp
 ```
 
@@ -323,13 +324,11 @@ Manual fallback in `~/.config/opencode/opencode.json`:
 {
   "context_servers": {
     "engram": {
-      "command": {
-        "path": "npx",
-        "args": ["-y", "-p", "@engram-ai-memory/mcp@latest", "engram-mcp"],
-        "env": {
-          "ENGRAM_DB_PATH": "~/.engram/engram.db",
-          "ENGRAM_SOURCE": "zed"
-        }
+      "command": "npx",
+      "args": ["-y", "-p", "@engram-ai-memory/mcp@latest", "engram-mcp"],
+      "env": {
+        "ENGRAM_DB_PATH": "~/.engram/engram.db",
+        "ENGRAM_SOURCE": "zed"
       }
     }
   }
@@ -413,7 +412,7 @@ Add to `~/.claude/settings.json`:
 }
 ```
 
-This standalone hook uses `jq` and `engram-store-session` directly. It names the project like the MCP server does, then runs the package from your home folder, so a copy inside the project is never used. It reads `dbPath`, `namespace` and `namespaceMode` from the CLI config unless overridden by `ENGRAM_DB_PATH`, `ENGRAM_NAMESPACE` or `ENGRAM_NAMESPACE_MODE`; `ENGRAM_SOURCE` defaults to `mcp-client`. It takes the last 6000 characters of assistant text, skips summaries shorter than 20 characters and does not check the end reason. The bin stores an episodic memory at importance 0.6 tagged `session-summary`, `auto-stored` and `pending-distill`. The plugin’s SessionEnd uses the same bin and tags.
+This standalone hook uses `jq` and `engram-store-session` directly. It names the project like the MCP server does, then runs the package from your home folder, so a copy inside the project is never used. It reads `dbPath`, `namespace` and `namespaceMode` from the CLI config unless overridden by `ENGRAM_DB_PATH`, `ENGRAM_NAMESPACE` or `ENGRAM_NAMESPACE_MODE`; `ENGRAM_SOURCE` defaults to `mcp-client`. It takes the last 6000 characters of assistant text, skips summaries shorter than 20 characters and does not check the end reason. The bin stores an episodic memory at importance 0.6 tagged `session-summary`, `auto-stored` and `pending-distill`. The plugin’s SessionEnd uses the same bin and tags and keeps the last 1500 characters.
 
 All three SessionEnd hooks date the summary by the last answer in the transcript, so closing an old window or opening an old session just to look does not make its facts newer. The bin takes that time from `ENGRAM_SESSION_ENDED_AT` and uses the current time without it.
 
@@ -521,8 +520,10 @@ Input:
   crossNamespace boolean  optional — across projects in filter mode (default: false)
 
 Output:
-  { count, results: [{ id, type, content, summary, importance, source, createdAt, contentUpdatedAt? }] }
-  content is limited to the first 500 characters.
+  { count, results: [{ id, type, concept?, namespace?, content, summary, importance, source, createdAt, contentUpdatedAt? }] }
+  content is limited to the first 500 characters, except when you read a memory by its ID.
+  concept is the name a text was stored under, when the text does not begin with it.
+  namespace is the project (null: global), when several projects are searched.
   contentUpdatedAt, when present, is the date the text is from and counts instead of createdAt.
 ```
 
@@ -609,7 +610,7 @@ Output:
 
 #### `get_contradiction_tasks`
 
-Returns pending unverified pairs visible to the connected namespace. Optional `limit` is an integer from 1–100 (default 5). Fetch a few pairs at a time. Each task includes `source` and `target` with `id`, `concept` ([the name](ARCHITECTURE.md#what-a-memory-says), when the text does not begin with it), `content`, `truncated`, `createdAt`, `contentUpdatedAt` ([the date the text is from](ARCHITECTURE.md#the-date-a-text-is-from), only when it is not `createdAt`, and then the date that counts), and `source`, plus `confidence`, `signals`, and optional `suggestedStrategy` in a `{ tasks: [...] }` response. Each side contains up to the first 6000 UTF-16 code units of its memory in `content`. Its `truncated` flag is true when more text follows. Legacy detector edges are pending candidates too.
+Returns pending unverified pairs visible to the connected namespace. Optional `limit` is an integer from 1–100 (default 5). Fetch a few pairs at a time. Each task includes `source` and `target` with `id`, `concept` ([the name](ARCHITECTURE.md#what-a-memory-says), when the text does not begin with it), `namespace` in mode `none`, `content`, `truncated`, `createdAt`, `contentUpdatedAt` ([the date the text is from](ARCHITECTURE.md#the-date-a-text-is-from), only when it is not `createdAt`, and then the date that counts), and `source`, plus `confidence`, `signals`, and optional `suggestedStrategy` in a `{ tasks: [...] }` response. Each side contains up to the first 6000 UTF-16 code units of its memory in `content`. Its `truncated` flag is true when more text follows. Legacy detector edges are pending candidates too.
 
 #### `complete_contradiction_check`
 
@@ -656,6 +657,7 @@ Input:
 Output:
   With memoryId: { hasContradictions, contradictions, candidatesChecked, latencyMs, message }
   Without: { count, contradictions: [{ confidence, metadata, source, target }], message }
+  source and target have id, concept?, namespace?, type and content (first 200 characters).
 ```
 
 ---
@@ -733,7 +735,7 @@ Input:
 
 Output:
   { count, tags: [{ tag, count }], message }  — or —  { tag, count, memories: [...] }
-  Each memory has id, type, content (first 200 characters), importance and source.
+  Each memory has id, type, concept?, namespace?, content (first 200 characters), importance and source.
 ```
 
 ---
@@ -901,13 +903,13 @@ If Engram is unavailable (not running, slow, or erroring), the proxy logs the fa
 
 ## Asterisk
 
-[Asterisk](https://github.com/ayvazyan10/asterisk) is a lightweight, open-source AI agent CLI built on Bun. By default, its conversation history lives in memory and is lost on restart. Three integration paths give Asterisk persistent memory via Engram.
+[Asterisk](https://github.com/ayvazyan10/asterisk) is a lightweight, open-source AI agent CLI built on Bun. It keeps each conversation for itself. Three integration paths give Asterisk long-term memory via Engram, shared with your other AI tools.
 
 See the [engram.ayvazyan.pro Asterisk docs](https://engram.ayvazyan.pro/docs/asterisk) for full setup instructions with examples.
 
 ### Option A — MCP Server (recommended)
 
-Asterisk has full MCP client support. Add Engram as an MCP server in `~/.asterisk/config.json`:
+Asterisk has full MCP client support. Its settings live in a database, so add Engram with `/mcp` or `asterisk web`, with these values:
 
 ```json
 {
@@ -932,13 +934,13 @@ If Engram is already configured for Claude Code, use the same `server.js` path a
 
 ### Option B — Ollama Proxy (zero config)
 
-If Asterisk uses Ollama as its provider, point it at the Engram Ollama proxy instead. In `~/.asterisk/config.json`:
+If Asterisk uses Ollama for its model, point it at the Engram Ollama proxy instead. Set the base URL with `asterisk configure` or `asterisk web`:
 
 ```json
 {
-  "provider": "ollama",
-  "ollama": {
-    "baseUrl": "http://localhost:11435"
+  "provider": "openai-compatible",
+  "openaiCompatible": {
+    "baseUrl": "http://localhost:11435/v1"
   }
 }
 ```
@@ -947,11 +949,11 @@ The proxy enriches supported chat and generate requests with recalled context an
 
 ### Option C — REST API + Soul/Hooks
 
-For maximum control, add memory recall/store instructions to Asterisk's soul system (`~/.asterisk/SOUL.md`) and use lifecycle hooks in `~/.asterisk/config.json` to auto-store exchanges after each turn. This works regardless of provider (Ollama or Anthropic).
+For maximum control, add memory recall/store instructions to Asterisk's soul system (`~/.asterisk/SOUL.md`) and use its lifecycle hooks (`/hooks`) to auto-store exchanges after each turn. This works regardless of provider (local model or Anthropic).
 
-### Telegram & WhatsApp bots
+### Telegram bot
 
-When Asterisk runs in daemon mode with bot transports enabled, each bot session uses the same provider configuration. If you configured the Ollama proxy (Option B), bot conversations automatically gain memory. If you configured MCP (Option A), the agent has memory tools in bot sessions too.
+When Asterisk runs in daemon mode with the Telegram bot enabled, each bot session uses the same provider configuration. If you configured the Ollama proxy (Option B), bot conversations automatically gain memory. If you configured MCP (Option A), the agent has memory tools in bot sessions too.
 
 ---
 
@@ -1016,7 +1018,7 @@ async function recall(query: string): Promise<string> {
 The `@engram-ai-memory/cli` package talks to the REST API over HTTP, so **the server has to be
 running** for the store, recall, export and import commands below. These commands use the host and port
 from `~/.engram/config.json`. Start one with
-`engram start` first.
+`engram start` first (after `engram setup` has installed it once).
 
 ```bash
 npm i -g @engram-ai-memory/cli
@@ -1105,7 +1107,7 @@ const myPlugin: EngramPlugin = {
   description: 'Tracks memory usage patterns',
   hooks: {
     onStore: async (ctx) => {
-      console.log(`Stored: ${ctx.memory.id} (${ctx.contradictions} contradictions)`);
+      console.log(`Stored: ${ctx.memory.id}`);
     },
     onRecall: async (ctx) => {
       console.log(`Recalled ${ctx.memoriesUsed} memories in ${ctx.latencyMs}ms`);
@@ -1121,7 +1123,7 @@ const myPlugin: EngramPlugin = {
 
 | Hook | Context | When |
 |---|---|---|
-| `onStore` | `{ memory, contradictions }` | After a memory is stored |
+| `onStore` | `{ memory, contradictions }` | After a memory is stored. `contradictions` is always 0, because possible conflicts wait for a check |
 | `onRecall` | `{ query, memoriesUsed, latencyMs, context }` | After context assembly |
 | `onForget` | `{ memoryId }` | After a memory is archived |
 | `onDecay` | `{ scannedCount, archivedCount, decayedCount, consolidatedCount, durationMs }` | After a live decay sweep |

@@ -48,7 +48,7 @@ The Host check covers `/api/*`, `/mcp` and Socket.io handshakes. The dashboard s
 
 ### CORS and WebSocket origins
 
-Browser origins are allowlisted, not reflected. Defaults cover `http://localhost:{PORT}`, `http://127.0.0.1:{PORT}`, `:4902` and the Vite dev server on `:5173`; override with `ENGRAM_ALLOWED_ORIGINS`. The dashboard's own address is always allowed: an Origin whose host and port equal the checked `Host` header passes. Requests with **no** `Origin` (CLI, MCP, curl) are allowed. A disallowed origin is refused at the Socket.io handshake with a 403 before any transport exists. `/mcp` and non-GET `/api/*` requests with a disallowed Origin return `403` with `{ "error": "Forbidden origin" }`.
+Browser origins are allowlisted, not reflected. Defaults cover `http://localhost:{PORT}`, `http://127.0.0.1:{PORT}`, `:4902` and the Vite dev server on `:5173`; override with `ENGRAM_ALLOWED_ORIGINS`. The dashboard's own address is always allowed: an Origin whose host and port equal the checked `Host` header passes, unless `ENGRAM_ALLOWED_HOSTS=*` turns that check off. Requests with **no** `Origin` (CLI, MCP, curl) are allowed. A disallowed origin is refused at the Socket.io handshake with a 403 before any transport exists. `/mcp` and non-GET `/api/*` requests with a disallowed Origin return `403` with `{ "error": "Forbidden origin" }`.
 
 ### Rate limits
 
@@ -70,7 +70,7 @@ Window and limits are configurable — see [CONFIGURATION.md](CONFIGURATION.md#s
 }
 ```
 
-Sent with `Retry-After` (seconds), `X-RateLimit-Limit`, `X-RateLimit-Remaining: 0` and `X-RateLimit-Reset` (Unix seconds). Other responses carry the three `X-RateLimit-*` headers for the tier with the least left, so a client with many requests can pause before it is refused. `GET /api/recall/stream` sends none.
+Sent with `Retry-After` (seconds), `X-RateLimit-Limit`, `X-RateLimit-Remaining: 0` and `X-RateLimit-Reset` (Unix seconds). Other responses carry the three `X-RateLimit-*` headers for the tier with the least left, so a client with many requests can pause before it is refused.
 
 ### Single-flight whole-store operations
 
@@ -155,7 +155,7 @@ Consolidate episodic memories into semantic summaries. Clusters similar episodes
 | `minClusterSize` | number ≥ 2 | — | Min episodes to form a cluster (default: 3) |
 | `threshold` | number 0–1 | — | Similarity threshold for clustering. The default [fits the embedding model](CONFIGURATION.md#similarity-limits) |
 
-Returned `content` is limited to the first 200 characters.
+Send `{}` for the defaults. Returned `content` is limited to the first 200 characters.
 
 **Response `200`**
 ```json
@@ -201,7 +201,7 @@ GET /api/analytics?day=90
 ```json
 {
   "error": "Bad Request",
-  "message": "Unknown query parameter: day. Allowed: days, global."
+  "message": "Unknown query parameter: day. Allowed: days, global, includeGlobal."
 }
 ```
 
@@ -379,14 +379,14 @@ The Claude Code PostToolUse hook posts semantic memories with source `claude-cod
       "existingMemoryId": "existing-uuid",
       "similarity": 0.85,
       "confidence": 0.82,
-      "signals": [{ "type": "negation", "description": "Opposing statements", "weight": 0.5 }],
+      "signals": [{ "type": "negation", "description": "Content contains negation of existing statement", "weight": 0.5 }],
       "suggestedStrategy": "keep_newest"
     }]
   }
 }
 ```
 
-`memory` is the stored row without its embedding (selected fields shown). `deduplicated` indicates reuse of an existing record. For ordinary stores, a nearest match of the same type and namespace whose text is equal apart from white space and a final full stop merges tags, keeps the higher importance and counts from now on, or from `eventAt` if that is later than before. An event still to come keeps its day unless `eventAt` gives a new one. `contradictions` then names the conflicts of that record that are still open. A corrected or reworded text is stored as its own memory. `ENGRAM_DEDUP_THRESHOLD` sets the cosine threshold (greater than 0 and at most 1, default 0.97). `StoreResult` can also carry `discarded: true` for a record archived during storage. Heuristic results are unverified candidates. With no candidates, `hasContradictions` is false and the inner `contradictions` array is empty.
+`memory` is the stored row without its embedding (selected fields shown). `deduplicated` indicates reuse of an existing record. For ordinary stores, a nearest match of the same type and namespace whose text is equal apart from white space and a final full stop merges tags, keeps the higher importance and counts from now on, or from `eventAt` if that is later than before. An event still to come keeps its day unless `eventAt` gives a new one. `contradictions` then names the conflicts of that record that are still open. A corrected or reworded text is stored as its own memory. `ENGRAM_DEDUP_THRESHOLD` sets the cosine threshold (greater than 0 and at most 1). The default [fits the embedding model](CONFIGURATION.md#similarity-limits). `StoreResult` can also carry `discarded: true` for a record archived during storage. Heuristic results are unverified candidates. With no candidates, `hasContradictions` is false and the inner `contradictions` array is empty.
 
 ---
 
@@ -685,6 +685,8 @@ The [context assembler](ARCHITECTURE.md#context-assembler-contextassembler) rank
 }
 ```
 
+A memory also carries `concept`, [the name it is told with](ARCHITECTURE.md#what-a-memory-says), when the text alone does not say it, and `namespace` when the recall covers several projects.
+
 The `context` string is ready to inject as a system prompt prefix:
 
 ```
@@ -916,7 +918,7 @@ Unknown/repeated query parameters or invalid bounds return 400. Archived memorie
 }
 ```
 
-Both sides also carry `contentUpdatedAt` when [the date the text is from](ARCHITECTURE.md#the-date-a-text-is-from) is not `createdAt`. The rows of `POST /api/search`, `POST /api/recall`, `GET /api/graph/:id` and `PATCH /api/memory/:id` do the same.
+Both sides also carry `concept`, [the name](ARCHITECTURE.md#what-a-memory-says), when the text alone does not say it, and `contentUpdatedAt` when [the date the text is from](ARCHITECTURE.md#the-date-a-text-is-from) is not `createdAt`. The rows of `POST /api/search`, `POST /api/recall`, `GET /api/graph/:id` and `PATCH /api/memory/:id` carry `contentUpdatedAt` in the same way.
 
 ---
 
@@ -1102,7 +1104,7 @@ Re-generate existing embeddings for live memories in scope. Useful after switchi
 }
 ```
 
-Progress is reported via the `embedding:progress` WebSocket event.
+Send `{}` for the defaults. Progress is reported via the `embedding:progress` WebSocket event.
 
 After updating vectors, the server attempts to save the refreshed index when persistence is configured. The completed re-embed still succeeds if that cache write fails. When several processes share one `ENGRAM_DB_PATH` they also share the default `<db>.index` path — give each its own `ENGRAM_INDEX_PATH` so they do not overwrite each other's index.
 
@@ -1233,8 +1235,8 @@ Subscribe a new webhook endpoint.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `url` | string | yes | The URL to receive POST callbacks |
-| `events` | string[] | yes | Array of `stored`, `forgotten`, `decayed`, `consolidated`, `contradiction`, `reflected` |
+| `url` | string | yes | The `http` or `https` URL to receive POST callbacks, without a login in it |
+| `events` | string[] | yes | At least one of `stored`, `forgotten`, `decayed`, `consolidated`, `contradiction`, `reflected` |
 | `secret` | string | — | Shared secret for the `X-Engram-Signature` HMAC. Write-only |
 | `description` | string | — | Free-text label |
 
@@ -1265,7 +1267,7 @@ Subscribe a new webhook endpoint.
 
 Note the response carries `hasSecret`, not the secret you sent.
 
-**Response `400`** — the URL failed the SSRF guard.
+**Response `400`** — the URL was refused, here by the SSRF guard.
 ```json
 { "error": "Webhook URL resolves to a private or loopback address (127.0.0.1). Set ENGRAM_WEBHOOK_ALLOW_PRIVATE=true to allow it." }
 ```
@@ -1504,7 +1506,7 @@ type MemoryLite = {
   id: string;
   type: 'episodic' | 'semantic' | 'procedural';
   content: string; concept: string | null; summary: string | null;
-  importance: number; createdAt: string;
+  importance: number; source: string | null; createdAt: string;
   contentUpdatedAt?: string; // the date the text is from, when it is not createdAt
 };
 type PairItem = {
@@ -1527,7 +1529,7 @@ type SingleItem = {
 - `fading`: not protected by the current decay policy, importance >= 0.6, and server retention < twice `archiveThreshold`; importance descending, then memory ID.
 - `secrets`: at least one finding in content, concept, or summary, ordered by memory ID. Findings use UTF-16 offsets into the **original** field, with exclusive `end` and `length = end - start`.
 
-Detected spans in **every Review queue's** content, concept, and summary are replaced with `[REDACTED]`. Findings expose only rule, field, offsets, length, and a masked preview (for example `ghp_****Ef12`), never the matched value or surrounding text. Embeddings, tags, source, and arbitrary metadata are omitted from `MemoryLite`.
+Detected spans in **every Review queue's** content, concept, and summary are replaced with `[REDACTED]`. Findings expose only rule, field, offsets, length, and a masked preview (for example `ghp_****Ef12`), never the matched value or surrounding text. Embeddings, tags, and arbitrary metadata are omitted from `MemoryLite`.
 
 **Secret rule names**
 
@@ -1547,7 +1549,7 @@ Detected spans in **every Review queue's** content, concept, and summary are rep
 | `keyword-assignment` | Password, passwd, passphrase, pass, secret, API key, token, access key, or пароль assignments; values of at least six characters |
 | `keyword-entropy` | 32+ character runs, at least ten distinct characters and entropy >= 3.5 bits/character, within 40 characters of a secret keyword |
 
-Placeholders such as `your-api-key`, `your_api_key`, `xxx`, `<token>`, `${TOKEN}`, `***`, `example`, `sk-...`, `[REDACTED]`, and `user:password@` are excluded. UUIDs are excluded from generic detection; git SHAs and other high-entropy strings require a nearby keyword. Findings retain overlapping rule matches; redaction replaces an overlapping span once.
+Placeholders such as `your-api-key`, `your_api_key`, `xxx`, `<token>`, `${TOKEN}`, `***`, `example`, `sk-...`, `[REDACTED]`, and `user:password@` are excluded. UUIDs are excluded from generic detection; git SHAs and other high-entropy strings require a nearby keyword. A value found once is also found where it is repeated in the same memory, without its keyword. Findings retain overlapping rule matches; redaction replaces an overlapping span once.
 
 ### `POST /api/review/dismiss`
 
@@ -1643,7 +1645,7 @@ An empty store returns `nodes: []`, `regions: []`, `method: "fallback"`, and zer
 
 ### `POST /api/map/rebuild`
 
-Force and await a full map recomputation. Accepts the same optional `namespace` / `global=true` query as `GET /api/map`; the body may be omitted or `{}`. Unknown body fields return `400`.
+Force and await a full map recomputation. Accepts the same optional `namespace` / `global=true` / `includeGlobal=true` query as `GET /api/map`; the body may be omitted or `{}`. Unknown body fields return `400`.
 
 **Response `204`** — rebuilt successfully, no body.
 
@@ -1693,7 +1695,7 @@ Send `ns`, `action` and an area ID `a`. For `merge` or `keep_apart`, include a d
 
 ### `POST /api/code/hint`
 
-Send `ns`, `source` (`prompt` or `search`) and `text` (up to 20,000 characters). Optional fields are `memoryIds` (up to 10 nonempty ID strings) and `session` (a string of up to 200 characters). Returns `{text}`. A project that declined indexing also returns `404` with `{"error":"not_indexed"}`.
+Send `ns`, `source` (`prompt` or `search`) and `text` (up to 20,000 characters). Optional fields are `memoryIds` (up to 10 nonempty ID strings) and `session` (a string of up to 200 characters). Returns `{text}`, with `null` when there is nothing to show. A project that declined indexing also returns `404` with `{"error":"not_indexed"}`.
 
 ---
 
@@ -2136,7 +2138,7 @@ Set `ENGRAM_ADMIN_TOOLS=1` on the server for these 11 additional tools.
 | `memory_stats` | None | The core stats object as in `GET /api/stats`, with the database path as returned by core |
 | `decay_sweep` | `dryRun?` boolean (false) | The `POST /api/decay` result plus `mode` (`dry-run` or `live`) and `message` |
 | `decay_policy` | `action` string (`get` or `update`); `halfLifeDays?` number 1–36500, `archiveThreshold?`, `importanceDecayRate?`, `importanceFloor?` numbers 0–1, `consolidationEnabled?` boolean | `{ policy, message }`, with the policy fields from `GET /api/decay/policy` |
-| `check_contradictions` | `memoryId?` string | With ID: `POST /api/contradictions/check/:id` result plus `message`. Without: `{ count, contradictions, message }` for confirmed pairs; each has `confidence`, `metadata`, `source` and `target` (`id`, `type`, `content` up to 200 characters). |
+| `check_contradictions` | `memoryId?` string | With ID: `POST /api/contradictions/check/:id` result plus `message`. Without: `{ count, contradictions, message }` for confirmed pairs; each has `confidence`, `metadata`, `source` and `target` (`id`, `concept?`, `namespace?`, `type`, `content` up to 200 characters). |
 | `resolve_contradiction` | `sourceId`, `targetId` strings, `strategy` resolution strategy | `{ resolved, keptId?, archivedId?, strategy, message }` |
 | `plugin_list` | None | `{ count, plugins, message }`; items match `GET /api/plugins` |
 | `webhook_subscribe` | `url` HTTP(S) URL string, `events` string[] of webhook event names, `secret?`, `description?` strings | Public subscription as in `POST /api/webhooks`, plus `message` |
