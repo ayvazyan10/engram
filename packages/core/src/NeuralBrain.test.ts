@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { NeuralBrain, type StoreInput } from './NeuralBrain.ts';
 import { getDb, schema } from './db/index.ts';
+import { memoryName } from './memory/statement.ts';
 import { decideResolution, statementDate } from './lifecycle/contradictionResolution.ts';
 import { embed, getEmbeddingModelId, packFP16, switchEmbeddingModel, unpackFP16 } from './embedding/Embedder.ts';
 import { getDeviceId } from './sync/deviceId.ts';
@@ -606,6 +607,17 @@ it('takes a name the text begins with for the same statement as the text alone',
   expect(await brain.store({ content: 'web-1 runs Debian 12', type: 'semantic', concept: 'web-1' })).toMatchObject({ deduplicated: true, memory: { id: memory.id } });
   await brain.updateMemory(memory.id, { concept: '' });
   expect(await brain.store({ content: 'web-1 runs Debian 12', type: 'semantic' })).toMatchObject({ deduplicated: true, memory: { id: memory.id } });
+});
+
+it('leaves out front matter marks and labels cut inside a Markdown path, including older labels', async () => {
+  const content = '---\nname: ports\ndescription: Which ports the servers use\n---\nThe API listens on 3000.';
+  const { memory } = await brain.store({ type: 'semantic', source: 'claude-code', content });
+  expect(memory.concept).toBeNull();
+  expect(memoryName({ content, concept: '---' })).toBeUndefined();
+  expect(memoryName({ content, concept: '東京' })).toBe('東京');
+  expect(memoryName({ content, concept: '42' })).toBe('42');
+  const path = '- `/src/' + 'a'.repeat(70) + '` holds the tests';
+  expect(memoryName({ content: path, concept: path.slice(0, 60) })).toBeUndefined();
 });
 
 it('recalls a named memory with its name, once (A2-02, B2-10)', async () => {

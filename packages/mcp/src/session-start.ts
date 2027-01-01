@@ -23,6 +23,8 @@ type SessionMemory = Pick<Memory, 'id' | 'content' | 'summary' | 'type' | 'tags'
   & { /** What the text alone would not say, see memoryName in core. */ name?: string | undefined };
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+// A list number, "e.g.", «т. е.», «см.» or a version prefix like "v. 22" does not end the sentence.
+const FIRST_SENTENCE = /^(?:\d+\.\s+)?[^\n]*?(?:[.!?](?=\s|$)(?<!(?<!\p{L})(?:vs?|см|напр|\p{L}\.\s?\p{L}|т(?=\.\s\p{L}\.))\.)|。|$)/imu;
 
 function digestExcerpt(text: string, limit: number, suffix: string, preferSentence = false): string {
   if (text.length <= limit) return text;
@@ -34,7 +36,7 @@ function digestExcerpt(text: string, limit: number, suffix: string, preferSenten
     const space = text.lastIndexOf(' ', limit);
     cut = space < 0 ? limit : space;
   }
-  return text.slice(0, cut).trimEnd() + suffix;
+  return text.slice(0, cut).replace(/[\uD800-\uDBFF]$/, '').trimEnd() + suffix;
 }
 
 export function sessionLines(hits: SessionMemory[], source: string, now = Date.now()): string {
@@ -54,7 +56,9 @@ export function sessionLines(hits: SessionMemory[], source: string, now = Date.n
       ? /^description:[ \t]*(.+)$/m.exec(hit.content)?.[1]?.trim().replace(/^(["'])(.*)\1$/, '$2') ?? '' : '';
     const body = mirror ? hit.content.replace(/^---\r?\n[\s\S]*?^---[ \t]*(?:\r?\n|$)/m, '')
       : fileMirror ? description : hit.summary ?? hit.content;
-    const text = (hit.name && body.trim() ? `${hit.name}: ${body}` : body).trim().replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n');
+    const note = body.trim().replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n');
+    const prefix = hit.name && note ? `${hit.name}: `.replace(/[ \t]+/g, ' ') : '';
+    const text = prefix + note;
     const pinned = tags.includes('pinned');
     const handover = mirror || tags.includes('handover') || tags.includes('handoff')
       || [text, body.trimStart(), hit.content.trimStart()].some((start) => /^hand(?:over|off)\b/i.test(start));
@@ -62,7 +66,7 @@ export function sessionLines(hits: SessionMemory[], source: string, now = Date.n
     // Written on a computer whose clock is ahead, it can be from later than now.
     const recent = Math.abs(now - created) <= WEEK_MS;
     if (!text || !(pinned || (recent && (handover || hit.importance >= 0.8)))) return [];
-    return [{ hit, text, pinned, handover, mirror, recent, created }];
+    return [{ hit, text, note, prefix, pinned, handover, mirror, recent, created }];
   }).sort((a, b) => b.created - a.created);
 
   const lines: string[] = [];
@@ -70,13 +74,13 @@ export function sessionLines(hits: SessionMemory[], source: string, now = Date.n
   const texts = new Set<string>();
   function group(header: string, rows: typeof candidates, count: number, limit: number): void {
     let added = 0;
-    for (const { hit, text, handover, pinned } of rows) {
+    for (const { hit, text, note, prefix, handover, pinned } of rows) {
       const flat = text.replaceAll('\n', ' ');
       if (ids.has(hit.id) || texts.has(flat)) continue;
       ids.add(hit.id);
       texts.add(flat);
       const id = hit.id.slice(0, 8);
-      const sentence = pinned || handover ? text : text.match(/^[\s\S]*?(?:[.!?](?=\s|$)|。|\n|$)/)![0].trimEnd();
+      const sentence = pinned || handover ? text : prefix + note.match(FIRST_SENTENCE)![0].trimEnd();
       const excerpt = digestExcerpt(sentence, handover ? 1500 : limit, pinned || handover ? ` … (full: search_memory id ${id})` : '…', pinned || handover);
       const origin = (hit.source || 'unknown').replace(/[\r\n]+/g, ' ');
       if (!added) lines.push(header);

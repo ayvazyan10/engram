@@ -246,6 +246,29 @@ describe('Next.js', () => {
 });
 
 describe('incremental resolution', () => {
+  it('links imports under baseUrl without paths and keeps missing packages external', async () => {
+    write('src/users.ts', 'export function lookupUser() {}');
+    write('orders.ts', "import { lookupUser } from 'users'; function order() { lookupUser(); }");
+    write('other.ts', "import { lookupUser } from 'outside'; function other() { lookupUser(); }");
+    await map.index({ root, namespace });
+    expect(map.whoCalls({ namespace, symbol: 'lookupUser' }).callers).toEqual([]);
+
+    write('tsconfig.json', '{"compilerOptions":{"baseUrl":"src"}}');
+    await map.index({ root, namespace, files: ['tsconfig.json'] });
+    expect(map.whoCalls({ namespace, symbol: 'lookupUser' }).callers).toMatchObject([{ node: { name: 'order' } }]);
+    expect(map.impact({ namespace, target: 'src/users.ts' }).affected)
+      .toContainEqual(expect.objectContaining({ via: 'imports', node: expect.objectContaining({ path: 'orders.ts' }) }));
+  });
+
+  it('keeps an alias of the root config for a folder whose own config has only a baseUrl', async () => {
+    write('tsconfig.json', '{"compilerOptions":{"paths":{"@/*":["lib/*"]}}}');
+    write('lib/users.ts', 'export function lookupUser() {}');
+    write('app/tsconfig.json', '{"extends":"../tsconfig.json","compilerOptions":{"baseUrl":"."}}');
+    write('app/orders.ts', "import { lookupUser } from '@/users'; function order() { lookupUser(); }");
+    await map.index({ root, namespace });
+    expect(map.whoCalls({ namespace, symbol: 'lookupUser' }).callers).toMatchObject([{ node: { name: 'order' } }]);
+  });
+
   it('links rendered components, tsconfig aliases and workspace packages, but not outside packages', async () => {
     write('tsconfig.json', `{
   // "@/*" below is a pattern, not a comment

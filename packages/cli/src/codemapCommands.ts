@@ -26,7 +26,12 @@ function hookBlock(root: string, dbPath: string): string {
     (namespace ? ` ENGRAM_NAMESPACE=${shellQuote(namespace)}` : '');
   return [
     HOOK_BEGIN,
-    `(${env} ${shellQuote(process.execPath)} ${cli} map index ${shellQuote(root)}) </dev/null >/dev/null 2>&1 &`,
+    // Git replays commits in the active worktree, which can have a different git directory.
+    'if (dir=$(git rev-parse --git-dir) &&',
+    '    [ ! -d "$dir/rebase-merge" ] && [ ! -d "$dir/rebase-apply" ] &&',
+    '    [ ! -d "$dir/sequencer" ] && [ ! -f "$dir/CHERRY_PICK_HEAD" ]); then',
+    `  (${env} ${shellQuote(process.execPath)} ${cli} map index ${shellQuote(root)}) </dev/null >/dev/null 2>&1 &`,
+    'fi',
     HOOK_END,
   ].join('\n');
 }

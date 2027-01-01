@@ -107,6 +107,29 @@ describe('sessionLines', () => {
       .toBe(`Latest handover:\n[12345678 · 2026-11-21 · mcp-client] ${start.trimEnd()} … (full: search_memory id 12345678)`);
   });
 
+  it('cuts before an emoji that straddles the limit without a word break', () => {
+    for (const [tags, limit] of [['[]', 220], ['["pinned"]', 800], ['["handover"]', 1500]] as const) {
+      const prefix = '文'.repeat(limit - 1);
+      const lines = sessionLines([{ ...hit, tags, content: prefix + '😀続' }], hit.source, now);
+      expect(lines).toContain(prefix + (limit === 220 ? '…' : ' …'));
+    }
+  });
+
+  it('shows a decision past its list number or abbreviation and stops at the first sentence', () => {
+    for (const [content, expected] of [
+      ['1. Build the app\n2. Publish it', '1. Build the app'],
+      ['Decision: keep SQLite, e.g. for offline use. More details.', 'Decision: keep SQLite, e.g. for offline use.'],
+      ['We keep Node v. 22. Details.', 'We keep Node v. 22.'],
+      ['Храним в SQLite, т. е. в одном файле. Детали.', 'Храним в SQLite, т. е. в одном файле.'],
+      ['Порт занят, см. журнал. Детали.', 'Порт занят, см. журнал.'],
+      ['Port: 3000. More details.', 'Port: 3000.'],
+    ] as const) {
+      expect(sessionLines([{ ...hit, content }], hit.source, now)).toBe(decisionLine.replace(hit.content, expected));
+      expect(sessionLines([{ ...hit, name: 'Server', content }], hit.source, now))
+        .toBe(decisionLine.replace(hit.content, 'Server: ' + expected));
+    }
+  });
+
   it('shows a pinned memory with a "User:" line, but no raw transcript', () => {
     const pin = { ...hit, tags: '["pinned"]' };
     expect(sessionLines([{ ...pin, content: 'Staging login\nUser: deploy' }], hit.source, now)).toContain('User: deploy');

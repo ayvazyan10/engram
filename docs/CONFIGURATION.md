@@ -165,7 +165,7 @@ Check `dbPath` in the stats output. For each other client configured by setup, r
 
 Engram indexes modules, files, symbols, imports and calls in `codemap.db` beside the memory database. It uses tree-sitter for JavaScript and TypeScript (including JSX and TSX), Python and Bash. It also indexes Markdown headings.
 
-Rendering `<Panel />` counts as a call of `Panel`. JS/TS imports resolve by relative path and by `compilerOptions.paths` of the nearest `tsconfig.json` or `jsconfig.json` (`extends` is not followed). A name imported from a package outside the repository never matches a project symbol. For Python, that is an absolute import whose module exists under no folder of the repository. The structural index stays separate from memory search, recall, the knowledge graph and sync.
+Rendering `<Panel />` counts as a call of `Panel`. JS/TS imports resolve by relative path and by `compilerOptions.paths` and `compilerOptions.baseUrl` of the nearest `tsconfig.json` or `jsconfig.json` (`extends` is not followed). A name imported from a package outside the repository never matches a project symbol. For Python, that is an absolute import whose module exists under no folder of the repository. The structural index stays separate from memory search, recall, the knowledge graph and sync.
 
 `engram setup` sets `ENGRAM_CODEMAP=1` in new MCP entries and preserves any existing value. `engram setup --no-code-map` explicitly sets `0`. Updates and refreshes leave the setting untouched, including when absent.
 
@@ -187,7 +187,9 @@ engram map stats [path]            # code_map usage for the repo
 
 The index uses the MCP `project` namespace (git repository root or explicit `ENGRAM_NAMESPACE`) and the database directory from `ENGRAM_DB_PATH` or `dbPath`. Linked worktrees of a non-bare repository share the main checkout's map. Running `map index`, `map on` or `map off` from a linked worktree acts on that main checkout.
 
-After a commit the hook starts a background incremental scan of the entire main checkout, including tracked and non-ignored untracked files. It records the absolute paths of Node, the CLI, the memory database and the checkout, plus `ENGRAM_NAMESPACE` if set at install time. It disconnects all three standard streams and never waits for the scan. Reinstall the hook if those paths change or to upgrade an older `--files` hook.
+After a commit the hook starts a background incremental scan of the entire main checkout, including tracked and non-ignored untracked files. It records the absolute paths of Node, the CLI, the memory database and the checkout, plus `ENGRAM_NAMESPACE` if set at install time. It disconnects all three standard streams and never waits for the scan.
+
+The hook skips commits while Git is rebasing or cherry-picking a series. The next ordinary commit or enabled MCP session refreshes the map. Run `engram map index` for an immediate refresh. Run `engram map hook install` again to update an older hook or if the recorded paths change.
 
 Engram edits only hooks inside the repository's git common directory. An existing `post-commit` must be a regular file with a sh, bash, dash or zsh shebang, optionally through `/usr/bin/env`. Engram appends its marked block and adds execute bits. An earlier exit in the script can prevent the block from running. Shared directories, symlinks to hook files and incompatible scripts stay untouched. In those cases `map hook install` reports an error and `map on` still indexes and explains why it skipped installation.
 

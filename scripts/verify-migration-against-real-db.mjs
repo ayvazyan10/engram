@@ -159,7 +159,7 @@ function sampleMemories(dbFile, limit = 20) {
       columns.includes(name) ? name : `NULL AS ${name}`);
     return db
       .prepare(
-        `SELECT id, content, embedding, ${optional.join(', ')}, created_at, updated_at
+        `SELECT id, content, embedding, ${optional.join(', ')}, created_at
          FROM memories ORDER BY id LIMIT ?`
       )
       .all(limit);
@@ -186,28 +186,55 @@ for (const [table, count] of Object.entries(countsBefore)) {
 const sampleBefore = sampleMemories(copyPath, 20);
 console.log(`[info] Sampled ${sampleBefore.length} memories rows for byte-comparison`);
 
-const newColumns = {
-  memories: ['device_id'],
+const checkedColumns = {
+  memories: ['device_id', 'tags', 'updated_at'],
   memory_connections: ['updated_at', 'deleted_at', 'device_id'],
   sessions: ['updated_at', 'deleted_at', 'device_id'],
 };
 const markerKey = 'sync_null_updated_at_v1';
+const protectionKey = 'untyped_events_protected_v1';
 const beforeDb = new Database(copyPath, { readonly: true });
-const hadMarker = tablesBefore.includes('local_meta') &&
-  Boolean(beforeDb.prepare('SELECT 1 FROM local_meta WHERE key = ?').get(markerKey));
+const meta = new Map(tablesBefore.includes('local_meta')
+  ? beforeDb.prepare('SELECT key, value FROM local_meta').raw().all() : []);
+const missingMarkers = [markerKey, protectionKey].filter((key) => !meta.has(key));
+let addedMeta = missingMarkers.length;
 const expectedRows = new Map();
-for (const [table, columns] of Object.entries(newColumns)) {
+for (const [table, columns] of Object.entries(checkedColumns)) {
   if (!tablesBefore.includes(table)) continue;
   const names = tableInfo(copyPath, table).map((c) => c.name);
   const projection = columns.map((column) => {
     const original = names.includes(column) ? column : 'NULL';
-    if (!hadMarker && column === 'updated_at') {
+    if (table !== 'memories' && !meta.has(markerKey) && column === 'updated_at') {
       const origin = table === 'sessions' ? 'started_at' : 'created_at';
       return `coalesce(${original}, ${origin}) AS updated_at`;
     }
     return `${original} AS ${column}`;
   });
   expectedRows.set(table, beforeDb.prepare(`SELECT id, ${projection.join(', ')} FROM ${table} ORDER BY id`).all());
+}
+
+// 0.22 protects old events once and queues them for the next push to each destination.
+if (!meta.has(protectionKey) && expectedRows.has('memories')) {
+  const device = tableInfo(copyPath, 'memories').some((c) => c.name === 'device_id') ? 'device_id' : 'NULL';
+  const changes = beforeDb.prepare(`
+    SELECT id, NULL AS device_id, json_insert(tags, '$[#]', 'protected') AS tags,
+      coalesce(CASE WHEN updated_at < created_at AND coalesce(${device}, '') IN ('', ?)
+        THEN strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+0.002 seconds') END,
+        strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds'), updated_at) AS updated_at
+    FROM memories WHERE type = 'episodic' AND archived_at IS NULL AND json_valid(tags)
+      AND coalesce(source, '') NOT IN ('claude-code', 'ollama', 'rest-api')
+      AND NOT EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(tags) THEN tags ELSE '[]' END)
+        WHERE value IN ('pinned', 'protected', 'session-summary', 'auto-stored', 'pending-distill'))
+  `).all(meta.get('device_id') ?? null);
+  if (changes.length) {
+    const byId = new Map(changes.map((row) => [row.id, row]));
+    expectedRows.set('memories', expectedRows.get('memories').map((row) => byId.get(row.id) ?? row));
+    if (tablesBefore.includes('sync_state')) {
+      for (const { id } of beforeDb.prepare('SELECT id FROM sync_state WHERE id IS NOT NULL').iterate()) {
+        if (!meta.has('sync_decay:' + id)) addedMeta++;
+      }
+    }
+  }
 }
 beforeDb.close();
 
@@ -237,9 +264,10 @@ console.log('\n=== Verifying ===');
 const tablesAfter = listTables(copyPath);
 const countsAfter = rowCounts(copyPath, tablesAfter);
 
-// 3a. The backfill marker is the only row added to an existing table.
+// 3a. FTS5 can repack its internal index when tags change.
 for (const table of tablesBefore) {
-  const expected = countsBefore[table] + Number(table === 'local_meta' && !hadMarker);
+  if (table === 'memories_fts_data' || table === 'memories_fts_idx') continue;
+  const expected = countsBefore[table] + (table === 'local_meta' ? addedMeta : 0);
   record(
     `expected row count: ${table}`,
     expected === countsAfter[table],
@@ -257,7 +285,7 @@ for (const before of sampleBefore) {
     console.log(`[FAIL]   row ${before.id} missing after migration`);
     continue;
   }
-  const fields = ['content', 'embedding_model', 'namespace', 'created_at', 'updated_at'];
+  const fields = ['content', 'embedding_model', 'namespace', 'created_at'];
   for (const field of fields) {
     if (before[field] !== after[field]) {
       sampleMismatches++;
@@ -270,14 +298,14 @@ for (const before of sampleBefore) {
   }
 }
 record(
-  `sampled rows (${sampleBefore.length}) byte-for-byte unchanged`,
+  `sampled content, embeddings, namespaces and creation dates (${sampleBefore.length}) byte-for-byte unchanged`,
   sampleMismatches === 0,
   sampleMismatches > 0 ? `${sampleMismatches} field/row mismatches` : undefined
 );
 
 // 3c. Preserve existing sync fields and verify each backfilled timestamp.
 const afterDb = new Database(copyPath, { readonly: true });
-for (const [table, columns] of Object.entries(newColumns)) {
+for (const [table, columns] of Object.entries(checkedColumns)) {
   if (!tablesAfter.includes(table)) {
     record(`table exists: ${table}`, false, 'missing entirely');
     continue;
@@ -299,9 +327,11 @@ for (const [table, columns] of Object.entries(newColumns)) {
   record(`expected sync values by row: ${table}`, mismatches === 0 && i === expected.length,
     `${mismatches} mismatches, expected ${expected.length} rows, found ${i}`);
 }
-if (!hadMarker && tablesAfter.includes('local_meta')) {
-  const marker = afterDb.prepare('SELECT value FROM local_meta WHERE key = ?').get(markerKey);
-  record('timestamp backfill marker inserted', marker?.value === '1');
+if (tablesAfter.includes('local_meta')) {
+  for (const key of missingMarkers) {
+    const marker = afterDb.prepare('SELECT value FROM local_meta WHERE key = ?').get(key);
+    record(`migration marker inserted: ${key}`, marker?.value === '1');
+  }
 }
 afterDb.close();
 

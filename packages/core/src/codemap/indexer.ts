@@ -137,9 +137,10 @@ const remap: Record<string, string[]> = {
 
 type Aliases = { dir: string; prefix: string; suffix: string; targets: string[] }[];
 
-/** `compilerOptions.paths` of every tsconfig/jsconfig, nearest folder and longest prefix first. */
+/** `compilerOptions.paths` of every tsconfig/jsconfig, nearest folder and longest prefix first, then every `baseUrl`. */
 function readAliases(root: string, listed: string[]): Aliases {
   const aliases: Aliases = [];
+  const bases: Aliases = [];
   for (const file of listed) {
     if (!configName.test(posix.basename(file)) || posix.basename(file) === 'package.json') continue;
     const text = readBytes(root, file)?.toString('utf8') ?? '';
@@ -148,22 +149,28 @@ function readAliases(root: string, listed: string[]): Aliases {
       .replace(/("(?:\\.|[^"\\])*")|\/\/.*|\/\*[\s\S]*?\*\//g, '$1')
       .replace(/("(?:\\.|[^"\\])*")|,(?=\s*[}\]])/g, '$1');
     try {
-      const { baseUrl = '.', paths = {} } = JSON.parse(json).compilerOptions ?? {};
+      const { baseUrl, paths = {} } = JSON.parse(json).compilerOptions ?? {};
       const dir = posix.dirname(file);
+      const scope = dir === '.' ? '' : dir + '/';
       for (const [pattern, targets] of Object.entries(paths as Record<string, string[]>)) {
         const [prefix, suffix] = pattern.split('*');
         aliases.push({
-          dir: dir === '.' ? '' : dir + '/',
+          dir: scope,
           prefix: prefix!,
           suffix: suffix ?? '\0', // no star: the whole specifier must match
-          targets: targets.map((target) => posix.join(dir, baseUrl, target)),
+          targets: targets.map((target) => posix.join(dir, baseUrl ?? '.', target)),
         });
+      }
+      if (typeof baseUrl === 'string') {
+        bases.push({ dir: scope, prefix: '', suffix: '', targets: [posix.join(dir, baseUrl, '*')] });
       }
     } catch {
       // A config we cannot read only costs its aliases.
     }
   }
-  return aliases.sort((a, b) => b.dir.length - a.dir.length || b.prefix.length - a.prefix.length);
+  aliases.sort((a, b) => b.dir.length - a.dir.length || b.prefix.length - a.prefix.length);
+  // A base URL matches every name, so it must not hide an alias of a config further up.
+  return [...aliases, ...bases.sort((a, b) => b.dir.length - a.dir.length)];
 }
 
 /** Repo paths an alias such as `@/lib/a` stands for in this file, without an extension. */
