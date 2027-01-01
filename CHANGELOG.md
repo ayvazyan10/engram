@@ -7,7 +7,9 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ---
 
-## [Unreleased]
+## [0.23.0] — 2027-01-01
+
+Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.23.0. `@engram-ai-memory/vis` stays at 0.5.1. Private workspace versions unchanged.
 
 Engram has a new search model that finds more. In our test with 92 questions, the right memory was among the first ten for 60 of them, and for 35 with the earlier model. Your existing store keeps its model after the update. Nothing is re-embedded.
 
