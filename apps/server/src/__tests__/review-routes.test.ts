@@ -121,6 +121,21 @@ describe('Review API', () => {
     }
   });
 
+  it('goes by that limit at once when another program moved the store to another model', async () => {
+    const model = brain.getEmbeddingModel();
+    const embedding = packFP16(new Float32Array(384).fill(0.05));
+    memory('a', { embedding, embeddingDim: 384, embeddingModel: model }); memory('b', { content: 'other words' });
+    edge('close', 'a', 'b', { strength: 0.9 });
+    const duplicates = async () => (await get('/api/review/summary')).json().duplicates;
+    expect(await duplicates()).toBe(0);
+    getDb().update(schema.memories).set({ embeddingModel: DEFAULT_MODEL_ID, updatedAt: '2099-01-01T00:00:00.000Z' }).where(eq(schema.memories.id, 'a')).run();
+    try {
+      expect(await duplicates()).toBe(1);
+    } finally {
+      switchEmbeddingModel(model);
+    }
+  });
+
   it('lists as duplicates what is alike now, not what was when it was stored (A2-10)', async () => {
     const vector = (angle: number) => ({ embedding: packFP16(Float32Array.from({ length: 384 }, (_, i) => i === 0 ? Math.cos(angle) : i === 1 ? Math.sin(angle) : 0)),
       embeddingDim: 384, embeddingModel: 'one' });

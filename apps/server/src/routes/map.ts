@@ -38,6 +38,7 @@ interface CachedMap {
 }
 
 async function snapshot(scope: Scope): Promise<Snapshot> {
+  await brain.syncIndexFromStore(); // Another program may have moved the store to another model.
   const db = getDb();
   const conditions = [isNull(schema.memories.archivedAt)];
   if (scope.namespace !== undefined) conditions.push(eq(schema.memories.namespace, scope.namespace));

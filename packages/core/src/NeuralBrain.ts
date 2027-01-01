@@ -2295,6 +2295,7 @@ export class NeuralBrain {
    */
   async embeddingStatus(): Promise<EmbeddingStatus> {
     this.assertInitialized();
+    await this.syncIndexFromStore(); // Another program may have moved the store to another model.
     const db = getDb();
     const currentModel = getEmbeddingModelId();
 
@@ -2354,6 +2355,8 @@ export class NeuralBrain {
     onProgress?: (progress: ReEmbedProgress) => void,
   ): Promise<ReEmbedProgress> {
     this.assertInitialized();
+    // Otherwise this takes the rows back to the model that another program moved them away from.
+    await this.syncIndexFromStore();
     this.reEmbedding = true;
     try {
       return await this.reEmbedRows(onlyStale, batchSize, onProgress);
@@ -2804,6 +2807,7 @@ export class NeuralBrain {
   /** Force a full index rebuild from the database (discards cached index). */
   async rebuildIndex(): Promise<IndexStatus> {
     this.assertInitialized();
+    await this.syncIndexFromStore(); // For the model, which another program may have changed.
     const start = Date.now();
     const db = getDb();
 

@@ -132,6 +132,17 @@ describe('switchStoredModel', () => {
     expect((await brain.search('trains twice')).map((hit) => hit.content)).toEqual(['Trains leave twice a day']);
   });
 
+  it.each(['embeddingStatus', 'reEmbed', 'rebuildIndex'] as const)('is followed by a process whose next call is %s', async (call) => {
+    const brain = await oldStore();
+    await switchTo(NEW);
+    const result = await brain[call]();
+    expect(result).toMatchObject({
+      embeddingStatus: { currentModel: NEW, staleCount: 0, needsReEmbed: false }, reEmbed: { total: 0 }, rebuildIndex: { entryCount: 4 },
+    }[call]);
+    expect(models()).toEqual([NEW]);
+    expect((await brain.search('kettle water')).map((hit) => hit.content)).toEqual([TEXTS[0]]);
+  });
+
   it('does not bring old vectors back from the saved index file', async () => {
     const brain = await oldStore();
     brain.saveIndex();

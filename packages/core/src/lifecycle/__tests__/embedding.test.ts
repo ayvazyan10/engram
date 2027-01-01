@@ -188,6 +188,8 @@ describe('Embedding — backfill', () => {
 
   it('tags legacy memories with the model of that time, so that a stale-only re-embed still repairs them', async () => {
     const { memory } = await brain.store({ content: 'Legacy backfill test' });
+    // Most memories decide which model is searched with.
+    for (const content of ['The kettle boils water', 'Trains leave every hour']) await brain.store({ content });
 
     // Remove the model ID to simulate legacy
     const db = getDb();

@@ -64,6 +64,7 @@ export function reviewReader() {
     if (scope.global === 'true' && brain.getNamespaceMode() === 'isolated') {
       throw Object.assign(new Error('global access is not allowed in isolated mode'), { statusCode: 400 });
     }
+    await brain.syncIndexFromStore(); // Another program may have moved the store to another model, with another limit.
     const db = getDb();
     const duplicate = similarityLimits().nearDuplicate;
     const conditions = [isNull(schema.memories.archivedAt)];

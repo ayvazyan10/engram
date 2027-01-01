@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import os from 'node:os';
 import path from 'node:path';
-import { DecayEngine, getDb, packFP16, schema } from '@engram-ai-memory/core';
+import { DecayEngine, DEFAULT_MODEL_ID, getDb, packFP16, schema, switchEmbeddingModel } from '@engram-ai-memory/core';
 import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { MapPayload } from '../routes/map.js';
@@ -72,6 +72,18 @@ function seed(count: number, offset = 0, namespace: string | null = null, dimens
 }
 
 describe('Atlas map routes', () => {
+  it('follows another program that moved the store to another embedding model', async () => {
+    const model = brain.getEmbeddingModel();
+    seed(40);
+    expect(await ready()).toMatchObject({ method: 'pca2+knn', embeddingModel: model });
+    getDb().update(schema.memories).set({ embeddingModel: DEFAULT_MODEL_ID, updatedAt: '2099-01-01T00:00:00.000Z' }).run();
+    try {
+      expect(await ready()).toMatchObject({ method: 'pca2+knn', embeddingModel: DEFAULT_MODEL_ID });
+    } finally {
+      switchEmbeddingModel(model);
+    }
+  });
+
   it('names a memory whose concept was cleared, and calls only lasting protection protected (D-22, D-11)', async () => {
     seed(3);
     const now = new Date().toISOString();
