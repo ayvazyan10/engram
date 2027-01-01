@@ -1,6 +1,8 @@
 /**
- * The list in the right column: recent memories, search results, regions. Its
- * place in the window is frame.css; on a phone it is a sheet over the map.
+ * The right column: its head, tabs, scrolling body and foot, which the list,
+ * the open memory and the answer share, and the list itself (recent memories,
+ * search results, regions, the days picked). Its place in the window is
+ * frame.css; on a phone it is a sheet over the map.
  */
 
 .mp-sheet {
@@ -8,10 +10,6 @@
   inset: 0;
   display: flex;
   flex-direction: column;
-}
-
-.mp-grab {
-  display: none;
 }
 
 .mp-head {
@@ -61,18 +59,138 @@
   transition: opacity var(--dur-hover) linear;
 }
 
-/* A folded machine stream: one line, opens to its rows. */
-.mp-group {
+.at-shell .mp-body:focus-visible {
+  outline-offset: -2px;
+}
+
+/* The current row of an answer shows where the keys are. */
+.at-shell .mp-body:has([data-current]):focus-visible {
+  outline: none;
+}
+
+.mp-tabs {
+  flex: none;
+  display: flex;
+  gap: 18px;
+  height: 40px;
+  padding: 0 16px;
   border-bottom: 1px solid var(--rule);
 }
 
+.mp-tabs button {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: var(--w-control) var(--t-base) var(--font);
+  cursor: pointer;
+}
+
+.mp-tabs button:is(:hover, [aria-pressed="true"], [aria-selected="true"]) {
+  color: var(--ink);
+}
+
+.mp-tabs button:is([aria-pressed="true"], [aria-selected="true"])::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: var(--ink);
+}
+
+.mp-foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--rule);
+}
+
+.mp-foot p {
+  flex: 1 0 100%;
+  margin: 0;
+  color: var(--ink-2);
+  font: var(--w-quiet) var(--t-small) var(--font);
+}
+
+.mp-foot .at-btn {
+  flex: 1 1 auto;
+  justify-content: center;
+  min-height: 32px;
+  padding: 0 8px;
+}
+
+/* There is more under the edge: a fade with two words, gone at the end. */
+.mp-cue {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  height: 52px;
+  margin-top: -52px;
+  padding: 0 14px 4px;
+  background: linear-gradient(transparent, var(--surface) 60%);
+  color: var(--ink);
+  font: var(--w-control) var(--t-small) var(--font);
+  pointer-events: none;
+  opacity: 0;
+}
+
+.mp-cue[data-more] {
+  opacity: 1;
+}
+
+.mp-cue span::after {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin: 0 1px 3px 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+
+.mp-end {
+  display: block;
+  height: 1px;
+}
+
+/* What was stored on the days picked on the strip. */
+.mp-head .mp-days {
+  display: flex;
+  gap: 14px;
+  margin-top: 6px;
+}
+
+.mp-days :is(a, button) {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: var(--w-control) var(--t-base) var(--font);
+  text-decoration: underline;
+  text-decoration-color: var(--contour);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.mp-days :is(a, button):hover {
+  text-decoration-color: currentColor;
+}
+
+/* A folded machine stream: one line, opens to its rows. */
 .mp-group > button {
   box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 11px 14px 12px 16px;
+  padding: 8px 14px 8px 16px;
   border: 0;
   background: transparent;
   color: var(--ink);
@@ -83,7 +201,7 @@
 }
 
 .mp-group > button:hover {
-  background: var(--wash);
+  background: var(--wash-2);
 }
 
 .mp-group > button:focus-visible {
@@ -93,7 +211,7 @@
 .mp-group > button > svg {
   flex: none;
   margin-left: auto;
-  color: var(--ink-3);
+  color: var(--ink-2);
   transition: transform var(--dur-in) var(--ease-out);
 }
 
@@ -112,7 +230,7 @@
 .mp-group-t small {
   display: block;
   margin-top: 2px;
-  color: var(--ink-3);
+  color: var(--ink-2);
   font: var(--w-quiet) var(--t-small) var(--font);
 }
 
@@ -136,17 +254,12 @@
 }
 
 .mp-group-rows {
-  border-top: 1px solid var(--rule);
   background: var(--paper);
   animation: mp-open var(--dur-in) var(--ease-out);
 }
 
 .mp-group-rows .mm-row {
   padding-left: 30px;
-}
-
-.mp-group-rows .mm-row:last-child {
-  border-bottom: 0;
 }
 
 @keyframes mp-open {
@@ -157,8 +270,9 @@
 }
 
 .mp-weak {
-  padding: 16px 16px 10px;
-  border-bottom: 1px solid var(--rule);
+  margin-top: 8px;
+  padding: 12px 16px 6px;
+  border-top: 1px solid var(--rule);
 }
 
 .mp-weak h3 {
@@ -169,12 +283,14 @@
 
 .mp-weak p {
   margin: 3px 0 0;
-  color: var(--ink-3);
+  color: var(--ink-2);
   font: var(--w-quiet) var(--t-small) var(--font);
 }
 
 .mp-recall {
-  padding: 16px 16px 24px;
+  margin-top: 8px;
+  padding: 14px 16px 24px;
+  border-top: 1px solid var(--rule);
 }
 
 .mp-recall p {
@@ -207,7 +323,7 @@
   gap: var(--s-3);
   padding: 8px 10px 16px 16px;
   font-variant-numeric: tabular-nums;
-  color: var(--ink-3);
+  color: var(--ink-2);
   font: var(--w-quiet) var(--t-small) var(--font);
 }
 
@@ -215,48 +331,18 @@
   margin: 0;
 }
 
-/* ─── List modes, regions ────────────────────────────────────────────────── */
-
-.mp-panels {
-  display: inline-flex;
-  gap: 2px;
-  margin-top: 12px;
-  padding: 3px;
-  border-radius: 8px;
-  background: var(--wash);
-}
-
-.mp-panels button {
-  min-height: 30px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ink-2);
-  cursor: pointer;
-  font: var(--w-name) var(--t-base) var(--font);
-}
-
-.mp-panels button:hover {
-  color: var(--ink);
-}
-
-.mp-panels button[aria-pressed="true"] {
-  background: var(--raised);
-  color: var(--ink);
-}
+/* ─── Regions ────────────────────────────────────────────────────────────── */
 
 .mp-body .mm-row[data-hover] {
-  background: var(--wash);
+  background: var(--wash-2);
 }
 
 .mp-region {
   box-sizing: border-box;
   display: block;
   width: 100%;
-  padding: 13px 16px 12px;
+  padding: 9px 16px;
   border: 0;
-  border-bottom: 1px solid var(--rule);
   background: transparent;
   color: var(--ink);
   text-align: left;
@@ -266,7 +352,7 @@
 }
 
 .mp-region:hover {
-  background: var(--wash);
+  background: var(--wash-2);
 }
 
 .mp-region:focus-visible {
@@ -285,7 +371,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: var(--w-control) var(--t-head) var(--font);
+  font: var(--w-control) var(--t-base) var(--font);
 }
 
 .mp-region-h b {
@@ -297,8 +383,8 @@
 .mp-region-bar {
   display: flex;
   gap: 2px;
-  height: 6px;
-  margin: 8px 0 6px;
+  height: 4px;
+  margin: 5px 0;
 }
 
 .mp-region-bar i {
@@ -313,7 +399,8 @@
 }
 
 .mp-region .mm-row-m {
-  margin-top: 0;
+  flex-wrap: wrap;
+  font: var(--w-quiet) var(--t-small) var(--font);
 }
 
 .mp-rd-h {
@@ -325,7 +412,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  margin: 0 0 6px -8px;
+  margin: 0 0 8px -4px;
 }
 
 .mp-rd-title {
@@ -370,11 +457,12 @@
 .mp-rename input {
   min-height: 38px;
   padding: 0 10px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--edge-well);
   border-radius: var(--r-control);
-  background: var(--raised);
+  background: var(--well);
+  box-shadow: var(--cut);
   color: var(--ink);
-  font: var(--w-quiet) var(--t-head) var(--font);
+  font: var(--w-quiet) var(--t-control) var(--font);
 }
 
 .mp-rename span {
@@ -389,8 +477,13 @@
   margin: 0;
 }
 
+.mp-rd-h .mm-tags {
+  margin-top: 10px;
+}
+
 .mp-rd-types {
-  padding: 14px 16px 8px;
+  margin-bottom: 4px;
+  padding: 12px 16px 6px;
   border-bottom: 1px solid var(--rule);
 }
 
@@ -455,7 +548,7 @@ p.mp-more {
     background: var(--surface);
     border-top: 1px solid var(--edge-control);
     border-radius: 14px 14px 0 0;
-    box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.3);
+    box-shadow: var(--shadow);
     transition: height var(--dur-in) var(--ease-out);
     pointer-events: auto;
   }
@@ -473,7 +566,6 @@ p.mp-more {
   }
 
   .mp-grab {
-    display: block;
     flex: none;
     width: 100%;
     padding: 8px 0 6px;
@@ -518,7 +610,11 @@ p.mp-more {
     display: none;
   }
 
-  .mp-panels {
-    margin-top: 6px;
+  .mp-tabs {
+    height: 44px;
+  }
+
+  .mp-sheet .mp-foot kbd {
+    display: none;
   }
 }

@@ -1,8 +1,11 @@
 import { useState, useMemo } from 'react';
 import type { MapNode, MapRegion } from '../../lib/api.js';
+import { useMemoryStore } from '../../store/memoryStore.js';
 import { useNeuralStore } from '../../store/neuralStore.js';
+import { formatRelative } from '../../lib/dates.js';
 import { Icon } from '../../shell/icons.js';
 import { TYPE_NAME, TypeMark } from '../memory/MemoryRow.js';
+import { inSpan, spanLabel, useDays } from '../days/daysStore.js';
 import { useMapStore } from '../map/mapStore.js';
 import { namesFor, regionName } from '../map/lenses.js';
 
@@ -62,11 +65,11 @@ export default function RegionsPanel({ onRegion }: { onRegion: (id: string | nul
 function RegionDetail({ region, name, renamed, onBack }: { region: MapRegion; name: string; renamed: boolean; onBack: () => void }) {
   const model = useMapStore((s) => s.model)!;
   const rename = useMapStore((s) => s.rename);
-  const openId = useNeuralStore((s) => s.selectedNeuronId);
-  const selectNeuron = useNeuralStore((s) => s.selectNeuron);
+  const span = useDays((s) => s.span);
+  const hiddenIds = useMemoryStore((s) => s.hiddenIds);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(name);
-  const members = model.nodes.filter((n) => n.regionId === region.id);
+  const members = model.nodes.filter((n) => n.regionId === region.id && inSpan(n.createdAt, span) && !hiddenIds.has(n.id));
   const byType = TYPES.map((t) => [t, members.filter((n) => n.type === t).length] as const);
   const reflections = members.filter((n) => n.isReflection).length;
   const shown = [...members].sort((a, b) => b.importance - a.importance || b.createdAt.localeCompare(a.createdAt)).slice(0, MEMBERS_SHOWN);
@@ -145,8 +148,18 @@ function RegionDetail({ region, name, renamed, onBack }: { region: MapRegion; na
           </div>
         )}
         <p>
-          {plural(region.count, 'memory', 'memories')}, {plural(reflections, 'reflection', 'reflections')}, {plural(region.contradictions, 'contradiction', 'contradictions')}
+          {plural(members.length, 'memory', 'memories')}
+          {span && ` stored ${spanLabel(span)}`}, {plural(reflections, 'reflection', 'reflections')}, {plural(region.contradictions, 'contradiction', 'contradictions')}
         </p>
+        {region.topTags.length > 0 && (
+          <ul className="mm-tags" aria-label="Most used tags">
+            {region.topTags.map((tag) => (
+              <li key={tag} className="mm-tag">
+                {tag}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
       <div className="mp-rd-types">
         {byType.map(([type, n]) => (
@@ -163,24 +176,7 @@ function RegionDetail({ region, name, renamed, onBack }: { region: MapRegion; na
         ))}
       </div>
       {shown.map((node) => (
-        <button
-          key={node.id}
-          type="button"
-          className="mm-row"
-          data-id={node.id}
-          aria-current={node.id === openId || undefined}
-          onClick={() => selectNeuron(node.id)}
-        >
-          <TypeMark type={node.type} hollow={node.isReflection} />
-          <span className="mm-row-main">
-            <span className="mm-row-t">{node.label}</span>
-            <span className="mm-row-m">
-              <span className="at-sr">{TYPE_NAME[node.type]}.</span>
-              {node.source && <span>{node.source}</span>}
-              <span>importance {Math.round(node.importance * 100)}%</span>
-            </span>
-          </span>
-        </button>
+        <NodeRow key={node.id} node={node} detail={`importance ${Math.round(node.importance * 100)}%`} />
       ))}
       {members.length > shown.length && (
         <p className="mp-more">
@@ -188,5 +184,25 @@ function RegionDetail({ region, name, renamed, onBack }: { region: MapRegion; na
         </p>
       )}
     </div>
+  );
+}
+
+/** A memory as the map knows it, as a row of the list: its text, then where it is from. */
+export function NodeRow({ node, project, detail }: { node: MapNode; project?: string; detail?: string }) {
+  const current = useNeuralStore((s) => s.selectedNeuronId === node.id);
+  const selectNeuron = useNeuralStore((s) => s.selectNeuron);
+  return (
+    <button type="button" className="mm-row" data-id={node.id} aria-current={current || undefined} onClick={() => selectNeuron(node.id)}>
+      <TypeMark type={node.type} hollow={node.isReflection} />
+      <span className="mm-row-main">
+        <span className="mm-row-t">{node.label}</span>
+        <span className="mm-row-m">
+          <span className="at-sr">{TYPE_NAME[node.type]}.</span>
+          {project && <span>{project}</span>}
+          {node.source && <span>{node.source}</span>}
+          <span>{detail ?? formatRelative(node.createdAt)}</span>
+        </span>
+      </span>
+    </button>
   );
 }
