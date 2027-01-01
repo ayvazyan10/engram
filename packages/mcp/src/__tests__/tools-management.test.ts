@@ -99,6 +99,17 @@ describe('add_knowledge', () => {
     expect(await call('recall_context', { query, crossNamespace: true, progressive: true })).toContain(` · /code/blog] ${content}`);
     if (brain.getNamespaceMode() === 'filter') for (const m of await search({})) expect(m).not.toHaveProperty('namespace');
   });
+
+  it('reads the full text of a memory from another project by its id (CORE-2)', async () => {
+    expect(brain.getNamespaceMode()).toBe('filter');
+    const content = `The blog is published with Hugo. ${'Every page has a description. '.repeat(30)}`;
+    const { id } = JSON.parse(await call('store_memory', { content, namespace: '/code/blog' })) as { id: string };
+    const read = async (query: string, crossNamespace: boolean) => JSON.parse(await call('search_memory', { query, crossNamespace, threshold: 1 })) as { results: unknown[] };
+    for (const query of [id, id.slice(0, 8), `id ${id.slice(0, 8)}`]) {
+      expect((await read(query, true)).results).toEqual([expect.objectContaining({ id, namespace: '/code/blog', content })]);
+      expect((await read(query, false)).results).toEqual([]);
+    }
+  });
 });
 
 describe('lifecycle tools', () => {

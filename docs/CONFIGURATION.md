@@ -440,7 +440,7 @@ console.log('Model cached.');
 
 ## Memory Decay
 
-Memory decay follows an Ebbinghaus forgetting curve. Memories lose retention over time and are archived once they fall below the threshold. The MCP stdio server checks for a due sweep shortly after the brain initializes and periodically during long sessions. The REST server does the same. With [cloud sync](CLOUD-SYNC.md#3-how-sync-works), automatic sweeps wait until a sync succeeded within the last hour.
+Memory decay follows an Ebbinghaus forgetting curve. Memories lose retention over time and are archived once they fall below the threshold. The MCP stdio server checks for a due sweep shortly after the brain initializes and periodically during long sessions. The REST server does the same. With [cloud sync](CLOUD-SYNC.md#3-how-sync-works), an automatic sweep runs only right after a successful sync.
 
 Engram records each live sweep's start time in the local database. Processes sharing that database use it to decide when cleanup is due, even after a restart. A sweep in `none` mode covers all memories and counts for every namespace. Otherwise, a sweep covers only the active namespace, or only memories without a namespace if none is active. Dry runs leave the schedule unchanged.
 
@@ -454,7 +454,7 @@ Engram records each live sweep's start time in the local database. Processes sha
 | `batchSize` | `200` | Memories evaluated per batch |
 | `importanceDecayRate` | `0.01` | Daily importance reduction rate for unused memories |
 | `importanceFloor` | `0.05` | Minimum importance value after decay |
-| `decayConflictWindowMs` | `3600000` (1 hour) | Core policy window for backdating decay edits during sync conflict resolution, and the age of the last sync above which automatic sweeps wait. |
+| `decayConflictWindowMs` | `3600000` (1 hour) | Core policy window for backdating decay edits during sync conflict resolution. |
 
 Both servers read `ENGRAM_DECAY_INTERVAL` in milliseconds and `ENGRAM_DECAY_THRESHOLD` as a score from 0 to 1. Set `ENGRAM_DECAY_INTERVAL=0` to disable automatic sweeps. An enabled interval must be a whole number from 1000 to 2147483647.
 
@@ -495,6 +495,8 @@ After each live decay sweep, the engine can automatically consolidate clusters o
 Some upkeep needs an AI: extracting facts from past sessions and judging possible contradictions. While any wait, the MCP instructions tell every connected client how many there are and ask it to clear up to five after finishing your request. Nightly upkeep does the same work unattended, currently with Claude Code or Codex.
 
 At 04:30 local time, Engram goes through the projects with waiting work, busiest first. For each one it starts your Claude Code or Codex once, to review up to 15 possible contradictions and extract durable facts from up to 30 past sessions. It finishes each batch of five before requesting more and stops when the queue is empty. It starts no new project after 20 minutes and stops at 25, or earlier if a run fails. It leaves disputed memories in place and lists the conflicts for you. On Sundays it also looks for insights supported by your memories. Empty queues cost no tokens.
+
+With [cloud sync](CLOUD-SYNC.md) a run syncs before it starts and after each project, and does no work when that fails. You can enable it on several computers. They take turns: each one waits 30 minutes for every other computer whose device ID comes before its own and that wrote a memory in the last 30 days (at most two and a half hours), then syncs again and works on what is left. A run you start in a terminal does not wait. The run syncs with the address `engram cloud connect` saved. It does not know the passphrase of an encrypted sync. In that case, and when the address is set elsewhere, it relies on your running server and starts only if that synced in the last 90 seconds, or three sync intervals if you set a longer one. With `syncMode` `manual` or `off` the run neither syncs nor waits. Enable it on one computer only then.
 
 Interactive local `engram setup` asks once when it finds a client. The default is **No**. Saying yes sends session and memory text to the selected AI and spends tokens from your subscription. The client can use only Engram’s search, contradiction review and session distillation tools, plus reflection tools on Sundays. Setup with `--non-interactive` or `--npx` and `engram update` skip the question.
 

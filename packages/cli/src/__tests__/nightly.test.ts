@@ -12,6 +12,11 @@ import { registerNightlyCommands, setupNightly } from '../nightly.js';
 
 vi.mock('child_process', () => ({ spawn: vi.fn(), spawnSync: vi.fn() }));
 const question = vi.hoisted(() => vi.fn());
+const sync = vi.hoisted(() => vi.fn());
+vi.mock('@engram-ai-memory/core', async (original) => ({
+  ...await original<typeof import('@engram-ai-memory/core')>(),
+  SyncEngine: class { sync = sync; dispose = async () => {}; },
+}));
 vi.mock('node:readline/promises', () => ({ createInterface: () => ({ question, close: vi.fn() }) }));
 
 const tools = [
@@ -397,6 +402,90 @@ describe('nightly run', () => {
     const last = vi.mocked(console.log).mock.calls.at(-1)![0];
     expect(last).toContain('flag rejected');
     expect(last).not.toContain('Nothing waiting.');
+  });
+
+  describe('with cloud sync', () => {
+    const syncedAt = (at: Date) => getDb(config.dbPath).insert(schema.syncState).values({
+      id: 'cloud', deviceId: 'this-device', createdAt: at.toISOString(), lastSyncAt: at.toISOString(),
+    }).onConflictDoUpdate({ target: schema.syncState.id, set: { lastSyncAt: at.toISOString() } }).run();
+    beforeEach(() => {
+      vi.stubEnv('ENGRAM_SYNC_ENCRYPTION_KEY', undefined);
+      vi.stubEnv('ENGRAM_SYNC_ALLOW_UNENCRYPTED', undefined);
+      config.syncUrl = 'postgres://ann@localhost/memories?sslmode=disable';
+      sync.mockReset().mockResolvedValue({});
+    });
+
+    it('syncs before and after each batch, and starts nothing when that fails', async () => {
+      seed();
+      sync.mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
+      await nightly('run');
+      expect(spawn).not.toHaveBeenCalled();
+      expect(process.exitCode).toBe(1);
+      expect(fs.readFileSync(log, 'utf8')).toMatch(/agent=claude-code not run: cloud sync failed\n {2}connect ECONNREFUSED\n$/);
+
+      process.exitCode = 0;
+      answer('First', 0, () => expect(sync).toHaveBeenCalledTimes(2));
+      answer('Second', 0, () => expect(sync).toHaveBeenCalledTimes(3));
+      await nightly('run');
+      expect(sync).toHaveBeenCalledTimes(4);
+      expect(process.exitCode).toBe(0);
+
+      // What this batch stored did not reach the others, and the next one could work on an old copy.
+      answer('Third', 0, () => sync.mockRejectedValueOnce(new Error('timeout')));
+      await nightly('run');
+      expect(spawn).toHaveBeenCalledTimes(3);
+      expect(process.exitCode).toBe(1);
+      expect(fs.readFileSync(log, 'utf8')).toMatch(/Third\n {2}Cloud sync failed afterwards: timeout\n$/);
+    });
+
+    it('takes its turn after the other computers and finds their work done', async () => {
+      const db = seed();
+      syncedAt(new Date());
+      db.run("UPDATE memories SET device_id = '0', updated_at = '2999-01-01T00:00:00.000Z' WHERE id = 'h'");
+      process.stdout.isTTY = false;
+      vi.useRealTimers();
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+      const pending = nightly('run');
+      await vi.waitFor(() => expect(console.log).toHaveBeenCalledWith(expect.stringContaining('starts in 30 minutes')));
+      expect(sync).toHaveBeenCalledTimes(1);
+      sync.mockImplementationOnce(async () => {
+        getDb(config.dbPath).run("UPDATE memories SET archived_at = 'done'");
+      });
+      await vi.advanceTimersByTimeAsync(30 * 60_000);
+      await pending;
+      expect(sync).toHaveBeenCalledTimes(2);
+      expect(spawn).not.toHaveBeenCalled();
+      expect(fs.readFileSync(log, 'utf8')).toContain('Nothing waiting.');
+    });
+
+    it.each([
+      ['the passphrase', /no passphrase for the encrypted sync/],
+      ['the address', /no sync address/],
+    ])('goes by the sync of the running server when the schedule lacks %s', async (missing, reason) => {
+      if (missing === 'the address') delete config.syncUrl;
+      else sync.mockRejectedValue(new Error('end-to-end encryption enabled, but this process has no passphrase configured.'));
+      seed();
+      syncedAt(new Date(Date.now() - 100_000));
+      await nightly('run');
+      expect(fs.readFileSync(log, 'utf8')).toMatch(reason);
+      expect(spawn).not.toHaveBeenCalled();
+      config.syncInterval = 60_000; // The server syncs once a minute, so 100 seconds are recent.
+      answer();
+      answer();
+      await nightly('run');
+      expect(spawn).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not sync for the run when the user syncs by hand', async () => {
+      config.syncMode = 'manual';
+      seed();
+      syncedAt(new Date(0));
+      answer();
+      answer();
+      await nightly('run');
+      expect(spawn).toHaveBeenCalledTimes(2);
+      expect(sync).not.toHaveBeenCalled();
+    });
   });
 
   it('starts no further project after 20 minutes', async () => {

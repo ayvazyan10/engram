@@ -14,9 +14,9 @@
 import fs from 'fs';
 import { createHash } from 'crypto';
 import { setImmediate as nextTurn } from 'timers/promises';
-import { and, desc, eq, gt, gte, inArray, isNull, like, lt, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, isNull, like, lt, lte, ne, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
-import { v4 as uuidv4 } from 'uuid';
+import { v4 as uuidv4, v5 as uuidv5 } from 'uuid';
 import { assertSyncText, deleteAssembliesForMemories, releaseDatabase, getDatabaseConnection, getDb, schema, walCheckpoint } from './db/index.js';
 import { resolveDbPath } from './db/adapter.js';
 import type { Memory, MemoryType, NewMemory, NewMemoryConnection, NewSession, RelationshipType } from './db/schema.js';
@@ -27,7 +27,8 @@ import {
 import { KnowledgeGraph } from './graph/KnowledgeGraph.js';
 import { contradictionStatus, insertContradictionCandidate, upsertConnections, visibleConnection } from './graph/connectionStore.js';
 import { editedAt } from './sync/conflict.js';
-import { deviceIdForWrite, getDeviceId } from './sync/deviceId.js';
+import { rescanAfterClockFault } from './sync/cursor.js';
+import { deviceIdForWrite, getDeviceId, getMirrorOrigin } from './sync/deviceId.js';
 import { EpisodicMemory } from './memory/EpisodicMemory.js';
 import { ProceduralMemory } from './memory/ProceduralMemory.js';
 import { SemanticMemory } from './memory/SemanticMemory.js';
@@ -37,7 +38,7 @@ import { namespaceScope } from './memory/namespaceScope.js';
 import { DecayEngine } from './lifecycle/DecayEngine.js';
 import type { DecaySweepResult } from './lifecycle/DecayEngine.js';
 import type { DecayPolicyConfig } from './lifecycle/DecayPolicy.js';
-import { DEFAULT_DECAY_CONFLICT_WINDOW_MS, mergePolicy } from './lifecycle/DecayPolicy.js';
+import { mergePolicy } from './lifecycle/DecayPolicy.js';
 import { readDedupThreshold, readEnvString } from './lifecycle/envConfig.js';
 import { ContradictionDetector } from './lifecycle/ContradictionDetector.js';
 import {
@@ -66,6 +67,10 @@ import type { ReflectionConfig, ReflectionTask, ReflectionType } from './reflect
 
 /** The only model of the versions that did not record one. */
 const LEGACY_MODEL_ID = 'Xenova/all-MiniLM-L6-v2';
+/** Cleanup is checked every minute, so a check finds a sync that is at most this old. */
+const SYNCED_JUST_NOW_MS = 90_000;
+/** How long a due sweep waits for a process that can sync first. */
+const SWEEP_HANDOVER_MS = 5 * 60_000;
 
 /**
  * A vector may be written only while its embedding inputs still match. Compared
@@ -458,7 +463,7 @@ export class NeuralBrain {
    * An isolated project without memories starts on the model of the other projects, or the
    * dashboard and every client that is not bound to it could not find what it stores.
    */
-  private async detectStoredEmbeddingModel(): Promise<string | undefined> {
+  private async detectStoredEmbeddingModel(ownOnly = false): Promise<string | undefined> {
     const count = (conditions: SQL[]) => getDb()
       .select({ model: schema.memories.embeddingModel, count: sql<number>`count(*)` })
       .from(schema.memories)
@@ -466,7 +471,7 @@ export class NeuralBrain {
       .groupBy(schema.memories.embeddingModel)
       .orderBy(desc(sql`count(*)`), schema.memories.embeddingModel);
     const own = await count(this.liveConditions());
-    const modelCounts = own.length > 0 ? own : await count([isNull(schema.memories.archivedAt)]);
+    const modelCounts = own.length > 0 || ownOnly ? own : await count([isNull(schema.memories.archivedAt)]);
     return modelCounts.find((row) => row.model !== null)?.model
       ?? (modelCounts.length > 0 ? LEGACY_MODEL_ID : undefined);
   }
@@ -575,9 +580,18 @@ export class NeuralBrain {
 
     const db = this.openDb();
     getDatabaseConnection().users.add(this);
+    rescanAfterClockFault(db);
     if (!readEnvString(process.env, 'ENGRAM_EMBEDDING_MODEL')) {
       const storedModel = await this.detectStoredEmbeddingModel();
       if (storedModel && storedModel !== getEmbeddingModelId()) {
+        // One model per process: switching it would leave the other brain without a single hit.
+        for (const other of getDatabaseConnection().users) {
+          const otherModel = other !== this && other instanceof NeuralBrain && await other.detectStoredEmbeddingModel(true);
+          if (!otherModel || otherModel === storedModel) continue;
+          releaseDatabase(this);
+          throw new Error(`Another brain in this process searches memories embedded with ${otherModel}, and these use ${storedModel}. `
+            + 'Shut that brain down first, use a separate process, or run re_embed on one of them.');
+        }
         switchEmbeddingModel(storedModel);
         const migrationHint = storedModel === DEFAULT_MODEL_ID ? ''
           : ` To move to ${DEFAULT_MODEL_ID}, set ENGRAM_EMBEDDING_MODEL=${DEFAULT_MODEL_ID} and run re_embed.`;
@@ -939,13 +953,14 @@ export class NeuralBrain {
     const advanced = since === null || (baseline.maxUpdatedAt !== null && baseline.maxUpdatedAt > since);
     if (!advanced && appliedIds.length === 0) return 0;
 
-    const rows = await getDb()
-      .select()
-      .from(schema.memories)
-      .where(and(...this.liveConditions(), since === null ? undefined : or(
-        advanced ? gt(schema.memories.updatedAt, since) : undefined,
-        appliedIds.length > 0 ? inArray(schema.memories.id, appliedIds) : undefined,
-      )));
+    const select = (condition?: SQL) => getDb().select().from(schema.memories).where(and(...this.liveConditions(), condition)).all();
+    const rows = since === null ? select() : advanced ? select(gt(schema.memories.updatedAt, since)) : [];
+    // Chunked like the added ones: a first sync applies more rows than SQLite takes variables.
+    const CHUNK = 400;
+    for (let i = 0; since !== null && i < appliedIds.length; i += CHUNK) {
+      rows.push(...select(and(inArray(schema.memories.id, appliedIds.slice(i, i + CHUNK)),
+        advanced ? lte(schema.memories.updatedAt, since) : undefined)));
+    }
 
     let refreshed = 0;
     for (const memory of rows) {
@@ -1002,7 +1017,9 @@ export class NeuralBrain {
     return results;
   }
 
-  private async storeWithEmbedding(input: StoreInput, precomputed?: { vector: Float32Array; model: string }): Promise<StoreResult> {
+  private async storeWithEmbedding(
+    input: StoreInput, precomputed?: { vector: Float32Array; model: string }, id?: string,
+  ): Promise<StoreResult> {
     this.assertInitialized();
     const dedupThreshold = readDedupThreshold(process.env);
     // Checked before anything is embedded or written. `input.importance ??
@@ -1027,8 +1044,9 @@ export class NeuralBrain {
     // No awaits before the transaction: a slow embed must not backdate the
     // memory and its auto-link edges behind another process's sync cursor.
     const now = new Date().toISOString();
+    const taken = id && db.select({ id: schema.memories.id }).from(schema.memories).where(eq(schema.memories.id, id)).get();
     const record: NewMemory = {
-      id: uuidv4(),
+      id: id && !taken ? id : uuidv4(),
       type,
       content: input.content,
       concept,
@@ -1097,11 +1115,26 @@ export class NeuralBrain {
       // Check under the insert lock so simultaneous first saves claim one row.
       if (mirror) {
         const m = schema.memories;
-        const existing = tx.select({ id: m.id }).from(m).where(and(
+        // Another computer can have its own file of this name for a project at the same path.
+        // A backup brings the mark of the computer it is from.
+        const own = getMirrorOrigin();
+        const given = input.metadata?.['claudeMemoryOrigin'];
+        const origin = typeof given === 'string' ? given : own;
+        const mark = sql<string | null>`json_extract(${m.metadata}, '$.claudeMemoryOrigin')`;
+        const existing = tx.select({ id: m.id, mark }).from(m).where(and(
           isNull(m.archivedAt), eq(m.source, source), eq(m.type, type),
           sql`${m.namespace} IS ${record.namespace}`, sql`json_extract(${m.metadata}, '$.claudeMemoryFile') = ${file}`,
-        )).get();
+          or(sql`${mark} = ${origin}`, and(sql`${mark} IS NULL`, origin === own ? undefined : eq(m.content, input.content))),
+        )).orderBy(sql`${mark} IS NULL`).get();
+        if (existing && existing.mark === null && origin === own) {
+          // Up to 0.22.1 records had no mark. The first computer that saves the file again takes them over.
+          tx.update(m).set({
+            metadata: sql`json_set(${m.metadata}, '$.claudeMemoryOrigin', ${own})`,
+            updatedAt: editedAt(m.updatedAt, now), deviceId: getDeviceId(),
+          }).where(eq(m.id, existing.id)).run();
+        }
         if (existing) return existing.id;
+        record.metadata = JSON.stringify({ ...input.metadata, claudeMemoryOrigin: origin });
       }
       record.deviceId = getDeviceId();
       for (const edge of edges) edge.deviceId = record.deviceId;
@@ -1118,8 +1151,9 @@ export class NeuralBrain {
     if (mirroredId) {
       const current = db.select().from(schema.memories).where(eq(schema.memories.id, mirroredId)).get();
       // A backup brings the file as it was then. What the hook sends has no date: the file says it now.
-      const memory = input.eventAt && current && Date.parse(statementDate(record as Memory)) < Date.parse(statementDate(current))
-        ? current : await this.updateMemory(mirroredId, { content: input.content });
+      const saidAt = input.eventAt && statementDate(record as Memory);
+      const memory = saidAt && current && Date.parse(saidAt) < Date.parse(statementDate(current))
+        ? current : await this.updateMemory(mirroredId, { content: input.content, ...(saidAt ? { saidAt } : {}) });
       return {
         memory, deduplicated: true,
         contradictions: { hasContradictions: false, contradictions: [], candidatesChecked: 0, latencyMs: 0 },
@@ -1461,15 +1495,15 @@ export class NeuralBrain {
     }, { behavior: 'immediate' });
   }
 
-  /** Resolve a full id or a unique prefix of at least eight characters. */
-  resolveMemoryId(id: string): string | undefined {
+  /** Resolve a full id or a unique prefix of at least eight characters. Only reads may pass `crossNamespace`. */
+  resolveMemoryId(id: string, crossNamespace?: boolean): string | undefined {
     this.assertInitialized();
     const match = id.length >= 8
       ? sql`substr(${schema.memories.id}, 1, ${id.length}) = ${id}`
       : eq(schema.memories.id, id);
     const matches = getDb().select({ id: schema.memories.id })
       .from(schema.memories)
-      .where(and(isNull(schema.memories.archivedAt), this.memoryScope(true), match))
+      .where(and(isNull(schema.memories.archivedAt), this.readsAcrossProjects(crossNamespace) ? undefined : this.memoryScope(true), match))
       .limit(2).all();
     return matches.length === 1 ? matches[0]!.id : undefined;
   }
@@ -1477,9 +1511,9 @@ export class NeuralBrain {
   async updateMemory(
     id: string,
     /** `redaction`: the text loses a secret and says nothing new. As a function it works out the texts from the
-     *  stored memory, again when that changes meanwhile. */
+     *  stored memory, again when that changes meanwhile. `saidAt`: the date a restored text is from, otherwise now. */
     input: Partial<Pick<StoreInput, 'content' | 'importance' | 'tags' | 'concept'>> & {
-      summary?: string; redaction?: boolean | ((memory: Memory) => { content?: string; concept?: string; summary?: string });
+      summary?: string; redaction?: boolean | ((memory: Memory) => { content?: string; concept?: string; summary?: string }); saidAt?: string;
     },
   ): Promise<Memory> {
     const resolvedId = this.resolveMemoryId(id);
@@ -1506,7 +1540,7 @@ export class NeuralBrain {
         if (!input.redaction) {
           const correctedAt = new Date().toISOString();
           updates.lastAccessedAt = correctedAt;
-          updates.metadata = withContentUpdatedAt(correctedAt);
+          updates.metadata = withContentUpdatedAt(input.saidAt ?? correctedAt);
         }
       }
       const text = memoryEmbeddingText({ ...existing, ...updates });
@@ -1663,7 +1697,7 @@ export class NeuralBrain {
   }
 
   private async consolidateEpisodes(
-    minClusterSize: number, threshold: number, olderThanIso: string | undefined, automatic: boolean,
+    minClusterSize: number, threshold: number, olderThanIso: string | undefined, automatic: boolean, sharedId = false,
   ): Promise<Memory[]> {
     this.assertInitialized();
     const db = getDb();
@@ -1673,7 +1707,9 @@ export class NeuralBrain {
     if (olderThanIso) {
       consolidateConditions.push(lt(schema.memories.createdAt, olderThanIso));
     }
-    const rows = await db.select().from(schema.memories).where(and(...consolidateConditions));
+    // In an order every synced computer shares, so that they merge the same events.
+    const rows = await db.select().from(schema.memories).where(and(...consolidateConditions))
+      .orderBy(schema.memories.createdAt, schema.memories.id);
     const kept = (m: Memory) => automatic ? this.decayEngine.isProtected(m)
       : (JSON.parse(m.tags) as string[]).some((tag) => ['pinned', 'protected', 'pending-distill'].includes(tag));
     const episodes = rows.filter((m) => !kept(m));
@@ -1729,7 +1765,7 @@ export class NeuralBrain {
       const episodeIds = [...sources.keys()];
       const newest = (date: (m: Memory) => string) => new Date(Math.max(...cluster.map((m) => Date.parse(date(m)) || 0)));
 
-      const { memory: semantic, discarded, deduplicated } = await this.store({
+      const input: StoreInput = {
         content: summary,
         type: 'semantic',
         concept,
@@ -1742,7 +1778,11 @@ export class NeuralBrain {
           .filter((tag) => !['session-summary', 'auto-stored', 'pending-distill'].includes(tag)),
         // It says nothing newer than its events did, however late they are merged and whenever they take place.
         metadata: { episodeCount: cluster.length, episodeIds, contentUpdatedAt: newest(statementDate).toISOString() },
-      });
+      };
+      // Another computer can merge the same events before it hears of this summary. With one id, sync makes them one.
+      const { memory: semantic, discarded, deduplicated } = await (sharedId
+        ? this.storeWithEmbedding(input, undefined, uuidv5(JSON.stringify([input.namespace, ...[...episodeIds].sort()]), uuidv5.URL))
+        : this.store(input));
       if (discarded || semantic.source !== 'consolidation') continue;
 
       const archivedIds = db.transaction((tx) => {
@@ -1971,39 +2011,60 @@ export class NeuralBrain {
   }
 
   /**
-   * Run a live sweep only when this scope is due, no other process claimed it
-   * and, in a synced store, a sync succeeded within the conflict window.
+   * Run a live sweep only when this scope is due and no other process claimed it.
+   *
+   * Cleanup judges by the local copy, and its writes would undo corrections, pins
+   * and uses this copy has not heard of. So a process that syncs passes `sync`:
+   * it runs first, and without its success there is no sweep.
    */
-  async runDecaySweepIfDue(): Promise<DecaySweepResult | null> {
+  async runDecaySweepIfDue(sync?: () => Promise<unknown>): Promise<DecaySweepResult | null> {
     this.assertInitialized();
-    if (!this.claimDecaySweep(true)) return null;
-    return this.performDecaySweep(false);
+    rescanAfterClockFault(this.openDb());
+    if (sync) {
+      if (!this.isDecayDue(this.getDecayPolicy(), true)) return null;
+      try {
+        await sync();
+      } catch {
+        return null; // The engine has recorded and reported it. The next check tries again.
+      }
+      this.assertInitialized();
+    }
+    if (!this.claimDecaySweep(true, sync !== undefined)) return null;
+    return this.performDecaySweep(false, true);
   }
 
-  private claimDecaySweep(onlyIfDue: boolean): boolean {
-    const all = 'decay_last_run:all';
-    const key = this.namespaceMode === 'none' ? all
+  private decayRunKey(): string {
+    return this.namespaceMode === 'none' ? 'decay_last_run:all'
       : this.activeNamespace ? `decay_last_run:namespace:${this.activeNamespace}` : 'decay_last_run:null';
+  }
+
+  private isDecayDue({ decayIntervalMs }: DecayPolicyConfig, syncs: boolean, now = Date.now()): boolean {
+    if (decayIntervalMs === 0) return false;
+    const db = this.openDb();
+    let wait = decayIntervalMs;
+    const targets = syncs ? [] : db.select({ at: schema.syncState.lastSyncAt }).from(schema.syncState).all();
+    if (targets.length > 0) {
+      // A process without sync settings leaves the sweep to one that has them, and steps in where only
+      // `engram cloud sync` syncs the store: right after it. The newest target counts, an abandoned one never syncs.
+      const age = now - Math.max(...targets.map(({ at }) => at ? Date.parse(at) : 0));
+      if (age < 0 || age >= SYNCED_JUST_NOW_MS) return false;
+      wait += SWEEP_HANDOVER_MS;
+    }
+    return db.select().from(schema.localMeta)
+      .where(inArray(schema.localMeta.key, [this.decayRunKey(), 'decay_last_run:all'])).all()
+      .every(({ value }) => {
+        const age = now - Date.parse(value);
+        return !(age >= 0 && age < wait);
+      });
+  }
+
+  private claimDecaySweep(onlyIfDue: boolean, syncs = false): boolean {
+    const key = this.decayRunKey();
     const db = this.openDb();
     const policy = db.transaction((tx) => {
       const current = this.getDecayPolicy();
       const now = Date.now();
-      if (onlyIfDue) {
-        if (current.decayIntervalMs === 0) return null;
-        const runs = tx.select().from(schema.localMeta)
-          .where(inArray(schema.localMeta.key, [key, all])).all();
-        for (const run of runs) {
-          const age = now - Date.parse(run.value);
-          if (age >= 0 && age < current.decayIntervalMs) return null;
-        }
-        // Cleanup judges by the local copy. On a device that has not synced lately
-        // that copy is old, and its writes would undo corrections, forgets and uses
-        // from other devices. The newest target counts: an abandoned one never syncs.
-        const synced = tx.select({ at: schema.syncState.lastSyncAt }).from(schema.syncState).all()
-          .map(({ at }) => at ? Date.parse(at) : 0);
-        if (synced.length > 0
-          && Math.max(...synced) < now - (current.decayConflictWindowMs || DEFAULT_DECAY_CONFLICT_WINDOW_MS)) return null;
-      }
+      if (onlyIfDue && !this.isDecayDue(current, syncs, now)) return null;
       // Commit before the asynchronous work. A failed sweep retries next interval.
       const value = new Date(now).toISOString();
       tx.insert(schema.localMeta).values({ key, value })
@@ -2015,7 +2076,7 @@ export class NeuralBrain {
     return true;
   }
 
-  private async performDecaySweep(dryRun: boolean): Promise<DecaySweepResult> {
+  private async performDecaySweep(dryRun: boolean, scheduled = false): Promise<DecaySweepResult> {
     const namespace = this.namespaceMode === 'none' ? undefined : this.activeNamespace ?? null;
     const result = await this.decayEngine.sweep(
       (id, unchanged) => {
@@ -2029,7 +2090,8 @@ export class NeuralBrain {
 
     const newIds = await this.decayEngine.autoConsolidate(
       async (minClusterSize, threshold, olderThanIso) => {
-        const consolidated = await this.consolidateEpisodes(minClusterSize, threshold, olderThanIso, true);
+        // Not for a sweep started by hand: it may run on an old copy, and must not win over a corrected summary.
+        const consolidated = await this.consolidateEpisodes(minClusterSize, threshold, olderThanIso, true, scheduled);
         return consolidated.map((m) => ({ id: m.id }));
       },
       namespace

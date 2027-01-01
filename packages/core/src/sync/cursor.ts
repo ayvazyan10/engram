@@ -11,7 +11,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { eq, or, sql } from 'drizzle-orm';
+import { eq, gt, or, sql } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import * as schema from '../db/schema.js';
 import { parseSyncUrl } from '../db/pg/connection.js';
@@ -185,6 +185,21 @@ export function clearSyncState(db: BetterSQLite3Database<typeof schema>): void {
     const key = schema.localMeta.key;
     tx.delete(schema.localMeta).where(or(sql`${key} GLOB 'sync_access*'`, sql`${key} GLOB 'sync_decay:*'`)).run();
   }, { behavior: 'immediate' });
+}
+
+/**
+ * A push time that is still to come is from a clock that ran ahead. Once that
+ * time has passed nobody can tell it from a right one, and what was edited after
+ * the clock was put right would sort below it for good. So note now that the next
+ * push looks through everything, as an outstanding decay write makes it do.
+ */
+export function rescanAfterClockFault(db: BetterSQLite3Database<typeof schema>): void {
+  const ahead = gt(schema.syncState.lastPushAt, new Date().toISOString());
+  for (const { id } of db.select({ id: schema.syncState.id }).from(schema.syncState).where(ahead).all()) {
+    const value = sql<string>`json_array('1970-01-01T00:00:00.000Z', random())`;
+    db.insert(schema.localMeta).values({ key: `sync_decay:${id}`, value })
+      .onConflictDoUpdate({ target: schema.localMeta.key, set: { value } }).run();
+  }
 }
 
 /**

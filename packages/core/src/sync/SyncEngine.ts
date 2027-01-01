@@ -32,7 +32,7 @@ import { DEFAULT_DECAY_CONFLICT_WINDOW_MS } from '../lifecycle/DecayPolicy.js';
 import type { DecayPolicyConfig } from '../lifecycle/DecayPolicy.js';
 import { getDeviceId, resetDeviceId } from './deviceId.js';
 import {
-  computeSyncId, migrateLegacySyncState, pullCursorWithOverlap, readCursor, writeCursor,
+  computeSyncId, migrateLegacySyncState, pullCursorWithOverlap, readCursor, rescanAfterClockFault, writeCursor,
 } from './cursor.js';
 import { shouldApplyPulledRow } from './conflict.js';
 import { PgSyncClient } from './PgSyncClient.js';
@@ -197,6 +197,16 @@ export class SyncEngine {
     this.intervalTimer.unref?.();
 
     this.syncAutomatically();
+  }
+
+  /** What `NeuralBrain.runDecaySweepIfDue` runs first. Undefined when this engine only syncs on request. */
+  get syncBeforeSweep(): (() => Promise<SyncResult>) | undefined {
+    if (this.config.mode !== 'auto') return undefined;
+    return async () => {
+      // The checks come every minute. After a failure they wait as long as the automatic sync does.
+      if (!this.inFlight && Date.now() < this.nextRetryAt) throw new Error('The last sync failed; the next attempt comes later.');
+      return this.sync();
+    };
   }
 
   private syncAutomatically(): void {
@@ -492,6 +502,7 @@ export class SyncEngine {
   private async doPush(skipEmbeddingModelCheck = false): Promise<SyncResult['pushed']> {
     this.currentPhase = 'push';
     const scanStartedAt = new Date().toISOString();
+    rescanAfterClockFault(this.db);
     const client = await this.ensureConnected(skipEmbeddingModelCheck);
     // Attribute legacy rows on the device that owns them, without changing
     // their edit timestamps. The server cannot determine a NULL row's owner.
@@ -505,7 +516,6 @@ export class SyncEngine {
     const storedPolicy = this.db.select().from(schema.localMeta)
       .where(eq(schema.localMeta.key, 'decay_policy')).get();
     const policy = storedPolicy ? JSON.parse(storedPolicy.value) as Partial<DecayPolicyConfig> : {};
-    const overlapMs = policy.decayConflictWindowMs ?? DEFAULT_DECAY_CONFLICT_WINDOW_MS;
     const cursor = readCursor(this.db, this.syncId);
     // A push time in the future means the clock was corrected since. Rows
     // written after that would sort below it, so scan everything once.
@@ -515,10 +525,11 @@ export class SyncEngine {
     const decay = this.db.select({ value: schema.localMeta.value,
       stamp: sql<string>`json_extract(${schema.localMeta.value}, '$[0]')`,
     }).from(schema.localMeta).where(decayKey).get();
-    const memoryOverlapMs = Math.max(overlapMs, decay && startCursor ? Date.parse(startCursor) - Date.parse(decay.stamp) : 0);
+    const overlapMs = Math.max(policy.decayConflictWindowMs ?? DEFAULT_DECAY_CONFLICT_WINDOW_MS,
+      decay && startCursor ? Date.parse(startCursor) - Date.parse(decay.stamp) : 0);
 
     const memories = await drainPushBatches(
-      (c) => selectMemoriesBatch(this.db, c, LOCAL_BATCH_SIZE, this.deviceId, memoryOverlapMs),
+      (c) => selectMemoriesBatch(this.db, c, LOCAL_BATCH_SIZE, this.deviceId, overlapMs),
       // `pushMemoriesMerging` rather than `pushMemories`: the MAX merge on
       // access bookkeeping happens server-side, and a device that wins
       // last-write-wins never pulls its own row back, so this is the only

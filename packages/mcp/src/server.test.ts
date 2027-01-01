@@ -51,11 +51,13 @@ it('defers stdio decay, retries after errors and notifies sync only for changes'
     expect(brain.getDecayPolicy()).toMatchObject({ decayIntervalMs: 1000, archiveThreshold: 0.15 });
     await vi.advanceTimersByTimeAsync(1000);
     expect(sweep).not.toHaveBeenCalled();
-    stop = scheduleDecayChecks(notify);
+    const syncFirst = vi.fn();
+    stop = scheduleDecayChecks(notify, () => syncFirst);
     await vi.advanceTimersByTimeAsync(499);
     expect(sweep).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(stderr).toHaveBeenCalledWith('[engram-mcp] decay sweep failed:', error);
+    expect(sweep).toHaveBeenCalledWith(syncFirst);
     await vi.advanceTimersByTimeAsync(1000);
     expect(sweep).toHaveBeenCalledTimes(3);
     expect(notify).not.toHaveBeenCalled();

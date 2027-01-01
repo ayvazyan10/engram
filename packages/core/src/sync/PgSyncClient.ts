@@ -200,14 +200,39 @@ function buildUpsertQuery(spec: UpsertSpec, rows: readonly unknown[][]): { text:
 }
 
 /**
+ * Every row of a statement gets the time it began, and the other devices look
+ * back five minutes only. At 80 kbit/s this much takes 100 seconds, so a page of
+ * long texts goes in several statements. A single larger row goes alone.
+ */
+const MAX_STATEMENT_BYTES = 1_000_000;
+
+function byteSize(values: readonly unknown[]): number {
+  return values.reduce<number>((sum, value) =>
+    sum + (typeof value === 'string' || Buffer.isBuffer(value) ? Buffer.byteLength(value) : 0), 0);
+}
+
+function splitBySize(rows: unknown[][]): unknown[][][] {
+  const pages: unknown[][][] = [];
+  let size = Infinity;
+  for (const row of rows) {
+    const bytes = byteSize(row);
+    size += bytes;
+    if (size > MAX_STATEMENT_BYTES) {
+      pages.push([]);
+      size = bytes;
+    }
+    pages.at(-1)!.push(row);
+  }
+  return pages;
+}
+
+/**
  * A statement that may take 30 seconds plus the time its values need on a line
- * of 80 kbit/s (10 bytes per ms). A page of long sessions is several megabytes.
+ * of 80 kbit/s (10 bytes per ms).
  */
 function timed(text: string, values: unknown[] = []): QueryConfig {
-  const bytes = values.reduce<number>((sum, value) =>
-    sum + (typeof value === 'string' || Buffer.isBuffer(value) ? Buffer.byteLength(value) : 0), 0);
   // `pg` accepts the limit per query, but its types do not list it.
-  return { text, values, query_timeout: 30_000 + bytes / 10 } as QueryConfig;
+  return { text, values, query_timeout: 30_000 + byteSize(values) / 10 } as QueryConfig;
 }
 
 // ─── pull cursor ───────────────────────────────────────────────────────────
@@ -447,26 +472,27 @@ export class PgSyncClient {
       m.createdAt, m.updatedAt, m.archivedAt, m.deviceId,
     ]);
 
-    const { text, values } = buildUpsertQuery(
-      {
-        table: 'memories',
-        columns: [...MEMORY_COLUMNS],
-        greatestColumns: ['access_count', 'last_accessed_at'],
-        returning: ['id', 'access_count', 'last_accessed_at', 'embedding_model'],
-      },
-      valueRows
-    );
-
     const model = skipEmbeddingModelCheck ? undefined : getEmbeddingModelId();
-    const result = await this.writeBatch<MergedAccessRow>(text, values, model);
-    return {
-      applied: result.rowCount ?? 0,
-      merged: result.rows.map((row) => ({
+    const pushed: PushMemoriesResult = { applied: 0, merged: [] };
+    for (const page of splitBySize(valueRows)) {
+      const { text, values } = buildUpsertQuery(
+        {
+          table: 'memories',
+          columns: [...MEMORY_COLUMNS],
+          greatestColumns: ['access_count', 'last_accessed_at'],
+          returning: ['id', 'access_count', 'last_accessed_at', 'embedding_model'],
+        },
+        page
+      );
+      const result = await this.writeBatch<MergedAccessRow>(text, values, model);
+      pushed.applied += result.rowCount ?? 0;
+      pushed.merged.push(...result.rows.map((row) => ({
         id: row.id,
         accessCount: row.access_count,
         lastAccessedAt: row.last_accessed_at,
-      })),
-    };
+      })));
+    }
+    return pushed;
   }
 
   /** Push local `memories` rows with an LWW upsert. Returns the count actually applied. */
@@ -566,13 +592,12 @@ export class PgSyncClient {
       s.deviceId,
     ]);
 
-    const { text, values } = buildUpsertQuery(
-      { table: 'sessions', columns: [...SESSION_COLUMNS] },
-      valueRows
-    );
-
-    const result = await this.writeBatch(text, values);
-    return result.rowCount ?? 0;
+    let applied = 0;
+    for (const page of splitBySize(valueRows)) {
+      const { text, values } = buildUpsertQuery({ table: 'sessions', columns: [...SESSION_COLUMNS] }, page);
+      applied += (await this.writeBatch(text, values)).rowCount ?? 0;
+    }
+    return applied;
   }
 
   // ─── pull ─────────────────────────────────────────────────────────────

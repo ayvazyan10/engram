@@ -313,14 +313,83 @@ async function startAgent(agent: Agent, args: string[], timeoutMs: number): Prom
   }
 }
 
+/** Computers that start one after the other need this long between them: a run ends after 25 minutes. */
+const START_GAP_MS = 30 * 60_000;
+
 async function run(config: EngramConfig, log: string): Promise<void> {
   const agent = config.nightlyAgent;
   if (!agent || agent === 'off') throw new Error('Nightly upkeep is disabled. Run engram nightly enable first.');
-  const { getDb, closeDb, schema } = await import('@engram-ai-memory/core');
-  const started = Date.now();
+  const { getDb, closeDb, getDeviceId, schema, NeuralBrain, SyncEngine } = await import('@engram-ai-memory/core');
   const served = new Set<string | null>();
+  let engine: InstanceType<typeof SyncEngine> | undefined;
+  // In mode manual or off this computer syncs when its user says so, and not for this run.
+  const syncs = !config.syncMode || config.syncMode === 'auto';
+  const write = (text: string) => {
+    fs.mkdirSync(path.dirname(log), { recursive: true });
+    fs.appendFileSync(log, text + '\n', { mode: 0o600 });
+    console.log(text);
+  };
+
+  /** Exchange changes with the other computers. Returns why that failed. */
+  async function sync(): Promise<string | undefined> {
+    const { syncUrl } = config;
+    if (!syncs) return undefined;
+    if (syncUrl) {
+      try {
+        if (!engine) {
+          if (new URL(syncUrl).searchParams.getAll('sslmode').at(-1) === 'disable') process.env['ENGRAM_SYNC_ALLOW_UNENCRYPTED'] = 'true';
+          // Picks the model an older store was built with, as `engram cloud sync` does.
+          const brain = new NeuralBrain({ dbPath: config.dbPath, indexPath: config.indexPath });
+          try {
+            await brain.initialize();
+          } finally {
+            brain.shutdown();
+          }
+          getDb(config.dbPath);
+          const { syncEngineOptions } = await import('./syncOptions.js');
+          engine = new SyncEngine(syncEngineOptions({ syncUrl }));
+        }
+        await engine.sync();
+        return undefined;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        // The schedule does not know the passphrase. The running server does.
+        if (process.env['ENGRAM_SYNC_ENCRYPTION_KEY'] !== undefined || !message.includes('no passphrase configured')) return message;
+      }
+    }
+    const targets = getDb(config.dbPath).select({ at: schema.syncState.lastSyncAt }).from(schema.syncState).all();
+    if (!syncUrl && targets.length === 0) return undefined;
+    // The running server syncs every 30 seconds, or at the interval set for it.
+    const recent = Math.max(90_000, 3 * (config.syncInterval ?? 0));
+    const ages = targets.map(({ at }) => at ? Date.now() - Date.parse(at) : Infinity);
+    if (ages.some((age) => age >= 0 && age < recent)) return undefined;
+    return syncUrl ? `This run has no passphrase for the encrypted sync, and no running Engram synced in the last ${recent / 1000} seconds.`
+      : `This run has no sync address, and no running Engram synced in the last ${recent / 1000} seconds. Run engram cloud connect, or engram cloud disconnect if this computer no longer syncs.`;
+  }
+
   try {
+    let failed = await sync();
     const db = getDb(config.dbPath);
+    const work = queues(db, config);
+    if (syncs && !failed && (work.sessions > 0 || work.pairs > 0) && !process.stdout.isTTY
+      && db.select().from(schema.syncState).limit(1).all().length > 0) {
+      // Every computer is scheduled for 04:30, and two that start together extract the same facts twice. They take
+      // turns in the order of their ids. The first ones are done when the next one syncs again.
+      const own = getDeviceId();
+      const earlier = db.all<{ id: string | null }>(`SELECT DISTINCT device_id AS id FROM memories
+        WHERE updated_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days')`).filter(({ id }) => id !== null && id < own).length % 6;
+      if (earlier > 0) {
+        console.log(`Other computers share these memories. This one starts in ${earlier * START_GAP_MS / 60_000} minutes.`);
+        await new Promise((resolve) => setTimeout(resolve, earlier * START_GAP_MS));
+        failed = await sync();
+      }
+    }
+    if (failed) {
+      process.exitCode = 1;
+      write(`${new Date().toISOString()} agent=${agent} not run: cloud sync failed\n  ${failed.replace(/\p{Cc}/gu, ' ')}`);
+      return;
+    }
+    const started = Date.now();
     // One batch per project, busiest first. Shared memories are visible from
     // every project, so they never need a run of their own after one.
     for (;;) {
@@ -336,6 +405,8 @@ async function run(config: EngramConfig, log: string): Promise<void> {
           result = { status: 'failed', message: err instanceof Error ? err.message : String(err) };
         }
       }
+      // The next computer, and the next project here, must see what this batch stored.
+      const unsent = waiting ? await sync() : undefined;
       const after = queues(db, config, before);
       const cleared = after.sessions < before.sessions || after.pairs < before.pairs;
       if (result.status === 'exit=0' && (cleared || !waiting)) {
@@ -350,14 +421,12 @@ async function run(config: EngramConfig, log: string): Promise<void> {
         .split(/\r?\n/).slice(0, 10).map((line) => line.replace(/\p{Cc}/gu, ' ')).join('\n  ');
       const entry = `${new Date().toISOString()} agent=${agent} project=${JSON.stringify(before.namespace ?? 'all')} `
         + `sessions=${before.sessions}->${after.sessions} pairs=${before.pairs}->${after.pairs} ${result.status}`
-        + (message ? `\n  ${message}` : '');
+        + (message ? `\n  ${message}` : '')
+        + (unsent ? `\n  Cloud sync failed afterwards: ${unsent.replace(/\p{Cc}/gu, ' ')}` : '');
       // Later projects are indented, so status shows the whole run as one entry.
-      const text = served.size ? entry.replace(/^/gm, '  ') : entry;
-      fs.mkdirSync(path.dirname(log), { recursive: true });
-      fs.appendFileSync(log, text + '\n', { mode: 0o600 });
-      console.log(text);
+      write(served.size ? entry.replace(/^/gm, '  ') : entry);
       served.add(before.namespace);
-      if (result.status !== 'exit=0') {
+      if (result.status !== 'exit=0' || unsent) {
         // A missing login or spent quota would fail for every other project too.
         process.exitCode = 1;
         break;
@@ -365,6 +434,7 @@ async function run(config: EngramConfig, log: string): Promise<void> {
       if (!waiting || before.namespace === null) break;
     }
   } finally {
+    await engine?.dispose();
     closeDb();
   }
 }

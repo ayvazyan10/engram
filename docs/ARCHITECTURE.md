@@ -119,7 +119,7 @@ const consolidated = await brain.consolidate(3, 0.6);  // episodic → semantic
 const stats = await brain.stats();
 ```
 
-A process works with one database file. Several brains may share it, for example one per namespace. The file stays open until the last of them shuts down, and `initialize()` with a different `dbPath` throws until then. A call that is still running when its own brain shuts down fails with an error. Use a separate process for a second database.
+A process works with one database file. Several brains may share it, for example one per namespace. The file stays open until the last of them shuts down, and `initialize()` with a different `dbPath` throws until then. All brains of a process also share one embedding model: opening an isolated project whose memories use another model than an open brain throws. A call that is still running when its own brain shuts down fails with an error. Use a separate process for a second database.
 
 Search defaults to a cosine threshold of 0.45. Hybrid keyword matches can score below it. Recall uses 0.3 by default.
 
@@ -134,7 +134,7 @@ Search defaults to a cosine threshold of 0.45. Hybrid keyword matches can score 
 
 ### Memory consolidation
 
-`brain.consolidate(minClusterSize, threshold)` merges clusters of similar episodic memories into semantic summaries — like sleep consolidation in the human brain. A summary tells the whole events in the order they happened, each with its name; of events with the same text only the last one stays, so the state told last is the one that holds. Original episodes are archived (soft-deleted). Memories tagged `pinned`, `protected` or `pending-distill`, and clusters whose text would exceed 500 characters, stay as they are. Available via `POST /api/consolidate`.
+`brain.consolidate(minClusterSize, threshold)` merges clusters of similar episodic memories into semantic summaries — like sleep consolidation in the human brain. A summary tells the whole events in the order they happened, each with its name; of events with the same text only the last one stays, so the state told last is the one that holds. Original episodes are archived (soft-deleted). Memories tagged `pinned`, `protected` or `pending-distill`, and clusters whose text would exceed 500 characters, stay as they are. Available via `POST /api/consolidate`. An automatic cleanup derives the ID of a summary from the namespace and the IDs of its events, so that two synced computers that merge the same events make one summary.
 
 ### Memory types
 
