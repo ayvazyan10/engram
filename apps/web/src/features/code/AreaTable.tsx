@@ -60,7 +60,7 @@ export default function AreaTable({ areas, layers, selectedId, onSelect, onOpen,
                   aria-current={area.id === selectedId ? 'true' : undefined}
                   onClick={() => onSelect(area.id)}
                   title={area.merged.length ? `Merged: ${[area.id, ...area.merged].join(' + ')}` : area.id}>
-                  {hitCount ? <mark>{area.name}</mark> : area.name}
+                  <span className="cd-n-t">{hitCount ? <mark>{area.name}</mark> : area.name}</span>
                   {pair && (
                     <span className="cd-pair" title={`Probably one feature with ${pair}`}>
                       <PairGlyph />

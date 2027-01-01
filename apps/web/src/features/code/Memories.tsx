@@ -77,7 +77,7 @@ export function MemoryLink({ memory, cited, onCite, onSymbol }: RowProps) {
         </button>
         <p className="cd-memmeta">
           <b>{TYPE_NAME[type]}</b>
-          {memory.file && <span className="cd-whole">whole file{memory.inferred ? ', inferred' : ''}</span>}
+          {memory.file && <span>whole file{memory.inferred ? ', inferred' : ''}</span>}
           {(memory.symbols ?? []).map((name) =>
             onSymbol ? (
               <button key={name} type="button" className="cd-memsym" onClick={() => onSymbol(memory, name)}>

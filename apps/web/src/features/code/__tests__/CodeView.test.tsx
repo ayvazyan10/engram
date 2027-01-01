@@ -86,23 +86,23 @@ describe('Code overview', () => {
     render(<CodeView />);
     const table = await screen.findByRole('table');
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Area', 'logic', 'ui', 'files', 'mem']);
-    expect(within(table).getByRole('button', { name: /^dev-chat\s*, probably one feature with dev-agent/ })).toHaveAttribute('aria-current', 'true');
-    expect(within(inspector()).getByText('Probably one feature with dev-agent')).toBeInTheDocument();
-    expect(within(inspector()).getByText('dev-chat calls into dev-agent 40 times.')).toBeInTheDocument();
+    expect(within(table).getByRole('button', { name: /^checkout\s*, probably one feature with billing/ })).toHaveAttribute('aria-current', 'true');
+    expect(within(inspector()).getByText('Probably one feature with billing')).toBeInTheDocument();
+    expect(within(inspector()).getByText('checkout calls into billing 40 times.')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Imports between areas' })).toHaveTextContent('1 cycle');
   });
 
   it('selects an area from the table, the matrix and the keyboard, and opens it with Enter', async () => {
     render(<CodeView />);
     const table = await screen.findByRole('table');
-    fireEvent.click(within(table).getByRole('button', { name: /^facebook/ }));
-    expect(within(inspector()).getByRole('heading', { level: 2 })).toHaveTextContent('facebook');
+    fireEvent.click(within(table).getByRole('button', { name: /^orders/ }));
+    expect(within(inspector()).getByRole('heading', { level: 2 })).toHaveTextContent('orders');
     fireEvent.keyDown(window, { key: 'j' });
-    expect(within(inspector()).getByRole('heading', { level: 2 })).toHaveTextContent('dev-chat');
-    fireEvent.click(within(screen.getByRole('region', { name: 'Imports between areas' })).getByRole('button', { name: 'dev-agent' }));
-    expect(within(inspector()).getByRole('heading', { level: 2 })).toHaveTextContent('dev-agent');
+    expect(within(inspector()).getByRole('heading', { level: 2 })).toHaveTextContent('checkout');
+    fireEvent.click(within(screen.getByRole('region', { name: 'Imports between areas' })).getByRole('button', { name: 'billing' }));
+    expect(within(inspector()).getByRole('heading', { level: 2 })).toHaveTextContent('billing');
     fireEvent.keyDown(window, { key: 'Enter' });
-    expect(useRouteStore.getState().route.params).toEqual({ area: 'dev-agent' });
+    expect(useRouteStore.getState().route.params).toEqual({ area: 'billing' });
   });
 
   it('leaves Enter to the focused button, except on the row already selected (D-14)', async () => {
@@ -111,12 +111,12 @@ describe('Code overview', () => {
     const more = within(inspector()).getAllByRole('button')[0]!;
     fireEvent.keyDown(more, { key: 'Enter' });
     expect(useRouteStore.getState().route.params).toEqual({});
-    const row = within(table).getByRole('button', { name: /^facebook/ });
+    const row = within(table).getByRole('button', { name: /^orders/ });
     fireEvent.keyDown(row, { key: 'Enter' });
     expect(useRouteStore.getState().route.params).toEqual({});
     fireEvent.click(row);
     fireEvent.keyDown(row, { key: 'Enter' });
-    expect(useRouteStore.getState().route.params).toEqual({ area: 'facebook' });
+    expect(useRouteStore.getState().route.params).toEqual({ area: 'orders' });
   });
 
   it('leaves the letter after g to the jump: g m does not merge (D-15)', async () => {
@@ -131,11 +131,11 @@ describe('Code overview', () => {
     vi.mocked(api.changeCodeAreas).mockResolvedValue(MERGED);
     render(<CodeView />);
     await screen.findByRole('table');
-    fireEvent.click(within(inspector()).getByRole('button', { name: /Merge into dev-chat/ }));
-    await waitFor(() => expect(useToasts.getState().toast?.message).toBe('Merged dev-agent into dev-chat'));
-    expect(api.changeCodeAreas).toHaveBeenCalledWith('/r/app', { action: 'merge', a: 'dev-chat', b: 'dev-agent' });
+    fireEvent.click(within(inspector()).getByRole('button', { name: /Merge into checkout/ }));
+    await waitFor(() => expect(useToasts.getState().toast?.message).toBe('Merged billing into checkout'));
+    expect(api.changeCodeAreas).toHaveBeenCalledWith('/r/app', { action: 'merge', a: 'checkout', b: 'billing' });
     expect(within(inspector()).getByText('merged')).toBeInTheDocument();
-    expect(within(inspector()).getByText('dev-chat + dev-agent')).toBeInTheDocument();
+    expect(within(inspector()).getByText('checkout + billing')).toBeInTheDocument();
   });
 
   it('keeps a pair apart with x, and says when a change fails', async () => {
@@ -144,7 +144,7 @@ describe('Code overview', () => {
     await screen.findByRole('table');
     fireEvent.keyDown(window, { key: 'x' });
     await waitFor(() => expect(useToasts.getState().toast?.message).toBe('Could not change the area: rate limited'));
-    expect(api.changeCodeAreas).toHaveBeenCalledWith('/r/app', { action: 'keep_apart', a: 'dev-chat', b: 'dev-agent' });
+    expect(api.changeCodeAreas).toHaveBeenCalledWith('/r/app', { action: 'keep_apart', a: 'checkout', b: 'billing' });
   });
 
   it('renames an area from its inspector', async () => {
@@ -153,22 +153,22 @@ describe('Code overview', () => {
     await screen.findByRole('table');
     fireEvent.keyDown(window, { key: 'r' });
     const field = within(inspector()).getByLabelText('Area name');
-    fireEvent.change(field, { target: { value: 'Dev chat' } });
+    fireEvent.change(field, { target: { value: 'Check out' } });
     fireEvent.click(within(inspector()).getByRole('button', { name: 'Save name' }));
-    await waitFor(() => expect(api.changeCodeAreas).toHaveBeenCalledWith('/r/app', { action: 'rename', a: 'dev-chat', name: 'Dev chat' }));
-    expect(useToasts.getState().toast?.message).toBe('Renamed to Dev chat');
+    await waitFor(() => expect(api.changeCodeAreas).toHaveBeenCalledWith('/r/app', { action: 'rename', a: 'checkout', name: 'Check out' }));
+    expect(useToasts.getState().toast?.message).toBe('Renamed to Check out');
   });
 
   it('marks the areas a search found, steps the rest back, and opens the best match on Enter', async () => {
-    vi.mocked(api.codeSearch).mockResolvedValue({ hits: [{ name: 'setApprovalMode', kind: 'symbol', path: PATH, line: 438, area: 'dev-agent' }], suggestions: [] });
+    vi.mocked(api.codeSearch).mockResolvedValue({ hits: [{ name: 'setApprovalMode', kind: 'symbol', path: PATH, line: 438, area: 'billing' }], suggestions: [] });
     render(<CodeView />);
     const table = await screen.findByRole('table');
     const field = screen.getByRole('searchbox', { name: 'Search code' });
     fireEvent.change(field, { target: { value: 'setApprovalMode' } });
     expect(await screen.findByText('Best match')).toBeInTheDocument();
     expect(api.codeSearch).toHaveBeenCalledWith('/r/app', 'setApprovalMode');
-    expect(within(table).getByText('dev-agent', { selector: 'mark' })).toBeInTheDocument();
-    expect(within(table).getByRole('button', { name: /^facebook/ }).closest('tr')).toHaveAttribute('data-dim', 'true');
+    expect(within(table).getByText('billing', { selector: 'mark' })).toBeInTheDocument();
+    expect(within(table).getByRole('button', { name: /^orders/ }).closest('tr')).toHaveAttribute('data-dim', 'true');
     expect(screen.getByText('1 match in 1 area. Areas without one step back.')).toBeInTheDocument();
     fireEvent.keyDown(field, { key: 'Enter' });
     expect(useRouteStore.getState().route.params).toEqual({ file: PATH, sym: 'setApprovalMode' });
@@ -177,8 +177,8 @@ describe('Code overview', () => {
   it('opens a found file as a file and a found folder as its area', async () => {
     vi.mocked(api.codeSearch).mockResolvedValue({
       hits: [
-        { name: 'http.ts', kind: 'file', path: 'lib/dev-agent/http.ts', line: null, area: 'dev-agent' },
-        { name: 'dev-agent', kind: 'module', path: 'lib/dev-agent', line: null, area: 'dev-agent' },
+        { name: 'http.ts', kind: 'file', path: 'lib/billing/http.ts', line: null, area: 'billing' },
+        { name: 'billing', kind: 'module', path: 'lib/billing', line: null, area: 'billing' },
       ],
       suggestions: [],
     });
@@ -186,27 +186,27 @@ describe('Code overview', () => {
     await screen.findByRole('table');
     const field = screen.getByRole('searchbox', { name: 'Search code' });
     fireEvent.change(field, { target: { value: 'http.ts' } });
-    expect(await screen.findByRole('link', { name: /^Open file/ })).toHaveAttribute('href', '#/code?file=lib%2Fdev-agent%2Fhttp.ts');
-    expect(screen.getByText('file in lib/dev-agent/http.ts')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /module, lib\/dev-agent/ })).toHaveAttribute('href', '#/code?area=dev-agent');
+    expect(await screen.findByRole('link', { name: /^Open file/ })).toHaveAttribute('href', '#/code?file=lib%2Fbilling%2Fhttp.ts');
+    expect(screen.getByText('file in lib/billing/http.ts')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /module, lib\/billing/ })).toHaveAttribute('href', '#/code?area=billing');
     fireEvent.keyDown(field, { key: 'Enter' });
-    expect(useRouteStore.getState().route.params).toEqual({ file: 'lib/dev-agent/http.ts' });
+    expect(useRouteStore.getState().route.params).toEqual({ file: 'lib/billing/http.ts' });
   });
 
   it('offers near names on a miss, and Escape clears the search', async () => {
     vi.mocked(api.codeSearch).mockResolvedValue({
       hits: [],
-      suggestions: [{ name: 'serve', kind: 'symbol', path: 'lib/dev-agent/http.ts', line: 215, area: 'dev-agent' }],
+      suggestions: [{ name: 'serve', kind: 'symbol', path: 'lib/billing/http.ts', line: 215, area: 'billing' }],
     });
     render(<CodeView />);
     await screen.findByRole('table');
     const field = screen.getByRole('searchbox', { name: 'Search code' });
-    fireEvent.change(field, { target: { value: 'createDevAgentServer' } });
-    expect(await screen.findByText('Nothing named createDevAgentServer')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /serve/ })).toHaveAttribute('href', '#/code?file=lib%2Fdev-agent%2Fhttp.ts&sym=serve');
-    expect(screen.getByRole('link', { name: 'Ask what my AI knows about it' })).toHaveAttribute('href', '#/recall?q=createDevAgentServer');
+    fireEvent.change(field, { target: { value: 'createBillingServer' } });
+    expect(await screen.findByText('Nothing named createBillingServer')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /serve/ })).toHaveAttribute('href', '#/code?file=lib%2Fbilling%2Fhttp.ts&sym=serve');
+    expect(screen.getByRole('link', { name: 'Ask what my AI knows about it' })).toHaveAttribute('href', '#/recall?q=createBillingServer');
     fireEvent.keyDown(field, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByText('Nothing named createDevAgentServer')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText('Nothing named createBillingServer')).not.toBeInTheDocument());
   });
 
   it('says when the search fails', async () => {
@@ -220,28 +220,28 @@ describe('Code overview', () => {
 
 describe('Code area', () => {
   it('shows the folders, the biggest folder’s files by symbols, and the chosen file', async () => {
-    go('#/code?area=dev-agent');
+    go('#/code?area=billing');
     render(<CodeView />);
-    expect(await screen.findByRole('heading', { level: 1, name: 'dev-agent' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /lib\/dev-agent\s*2/ })).toHaveAttribute('aria-current', 'true');
-    const rows = within(screen.getByRole('region', { name: 'lib/dev-agent' })).getAllByRole('row').slice(1);
+    expect(await screen.findByRole('heading', { level: 1, name: 'billing' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /lib\/billing\s*2/ })).toHaveAttribute('aria-current', 'true');
+    const rows = within(screen.getByRole('region', { name: 'lib/billing' })).getAllByRole('row').slice(1);
     expect(rows.map((r) => r.querySelector('th')?.textContent)).toEqual(['conversations.ts', 'http.ts']);
     const summary = screen.getByRole('complementary', { name: 'Selected file' });
     expect(within(summary).getByRole('heading', { level: 2 })).toHaveTextContent('conversations.ts');
     expect(await within(summary).findByText('HttpError')).toBeInTheDocument();
-    expect(within(summary).getByRole('button', { name: /Engine parity/ })).toBeInTheDocument();
+    expect(within(summary).getByRole('button', { name: /Refunds, stage 5/ })).toBeInTheDocument();
 
     fireEvent.keyDown(window, { key: 'j' });
     expect(within(summary).getByRole('heading', { level: 2 })).toHaveTextContent('http.ts');
     fireEvent.keyDown(window, { key: 'Enter' });
-    expect(useRouteStore.getState().route.params).toEqual({ file: 'lib/dev-agent/http.ts' });
+    expect(useRouteStore.getState().route.params).toEqual({ file: 'lib/billing/http.ts' });
   });
 
   it('opens another folder', async () => {
-    go('#/code?area=dev-agent');
+    go('#/code?area=billing');
     render(<CodeView />);
-    fireEvent.click(await screen.findByRole('button', { name: /lib\/dev-agent\/engines/ }));
-    expect(screen.getByRole('region', { name: 'lib/dev-agent/engines' })).toHaveTextContent('codex.ts');
+    fireEvent.click(await screen.findByRole('button', { name: /lib\/billing\/engines/ }));
+    expect(screen.getByRole('region', { name: 'lib/billing/engines' })).toHaveTextContent('codex.ts');
   });
 
   it('says an area that is not there, and a failed one', async () => {
@@ -250,20 +250,20 @@ describe('Code area', () => {
     const { unmount } = render(<CodeView />);
     expect(await screen.findByText('No such area')).toBeInTheDocument();
     unmount();
-    go('#/code?area=dev-agent');
+    go('#/code?area=billing');
     render(<CodeView />);
     expect(await screen.findByText('Could not load this area')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'dev-agent' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'billing' })).toBeInTheDocument();
   });
 
   it('undoes a merge from the area', async () => {
     vi.mocked(api.codeArea).mockResolvedValue({ ...AREA, area: MERGED.areas[1]! });
     vi.mocked(api.changeCodeAreas).mockResolvedValue(OVERVIEW);
-    go('#/code?area=dev-chat');
+    go('#/code?area=checkout');
     render(<CodeView />);
     fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
-    await waitFor(() => expect(api.changeCodeAreas).toHaveBeenCalledWith('/r/app', { action: 'unmerge', a: 'dev-chat' }));
+    await waitFor(() => expect(api.changeCodeAreas).toHaveBeenCalledWith('/r/app', { action: 'unmerge', a: 'checkout' }));
     expect(useToasts.getState().toast?.message).toBe('Merge undone');
   });
 
@@ -271,9 +271,9 @@ describe('Code area', () => {
     vi.mocked(api.codeOverview).mockResolvedValue(MERGED);
     vi.mocked(api.changeCodeAreas).mockResolvedValue(OVERVIEW);
     render(<CodeView />);
-    fireEvent.click(within(await screen.findByRole('table')).getByRole('button', { name: /^dev-chat/ }));
+    fireEvent.click(within(await screen.findByRole('table')).getByRole('button', { name: /^checkout/ }));
     fireEvent.click(within(inspector()).getByRole('button', { name: 'Undo merge' }));
-    await waitFor(() => expect(api.changeCodeAreas).toHaveBeenCalledWith('/r/app', { action: 'unmerge', a: 'dev-chat' }));
+    await waitFor(() => expect(api.changeCodeAreas).toHaveBeenCalledWith('/r/app', { action: 'unmerge', a: 'checkout' }));
     await waitFor(() => expect(useToasts.getState().toast?.message).toBe('Merge undone'));
   });
 });
@@ -295,7 +295,7 @@ describe('Code file', () => {
     expect(await screen.findByText('Who calls it')).toBeInTheDocument();
     expect(api.codeSymbol).toHaveBeenCalledWith('/r/app', PATH, 'HttpError', undefined);
     const callers = screen.getAllByRole('link', { name: /learn|serve/ }).filter((a) => a.closest('.cd-callers'));
-    expect(callers.map((a) => a.textContent)).toEqual(['1learnsame file0.9, same file', '2servelib/dev-agent/http.ts0.5, unique name']);
+    expect(callers.map((a) => a.textContent)).toEqual(['1learnsame file0.9, same file', '2servelib/billing/http.ts0.5, unique name']);
     expect(screen.getByText('one step away,', { exact: false })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /HttpError/ })).toHaveAttribute('aria-current', 'true');
     const why = screen.getByRole('complementary', { name: 'Why it is like this' });
@@ -310,15 +310,15 @@ describe('Code file', () => {
     const counts = within(why).getAllByRole('definition').map((d) => d.textContent);
     expect(counts).toEqual(['0', '1', '0', '1']);
     const elsewhere = within(why).getByRole('heading', { name: /Elsewhere in this file/ }).parentElement!;
-    expect(within(elsewhere).getByRole('button', { name: /Engine parity/ })).toBeInTheDocument();
+    expect(within(elsewhere).getByRole('button', { name: /Refunds, stage 5/ })).toBeInTheDocument();
     const whole = within(why).getByRole('heading', { name: /Whole file/ }).parentElement!;
-    expect(within(whole).getByRole('button', { name: /Dev chat voice/ })).toBeInTheDocument();
-    expect(within(whole).queryByRole('button', { name: /Engine parity/ })).not.toBeInTheDocument();
+    expect(within(whole).getByRole('button', { name: /Invoice numbers/ })).toBeInTheDocument();
+    expect(within(whole).queryByRole('button', { name: /Refunds, stage 5/ })).not.toBeInTheDocument();
 
     fireEvent.click(within(elsewhere).getByRole('button', { name: 'on learn' }));
     expect(useRouteStore.getState().route.params.sym).toBe('learn');
     const on = await within(why).findByRole('heading', { name: /On learn/ });
-    expect(within(on.parentElement!).getByRole('button', { name: /Engine parity/ })).toBeInTheDocument();
+    expect(within(on.parentElement!).getByRole('button', { name: /Refunds, stage 5/ })).toBeInTheDocument();
     expect(within(why).queryByRole('heading', { name: /Elsewhere in this file/ })).not.toBeInTheDocument();
     expect(within(why).getAllByRole('definition').map((d) => d.textContent)).toEqual(['1', '0', '0', '1']);
   });
@@ -382,7 +382,7 @@ describe('Code file', () => {
     go(`#/code?file=${encodeURIComponent(PATH)}&sym=HttpError`);
     render(<CodeView />);
     await screen.findByText('Who calls it');
-    fireEvent.click(within(screen.getByRole('complementary', { name: 'Why it is like this' })).getByRole('button', { name: /Dev chat voice/ }));
+    fireEvent.click(within(screen.getByRole('complementary', { name: 'Why it is like this' })).getByRole('button', { name: /Invoice numbers/ }));
     expect(useNeuralStore.getState().selectedNeuronId).toBe('a9438d07-1');
   });
 
@@ -408,20 +408,20 @@ describe('Code file', () => {
 });
 
 describe('Code descriptions', () => {
-  const AREA_DOES = 'Dev chat sessions, tools, permissions and page guides.';
-  const FOLDER_DOES = 'Sessions, tools and permissions for Dev chat.';
+  const AREA_DOES = 'Checkout sessions, totals and the pages around them.';
+  const FOLDER_DOES = 'Totals and refunds for the checkout.';
   const FILE_DOES = 'Owns the index, event logs, live sessions and turn scheduling.';
 
   it('says what an area does under its name in the inspector, and nothing for an area without one', async () => {
     vi.mocked(api.codeOverview).mockResolvedValue({
       ...OVERVIEW,
-      areas: OVERVIEW.areas.map((a) => (a.id === 'dev-chat' ? { ...a, description: AREA_DOES } : a)),
+      areas: OVERVIEW.areas.map((a) => (a.id === 'checkout' ? { ...a, description: AREA_DOES } : a)),
     });
     render(<CodeView />);
     const table = await screen.findByRole('table');
     const does = within(inspector()).getByText(AREA_DOES);
     expect(does).toHaveAttribute('title', AREA_DOES);
-    fireEvent.click(within(table).getByRole('button', { name: /^facebook/ }));
+    fireEvent.click(within(table).getByRole('button', { name: /^orders/ }));
     expect(within(inspector()).queryByText(AREA_DOES)).not.toBeInTheDocument();
     expect(inspector().querySelector('.cd-desc')).toBeNull();
   });
@@ -432,21 +432,21 @@ describe('Code descriptions', () => {
       area: { ...AREA.area, description: AREA_DOES },
       folders: [{ ...folder, description: FOLDER_DOES, files: folder.files.map((f) => (f.name === 'conversations.ts' ? { ...f, description: FILE_DOES } : f)) }, engines],
     });
-    go('#/code?area=dev-agent');
+    go('#/code?area=billing');
     render(<CodeView />);
-    await screen.findByRole('heading', { level: 1, name: 'dev-agent' });
+    await screen.findByRole('heading', { level: 1, name: 'billing' });
     expect(screen.getByText(AREA_DOES)).toHaveAttribute('title', AREA_DOES);
-    const sheet = screen.getByRole('region', { name: 'lib/dev-agent' });
+    const sheet = screen.getByRole('region', { name: 'lib/billing' });
     expect(within(sheet).getByText(FOLDER_DOES)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /lib\/dev-agent\s*2/ })).toHaveAttribute('title', FOLDER_DOES);
+    expect(screen.getByRole('button', { name: /lib\/billing\s*2/ })).toHaveAttribute('title', FOLDER_DOES);
     const row = within(sheet).getByText(FILE_DOES);
     expect(row).toHaveAttribute('title', FILE_DOES);
     expect(row.closest('tr')).toHaveTextContent('conversations.ts');
     const summary = screen.getByRole('complementary', { name: 'Selected file' });
     expect(within(summary).getByText(FILE_DOES)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /lib\/dev-agent\/engines/ }));
-    expect(screen.getByRole('region', { name: 'lib/dev-agent/engines' }).querySelector('.cd-desc, .cd-row-desc')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /lib\/billing\/engines/ }));
+    expect(screen.getByRole('region', { name: 'lib/billing/engines' }).querySelector('.cd-desc, .cd-row-desc')).toBeNull();
   });
 
   it('says what the file does under its name, and nothing when no doc line describes it', async () => {
@@ -477,7 +477,7 @@ describe('CodeBar', () => {
     expect(await screen.findByRole('button', { name: 'Code of other' })).toBeInTheDocument();
   });
 
-  it.each(['file=' + PATH, 'area=dev-agent'])('goes to the overview of another project picked on %s (APPS-14)', async (param) => {
+  it.each(['file=' + PATH, 'area=billing'])('goes to the overview of another project picked on %s (APPS-14)', async (param) => {
     vi.mocked(api.codeProjects).mockResolvedValue({ projects: [PROJECT, { ...PROJECT, ns: '/r/other', name: 'other' }] });
     go('#/code?' + param);
     render(<><CodeBar /><CodeView /></>);
