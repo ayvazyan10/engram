@@ -82,6 +82,9 @@ ENGRAM_EMBEDDING_MODEL=Xenova/bge-small-en-v1.5 \
 | `ENGRAM_CODEMAP` | `1` via setup, otherwise unset | Only `1` enables `code_map`, `store_memory.code_refs` and eligible project offers. `engram setup --no-code-map` sets `0`; otherwise a value already in the client's entry wins. See [Code map](#code-map). |
 | `ENGRAM_GLOBAL_RULES` | *(unset)* | Set to `0` to skip the startup refresh of the configured client’s global memory rules. |
 | `ENGRAM_SYNC_URL`, `ENGRAM_SYNC_MODE`, `ENGRAM_SYNC_INTERVAL`, `ENGRAM_SYNC_ENCRYPTION_KEY` | *(see [Cloud Sync](#cloud-sync))* | Both MCP and REST validate the sync mode and interval on startup. |
+| `ENGRAM_DECAY_INTERVAL`, `ENGRAM_DECAY_THRESHOLD`, `ENGRAM_INDEX_PATH`, `ENGRAM_HYBRID_SEARCH`, `ENGRAM_DEDUP_THRESHOLD` | *(see [API Server](#api-server-appsserver))* | Same meaning as for the REST server. The index file defaults to `{dbPath}.index`. |
+| `ENGRAM_CWD` | current directory | Set by the plugin’s hooks: the project folder for `engram-store-session` and `engram-store-memory-file`, which run from your home folder. |
+| `ENGRAM_SESSION_ENDED_AT` | current time | Set by the plugin’s and the standalone hook: time of the session’s last answer, for `engram-store-session`. |
 
 The standalone MCP server uses stdio. Point it at the REST server’s `ENGRAM_DB_PATH` to share memories. The REST server also serves Streamable HTTP at `POST /mcp` with its own brain and namespace settings. Both transports have 15 base tools, 26 with admin tools, or 16 and 27 respectively with `ENGRAM_CODEMAP=1`. With that flag, eligible stdio projects also see `code_map_setup` until the indexing offer is successfully answered.
 
@@ -123,7 +126,7 @@ The CLI reads `dbPath` and `indexPath` from `${ENGRAM_HOME}/config.json` and exp
 
 After rebuilding, `engram update` restarts a running server unless you pass `--no-restart`. On Linux it checks the server’s cgroup and verifies that the systemd service’s `MainPID` is the server or the `engram start --foreground` that started it. A match uses `systemctl --user restart <unit>` for a user service or `systemctl restart <unit>` for a system service. Engram waits for `/api/health`. If the restart fails, it reports the command to retry and leaves the service in control. Without a verified match it uses the usual stop and start sequence. The new server gets the environment of the shell that runs the update. If the running server needs an `ENGRAM_API_KEY` that this shell does not have, the update leaves it running and says so. Linux shows what the server was started with, so there this also works after a change of the port, the same goes for `ENGRAM_SYNC_ENCRYPTION_KEY`, and the update names every other `ENGRAM_*` setting the new server no longer has. On macOS and Windows the update has to ask the server, and leaves one running that does not answer. On every system it leaves a server running that syncs while neither `config.json` nor `ENGRAM_SYNC_URL` names the address, even if you turned sync off on purpose. With automatic cloud sync the update waits up to five seconds for the first sync, also of a restarted systemd service, and reports an error as an incomplete step. `engram status` and `engram doctor` show a sync that does not work as well.
 
-Local setup for Claude Code installs [five scripts across four events](INTEGRATIONS.md#auto-store-conversations-optional). SessionStart reads SQLite directly and checks the API with a one-second connection timeout. If it cannot connect, it asks Claude to tell you once that automatic recall hints are off. Memory tools still work. The other four scripts use `jq` 1.6 or newer and `curl`. Prompt recall, mirroring and code hints require the running REST API. UserPromptSubmit injects up to three distinct memories that meet both thresholds. PostToolUse mirrors project memory Markdown edits and runs a second script for Grep and eligible Bash searches. SessionEnd keeps up to 6000 characters of assistant text per session, including on `/clear`, and skips `resume`. Only a failed connection (curl exit 7) or a used-up rate limit (`429`) at the installation’s default API triggers a direct local write, because then the server saved nothing. A timeout or a different `ENGRAM_API` skips the fallback. Setup with `--npx` installs no hooks. The plugin provides three hooks.
+Local setup for Claude Code installs [five scripts across four events](INTEGRATIONS.md#auto-store-conversations-optional). SessionStart reads SQLite directly and checks the API with a one-second connection timeout. If it cannot connect, or the server refuses the API key, it asks Claude to tell you once that automatic recall hints are off. Memory tools still work. The other four scripts use `jq` 1.6 or newer and `curl`. Prompt recall, mirroring and code hints require the running REST API. UserPromptSubmit injects up to three distinct memories that meet both thresholds. PostToolUse mirrors project memory Markdown edits and runs a second script for Grep and eligible Bash searches. SessionEnd keeps up to 6000 characters of assistant text per session, including on `/clear`, and skips `resume`. Only a failed connection (curl exit 7) or a used-up rate limit (`429`) at the installation’s default API triggers a direct local write, because then the server saved nothing. A timeout or a different `ENGRAM_API` skips the fallback. Setup with `--npx` installs no hooks. The plugin provides three hooks.
 
 The prompt hook sends eligible prompts to the configured API. For code hints the scripts can also send prompt text, search patterns or matching shell commands to `POST /api/code/hint`. The local code map logs usage, including the query or path for `code_map` calls. The code index, links and usage logs stay local even when the memories themselves sync.
 
@@ -131,11 +134,14 @@ The prompt hook sends eligible prompts to the configured API. For code hints the
 
 | Path | Contents |
 |---|---|
-| `config.json` | The CLI's configuration, mode `0600`. Keys: `dbPath`, `port`, `host`, `namespace`, `namespaceMode`, `embeddingModel`, `indexPath`, `repoPath`, `syncUrl`, `syncInterval`, `syncMode`, `deviceName` |
+| `config.json` | The CLI's configuration, mode `0600`. Keys: `dbPath`, `port`, `host`, `namespace`, `namespaceMode`, `embeddingModel`, `indexPath`, `repoPath`, `syncUrl`, `syncInterval`, `syncMode`, `deviceName` (shown by `engram cloud status` and `engram cloud devices`, default the hostname) and `nightlyAgent`, which setup and `engram nightly` write and `engram configure set` refuses |
 | `engram.db` | Default database (`dbPath`), with `engram.db.index` beside it. After a [change of the search model](#move-existing-memories-to-another-model) also one `engram.db.vectors-<model>` file per model |
+| `codemap.db` | [Code map](#code-map), beside the database |
+| `version-notice.json` | Newest released version, beside the database. The MCP server and SessionStart read it from GitHub at most once a day |
 | `hooks/` | Claude Code hook scripts installed by local setup |
-| `server.pid` | PID of the detached server started by `engram start` |
+| `server.pid` | PID of the server started by `engram start`, also with `--foreground` |
 | `logs/server.log` | Detached server output |
+| `logs/nightly.log` | Results of [nightly upkeep](#nightly-upkeep) |
 | `logs/recall.log` | Local prompt hook metadata may include the project path, session ID, time, word count, shortened prompt hash, candidate ID prefixes, scores and injected matches. The log omits prompt text. Above 5 MiB the hook keeps the last 5,000 lines. |
 | `build.json` | `{ rev, builtAt }` — the git revision a build last **completed** for. `engram update` and `engram doctor` compare it against `HEAD` of the checkout, so `doctor` can report a stale build and `update` can rebuild it |
 | `repo/` | The clone `engram setup` creates (`repoPath`). `engram setup --npx` skips the clone and build |
@@ -228,7 +234,7 @@ Nodes omit `id` and `lang` and include `stale` only when true. Directory outline
 | `ENGRAM_MAX_TOKENS` | `1500` | Max tokens to inject per request, 1–32000. Invalid input warns and uses the default. |
 | `ENGRAM_MAX_BODY_BYTES` | `10485760` (10 MiB) | Positive integer ceiling on a buffered chat or generate request body. Other paths, such as model uploads, are passed through at any size. Over the limit the proxy answers `413 Payload Too Large` and destroys the socket rather than draining a body it has already refused |
 | `ENGRAM_TOOL_RETRY` | `true` | Retry a missed tool call on an eligible buffered chat request. Only the exact string `false` disables it. A failed retry preserves the first reply. |
-| `ENGRAM_UPSTREAM_TIMEOUT_MS` | `300000` | Upstream timeout in whole milliseconds, 1–2147483647. Invalid input warns and uses the default. |
+| `ENGRAM_UPSTREAM_TIMEOUT_MS` | `300000` | Deadline for chat and generate requests in whole milliseconds, 1–2147483647. For other transfers, such as model downloads, only idle time counts. Invalid input warns and uses the default. |
 
 A failure to bind exits **non-zero**. An idle process that later exits 0 reads as success to a supervisor and hides the failure. The proxy returns `403` for an untrusted Host or Origin.
 
@@ -404,13 +410,13 @@ Set this variable for directly launched MCP, REST and one-shot CLI sync. For `en
 | Model | Dimensions | Approximate size | Notes |
 |---|---|---|---|
 | `hotchpotch/bekko-embedding-v1-a25m` | 384 | ~235 MB | **Default** — multilingual |
-| `Xenova/paraphrase-multilingual-MiniLM-L12-v2` | 384 | ~118 MB quantized | Default until 0.22 — multilingual |
+| `Xenova/paraphrase-multilingual-MiniLM-L12-v2` | 384 | ~135 MB | Default until 0.22 — multilingual |
 | `Xenova/all-MiniLM-L6-v2` | 384 | — | Legacy database fallback |
 | `Xenova/all-MiniLM-L12-v2` | 384 | — | Known 384-dimensional model |
-| `Xenova/bge-small-en-v1.5` | 384 | 33 MB | BGE small, comparable quality |
-| `Xenova/bge-base-en-v1.5` | 768 | 110 MB | BGE base, higher quality |
+| `Xenova/bge-small-en-v1.5` | 384 | 33 MB | BGE small |
+| `Xenova/bge-base-en-v1.5` | 768 | 110 MB | BGE base, higher quality than BGE small |
 | `Xenova/gte-small` | 384 | 33 MB | GTE small |
-| `Xenova/gte-base` | 768 | 110 MB | GTE base, higher quality |
+| `Xenova/gte-base` | 768 | 110 MB | GTE base, higher quality than GTE small |
 
 For an unlisted model, the brain measures the width of a probe embedding before initializing the index.
 
@@ -700,7 +706,7 @@ const myPlugin: EngramPlugin = {
 
 | Hook | Context | Fires when |
 |---|---|---|
-| `onStore` | `{ memory, contradictions }` | After a memory is stored |
+| `onStore` | `{ memory, contradictions }` | After a memory is stored. `contradictions` is always 0, because possible conflicts wait for a check |
 | `onRecall` | `{ query, memoriesUsed, latencyMs, context }` | After recall completes |
 | `onForget` | `{ memoryId }` | When a memory is archived |
 | `onDecay` | `{ scannedCount, archivedCount, decayedCount, consolidatedCount, durationMs }` | After a decay sweep |
@@ -859,6 +865,6 @@ ENGRAM_DB_PATH=/data/engram.db pm2 start ecosystem.config.cjs
 
 ```bash
 pm2 status          # overview of all processes
-pm2 logs engram-api # tail API server logs
+pm2 logs engram-api # tail API server logs (`engram` with ecosystem.config.cjs)
 pm2 monit           # real-time CPU/memory dashboard
 ```

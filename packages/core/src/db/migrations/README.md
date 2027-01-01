@@ -3,18 +3,20 @@
 **Engram opens SQLite without applying the SQL files in this folder.**
 `runSqliteMigrations()` in [`../adapter.ts`](../adapter.ts) creates or upgrades
 the schema whenever an Engram process opens a SQLite connection. Developers can
-also apply the checked-in SQL explicitly with `pnpm db:migrate`.
+also apply the checked-in SQL explicitly with
+`pnpm --filter @engram-ai-memory/core db:migrate`.
 
 Two facts make that concrete, and both are worth re-checking before trusting
 anything here:
 
 - **Not published.** `packages/core/package.json` ships `files: ["dist"]`, and the
   `copy:pg-migrations` build step copies only `src/db/pg/migrations` into `dist`.
-  This folder never leaves the repo.
+  The npm package does not contain this folder. The API's Docker image does, and
+  nothing there reads it.
 - **Not applied at runtime.** `src/db/pg/migrate.ts` reads the **Postgres**
   migrations. The SQLite parity test applies this folder's SQL to its own test
-  database. CI also runs `pnpm db:generate && pnpm db:migrate` against a
-  throwaway `/tmp` file.
+  database. CI also calls `pnpm db:generate && pnpm db:migrate`, but these root
+  scripts do not reach drizzle-kit with pnpm 9: they do nothing and exit 0.
 
 ## Why the folder exists at all
 

@@ -2,7 +2,7 @@
  * PM2 process definition for running Engram in the background.
  *
  * Usage:
- *   pnpm --filter @engram-ai-memory/server build
+ *   pnpm --filter @engram-ai-memory/server... build
  *   pm2 start ecosystem.config.cjs
  *   pm2 logs engram
  *   pm2 stop engram
