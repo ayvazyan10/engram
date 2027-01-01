@@ -18,9 +18,34 @@
   font: var(--w-name) var(--t-base) var(--font);
 }
 
+.dy-head > :is(ul, button + nav) {
+  margin-left: auto;
+}
+
 .dy-over {
-  flex: 1;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dy-head button {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 20px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: var(--w-control);
+  cursor: pointer;
+}
+
+.dy-head button:hover {
+  background: var(--control-hover);
 }
 
 .dy-head ul {
@@ -58,7 +83,17 @@
   width: calc(100% - 28px);
   height: 52px;
   margin: 4px 14px 0;
-  cursor: pointer;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.dy-bars:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.dy-bars .dy-hit {
+  fill: none;
+  pointer-events: all;
 }
 
 .dy-bars rect {
@@ -70,6 +105,14 @@
 }
 
 .dy-bars rect[data-over] {
+  fill: var(--ink);
+}
+
+.dy-bars rect[data-picked="false"] {
+  fill: var(--contour);
+}
+
+.dy-bars rect[data-picked="true"] {
   fill: var(--accent);
 }
 
@@ -140,6 +183,10 @@
 @media (max-width: 1180px) {
   .dy-head ul {
     display: none;
+  }
+
+  .dy-head nav {
+    margin-left: auto;
   }
 }
 

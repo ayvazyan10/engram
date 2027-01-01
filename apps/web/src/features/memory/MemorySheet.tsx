@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { useNeuralStore } from '../../store/neuralStore.js';
 import { useMemoryStore, type MemoryRecord } from '../../store/memoryStore.js';
 import { showToast } from '../../shell/Toasts.js';
 import { Icon } from '../../shell/icons.js';
 import { api } from '../../lib/api.js';
+import { keyOf } from '../../lib/keys.js';
+import { useRouteStore } from '../../shell/routeStore.js';
+import { goTo } from '../../shell/switch/switchStore.js';
 import { asMemoryRecord } from '../../hooks/useWebSocket.js';
 import { namedText, toPlainText, toReadableText } from '../../lib/plainText.js';
 import { compareTexts, formatDateTime, formatRelative, formatShortDate, textDate } from '../../lib/dates.js';
@@ -13,6 +16,9 @@ import MemoryEdit from './MemoryEdit.js';
 import { TYPE_NAME, TypeMark, isReflection } from './MemoryRow.js';
 import { deferAction } from './deferredAction.js';
 import { loadMap, useMapStore } from '../map/mapStore.js';
+import { namesFor, regionName } from '../map/lenses.js';
+import Cue from '../list/Cue.js';
+import Grab, { useSnap } from '../list/Grab.js';
 import type { MapNode } from '../../lib/api.js';
 import './memory.css';
 
@@ -53,6 +59,12 @@ const CONTENT_FOLD = 420;
 const CONTENT_FOLDED = 400;
 const SHOWN_CONTRADICTIONS = 3;
 const SHOWN_CONNECTIONS = 6;
+/** The memories that lie closest to this one on the map. */
+const SHOWN_NEAR = 4;
+/** A name made from the text, for a memory stored without one. */
+const TITLE_MAX = 90;
+/** The importance slider rests this long before it is saved. */
+const WEIGH_PAUSE_MS = 500;
 /** The sheet's exit, in step with --dur-out. */
 const EXIT_MS = 180;
 
@@ -146,14 +158,18 @@ export default function MemorySheet() {
       const back = opener.current;
       opener.current = null;
       if (back?.isConnected) back.focus();
-      // On a page the field would swallow the page's own keys.
-      else document.querySelector<HTMLElement>('.at-shell:not([data-page]) input[aria-label="Search memories"], main')?.focus();
+      // Archived from its row: not the field, which would swallow the page's keys and Ctrl+Z, the archive's undo.
+      else document.querySelector<HTMLElement>('main')?.focus();
     }, reduced ? 0 : EXIT_MS);
     return () => clearTimeout(timer);
   }, [openId, held]);
 
   if (!shown) return null;
-  return <Sheet key={shown.id} id={shown.id} closing={shown.closing} dirty={dirty} setDirty={setDirty} held={held} />;
+  return (
+    <div className="mm-slot">
+      <Sheet key={shown.id} id={shown.id} closing={shown.closing} dirty={dirty} setDirty={setDirty} held={held} />
+    </div>
+  );
 }
 
 function Sheet({ id, closing, dirty, setDirty, held }: {
@@ -166,8 +182,14 @@ function Sheet({ id, closing, dirty, setDirty, held }: {
   held: boolean;
 }) {
   const titleId = useId();
-  const dialogRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLElement>(null);
   const editTabRef = useRef<HTMLButtonElement>(null);
+  const editRef = useRef<HTMLButtonElement>(null);
+  /** The form closed by key or button: the focus goes back to what opened it. */
+  const backToEdit = useRef(false);
+  const snap = useSnap((s) => s.snap);
+  // The lowest height shows a list, but hardly a word of a memory.
+  useEffect(() => useSnap.setState((s) => ({ snap: Math.max(1, s.snap) })), []);
   const selectNeuron = useNeuralStore((s) => s.selectNeuron);
   const listed = useMemoryStore(
     (s) => s.records.find((r) => r.id === id) ?? s.searchResults.find((r) => r.id === id) ?? s.weakerResults.find((r) => r.id === id)
@@ -176,10 +198,23 @@ function Sheet({ id, closing, dirty, setDirty, held }: {
   const [detail, setDetail] = useState<Detail>({ id, status: 'loading', node: null, links: [] });
   const [policy, setPolicy] = useState<DecayPolicy | null>(null);
   // Retention is the server's (on the map payload), not recomputed here.
-  const score = useMapStore((s) => {
-    const i = s.model?.at.get(id);
-    return i === undefined ? undefined : s.model!.nodes[i];
-  });
+  const model = useMapStore((s) => s.model);
+  const given = useMapStore((s) => s.names);
+  const score = model?.nodes[model.at.get(id) ?? -1];
+  const region = score && model?.regions.find((r) => r.id === score.regionId);
+  const names = useMemo(() => namesFor(model?.nodes ?? [], given), [model, given]);
+  const hiddenIds = useMemoryStore((s) => s.hiddenIds);
+  const near = useMemo(() => {
+    const i = model?.at.get(id);
+    if (!model || i === undefined) return [];
+    const away = (j: number) => Math.hypot(model.xs[j]! - model.xs[i]!, model.ys[j]! - model.ys[i]!);
+    return model.nodes
+      .map((node, j) => ({ node, away: away(j) }))
+      .filter(({ node }) => node.id !== id && !hiddenIds.has(node.id))
+      .sort((a, b) => a.away - b.away)
+      .slice(0, SHOWN_NEAR)
+      .map(({ node }) => node);
+  }, [model, id, hiddenIds]);
   const [chosen, setMode] = useState<'read' | 'edit'>('read');
   const mode = held ? 'edit' : chosen;
   const [expanded, setExpanded] = useState(false);
@@ -198,7 +233,7 @@ function Sheet({ id, closing, dirty, setDirty, held }: {
     // Focus moves in when the sheet opens, and stays inside when a link
     // opens another memory in its place.
     dialogRef.current?.focus();
-    const body = dialogRef.current?.querySelector('.mm-body');
+    const body = dialogRef.current?.querySelector('.mp-body');
     if (body) body.scrollTop = 0;
     let cancelled = false;
     setDetail({ id, status: 'loading', node: null, links: [] });
@@ -246,6 +281,33 @@ function Sheet({ id, closing, dirty, setDirty, held }: {
   const tags = parseTags(memory?.tags);
   const close = useCallback(() => selectNeuron(null), [selectNeuron]);
 
+  // The tabs are there only while the form is: without them the button at the foot has the focus.
+  useEffect(() => {
+    if (mode !== 'read' || !backToEdit.current) return;
+    backToEdit.current = false;
+    (editTabRef.current ?? editRef.current)?.focus();
+  }, [mode]);
+
+  const leaveEdit = () => {
+    backToEdit.current = true;
+    setMode('read');
+  };
+
+  // E and Del work while a memory is read, wherever the focus is, except in a field.
+  const keys = useRef<Record<string, (() => void) | undefined>>({});
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      if ((event.target as HTMLElement).closest?.('textarea, select, [contenteditable="true"], input:not([type="range"])')) return;
+      const run = keys.current[keyOf(event).toLowerCase()];
+      if (!run) return;
+      event.preventDefault();
+      run();
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  }, []);
+
   const keepEditing = () => {
     setMode('edit');
     selectNeuron(id);
@@ -258,14 +320,12 @@ function Sheet({ id, closing, dirty, setDirty, held }: {
     setDetail((d) => (d.node ? { ...d, node: { ...d.node, ...next } } : d));
   };
 
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key === 'Escape') {
       event.preventDefault();
       if (held) keepEditing();
-      else if (mode === 'edit') {
-        setMode('read');
-        editTabRef.current?.focus();
-      } else close();
+      else if (mode === 'edit') leaveEdit();
+      else close();
       return;
     }
     if (event.key !== 'Tab' || !dialogRef.current) return;
@@ -304,6 +364,8 @@ function Sheet({ id, closing, dirty, setDirty, held }: {
       },
     });
   };
+
+  keys.current = memory && mode === 'read' && !closing ? { e: () => setMode('edit'), delete: dirty ? undefined : archive } : {};
 
   const resolve = (link: Link, strategy: Strategy) => {
     if (!memory || !link.other) return;
@@ -381,66 +443,74 @@ function Sheet({ id, closing, dirty, setDirty, held }: {
     .filter((l) => l.relationship !== 'contradicts' && !disputed.has(l.otherId))
     .sort((a, b) => b.strength - a.strength);
   const showProject = known.some((ns) => ns !== null);
+  const named = toPlainText(memory?.concept ?? '');
+  const title = memory ? named || shorten(toPlainText(memory.content)) : 'Memory';
+  const kind = memory && [TYPE_NAME[memory.type], showProject ? projectLabel(memory.namespace, known) : null];
 
   return (
-    <div
+    <section
       ref={dialogRef}
       role="dialog"
       aria-modal="true"
-      aria-labelledby={titleId}
+      aria-labelledby={`${titleId} ${titleId}-kind`}
       tabIndex={-1}
-      className="mm-sheet"
+      className="mp-sheet mm-sheet"
       data-state={closing ? 'closing' : 'open'}
+      // The form needs the room that a phone's keyboard leaves.
+      data-snap={mode === 'edit' ? 2 : snap}
       onKeyDown={onKeyDown}
     >
-      <header className="mm-head">
+      <Grab sheet={dialogRef} label="Raise or lower the memory" />
+      <header className="mp-head mm-head">
         <div className="mm-head-row">
           {memory && <TypeMark type={memory.type} hollow={isReflection(memory)} />}
-          <h2 id={titleId}>
-            {memory ? TYPE_NAME[memory.type] : 'Memory'}
-            <span className="at-sr"> memory</span>
-          </h2>
-          {memory?.source && <span>{memory.source}</span>}
-          {memory && showProject && <span title={memory.namespace ?? undefined}>{projectLabel(memory.namespace, known)}</span>}
+          <h2 id={titleId}>{title}</h2>
           <button type="button" className="mm-icon-btn" onClick={close} aria-label="Close" title="Close (Esc)">
             <Icon name="close" size={18} />
           </button>
         </div>
-        {memory && (
-          <div className="mm-tabs" role="tablist" aria-label="Mode">
-            <button
-              type="button"
-              role="tab"
-              id={`${titleId}-read`}
-              aria-controls={`${titleId}-panel`}
-              tabIndex={mode === 'read' ? 0 : -1}
-              aria-selected={mode === 'read'}
-              onClick={() => setMode('read')}
-              onKeyDown={(e) => { if (['ArrowRight', 'ArrowLeft', 'End'].includes(e.key)) { e.preventDefault(); editTabRef.current?.focus(); } }}
-            >
-              Read
-            </button>
-            <button
-              ref={editTabRef}
-              type="button"
-              role="tab"
-              id={`${titleId}-edit`}
-              aria-controls={`${titleId}-panel`}
-              tabIndex={mode === 'edit' ? 0 : -1}
-              aria-selected={mode === 'edit'}
-              onClick={() => setMode('edit')}
-              onKeyDown={(e) => { if (['ArrowLeft', 'ArrowRight', 'Home'].includes(e.key)) { e.preventDefault(); (e.currentTarget.previousElementSibling as HTMLElement | null)?.focus(); } }}
-            >
-              Edit
-            </button>
-          </div>
+        {kind && (
+          <p id={`${titleId}-kind`} title={memory.namespace ?? undefined}>
+            {kind[0]}
+            <span className="at-sr"> memory</span>
+            {kind[1] && `, ${kind[1]}`}
+          </p>
         )}
       </header>
+      {memory && (mode === 'edit' || dirty) && (
+        <div className="mp-tabs" role="tablist" aria-label="Mode">
+          <button
+            type="button"
+            role="tab"
+            id={`${titleId}-read`}
+            aria-controls={`${titleId}-panel`}
+            tabIndex={mode === 'read' ? 0 : -1}
+            aria-selected={mode === 'read'}
+            onClick={dirty ? () => setMode('read') : leaveEdit}
+            onKeyDown={(e) => { if (['ArrowRight', 'ArrowLeft', 'End'].includes(e.key)) { e.preventDefault(); editTabRef.current?.focus(); } }}
+          >
+            Read
+          </button>
+          <button
+            ref={editTabRef}
+            type="button"
+            role="tab"
+            id={`${titleId}-edit`}
+            aria-controls={`${titleId}-panel`}
+            tabIndex={mode === 'edit' ? 0 : -1}
+            aria-selected={mode === 'edit'}
+            onClick={() => setMode('edit')}
+            onKeyDown={(e) => { if (['ArrowLeft', 'ArrowRight', 'Home'].includes(e.key)) { e.preventDefault(); (e.currentTarget.previousElementSibling as HTMLElement | null)?.focus(); } }}
+          >
+            Edit
+          </button>
+        </div>
+      )}
 
-      <div className="mm-mode" id={`${titleId}-panel`} role={memory ? 'tabpanel' : undefined}
-        aria-labelledby={memory ? `${titleId}-${mode}` : undefined}>
+      <div className="mm-mode" id={`${titleId}-panel`} role={memory && (mode === 'edit' || dirty) ? 'tabpanel' : undefined}
+        aria-labelledby={memory && (mode === 'edit' || dirty) ? `${titleId}-${mode}` : undefined}>
       {!memory ? (
-        <div className="mm-body">
+        <div className="mp-body">
           {current.status === 'loading' ? (
             <div className="mm-sec" aria-busy="true">
               <p className="at-sr">Loading the memory…</p>
@@ -473,21 +543,19 @@ function Sheet({ id, closing, dirty, setDirty, held }: {
           onDirty={setDirty}
           onCancel={() => {
             setDirty(false);
-            setMode('read');
-            editTabRef.current?.focus();
+            leaveEdit();
           }}
           onSaved={(next, reindexed) => {
             keep(next);
             setDirty(false);
-            setMode('read');
-            editTabRef.current?.focus();
+            leaveEdit();
             showToast(reindexed ? 'Saved and re-indexed for search' : 'Saved');
           }}
         />
         )}
         {mode === 'read' && (
         <>
-          <div className="mm-body">
+          <div className="mp-body">
             {actionError && (
               <p role="alert" className="mm-error">
                 {actionError}
@@ -496,8 +564,57 @@ function Sheet({ id, closing, dirty, setDirty, held }: {
             <Content text={memory.content} expanded={expanded} onToggle={() => setExpanded((v) => !v)} />
 
             <section className="mm-sec" aria-label="Weight">
-              <Meter label="Importance" value={memory.importance} />
+              <Importance key={memory.id} memory={memory} onSaved={keep} onError={setActionError} />
               {policy && score && <Retention score={score} policy={policy} />}
+            </section>
+
+            <section className="mm-sec" aria-label="Details">
+              <dl className="mm-kv">
+                <dt>Stored</dt>
+                <dd>{formatDateTime(memory.createdAt)}</dd>
+                {memory.contentUpdatedAt && (
+                  <>
+                    <dt>Text from</dt>
+                    <dd>{formatDateTime(memory.contentUpdatedAt)}</dd>
+                  </>
+                )}
+                {memory.source && (
+                  <>
+                    <dt>Stored by</dt>
+                    <dd>{memory.source}</dd>
+                  </>
+                )}
+                <dt>Recalled</dt>
+                <dd>
+                  {memory.accessCount
+                    ? `${memory.accessCount} ${memory.accessCount === 1 ? 'time' : 'times'}${memory.lastAccessedAt ? `, last ${formatRelative(memory.lastAccessedAt)}` : ''}`
+                    : 'Never yet'}
+                </dd>
+                {region && (
+                  <>
+                    <dt>Region</dt>
+                    <dd>
+                      <button
+                        type="button"
+                        className="mm-link"
+                        onClick={() => {
+                          close();
+                          useMapStore.getState().setRegion(region.id);
+                          if (useRouteStore.getState().route.name !== 'map') goTo('relief');
+                        }}
+                      >
+                        {regionName(region, names)}
+                      </button>
+                    </dd>
+                  </>
+                )}
+                {showProject && (
+                  <>
+                    <dt>Project</dt>
+                    <dd>{memory.namespace ?? 'Global, shared by every project'}</dd>
+                  </>
+                )}
+              </dl>
             </section>
 
             <section className="mm-sec">
@@ -527,33 +644,6 @@ function Sheet({ id, closing, dirty, setDirty, held }: {
                   />
                 </label>
               </div>
-            </section>
-
-            <section className="mm-sec" aria-label="Details">
-              <dl className="mm-kv">
-                <dt>Concept</dt>
-                <dd>{memory.concept ? toPlainText(memory.concept) : 'None'}</dd>
-                {showProject && (
-                  <>
-                    <dt>Project</dt>
-                    <dd>{memory.namespace ?? 'Global, shared by every project'}</dd>
-                  </>
-                )}
-                <dt>Stored</dt>
-                <dd>{formatDateTime(memory.createdAt)}</dd>
-                {memory.contentUpdatedAt && (
-                  <>
-                    <dt>Text from</dt>
-                    <dd>{formatDateTime(memory.contentUpdatedAt)}</dd>
-                  </>
-                )}
-                <dt>Recalled</dt>
-                <dd>
-                  {memory.accessCount
-                    ? `${memory.accessCount} ${memory.accessCount === 1 ? 'time' : 'times'}${memory.lastAccessedAt ? `, last ${formatRelative(memory.lastAccessedAt)}` : ''}`
-                    : 'Never yet'}
-                </dd>
-              </dl>
             </section>
 
             {memory.summary && (
@@ -593,7 +683,7 @@ function Sheet({ id, closing, dirty, setDirty, held }: {
                       >
                         {link.other ? <TypeMark type={link.other.type} hollow={isReflection(link.other)} size={12} /> : <span />}
                         <span className="mm-conn-t">{link.other ? namedText(link.other) : link.otherId.slice(0, 8)}</span>
-                        <i style={{ width: `${Math.max(4, Math.round(link.strength * 100))}%` }} aria-hidden="true" />
+                        <i style={{ '--v': `${Math.max(4, Math.round(link.strength * 100))}%` } as CSSProperties} aria-hidden="true" />
                       </button>
                     </li>
                   ))}
@@ -606,20 +696,43 @@ function Sheet({ id, closing, dirty, setDirty, held }: {
               </section>
             )}
             {current.status === 'error' && <p className="mm-sec mm-small">Could not load this memory’s connections.</p>}
-          </div>
-          <div className="mm-foot">
-            {dirty ? (
-              <p>Unsaved changes are waiting in Edit.</p>
-            ) : (
-              <p className="mm-foot-note">Archiving takes it out of search and recall, with a moment to undo.</p>
+
+            {near.length > 0 && (
+              <section className="mm-sec">
+                <h3>Near it on the map</h3>
+                <ul className="mm-conns">
+                  {near.map((node) => (
+                    <li key={node.id}>
+                      <button type="button" className="mm-conn" data-id={node.id} onClick={() => selectNeuron(node.id)}>
+                        <TypeMark type={node.type} hollow={node.isReflection} size={12} />
+                        <span className="mm-conn-t">{node.label}</span>
+                        <time>{formatShortDate(node.createdAt)}</time>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
             )}
-            <button type="button" className="at-btn danger" onClick={archive} disabled={dirty}>
-              <Icon name="archive" size={16} />
-              Archive
-            </button>
-            <button type="button" className="at-btn" onClick={() => setMode('edit')}>
+            <Cue />
+          </div>
+          <div className="mp-foot">
+            {dirty && <p>Unsaved changes are waiting in Edit.</p>}
+            <button ref={editRef} type="button" className="at-btn sec" aria-keyshortcuts="e" onClick={() => setMode('edit')}>
               <Icon name="edit" size={16} />
               Edit
+              <kbd aria-hidden="true">E</kbd>
+            </button>
+            <button
+              type="button"
+              className="at-btn sec"
+              aria-keyshortcuts="Delete"
+              title="Takes it out of search and recall, with a moment to undo"
+              onClick={archive}
+              disabled={dirty}
+            >
+              <Icon name="archive" size={16} />
+              Archive
+              <kbd aria-hidden="true">Del</kbd>
             </button>
           </div>
         </>
@@ -627,6 +740,73 @@ function Sheet({ id, closing, dirty, setDirty, held }: {
         </>
       )}
       </div>
+    </section>
+  );
+}
+
+function shorten(text: string): string {
+  return text.length > TITLE_MAX ? `${text.slice(0, TITLE_MAX).trimEnd()}…` : text;
+}
+
+/** How much the memory weighs, moved by hand and saved once the hand rests. */
+function Importance({ memory, onSaved, onError }: { memory: MemoryRecord; onSaved: (next: MemoryRecord) => void; onError: (message: string | null) => void }) {
+  const id = useId();
+  /** What the hand chose and the server has not confirmed yet. */
+  const [moved, setMoved] = useState<number | null>(null);
+  const waiting = useRef<{ timer: ReturnType<typeof setTimeout>; send: () => void } | null>(null);
+  const latest = useRef(0);
+  /** As it is when the reply comes: a tag may have been added meanwhile. */
+  const now = useRef(memory);
+  now.current = memory;
+  // Closed or changed for another memory before the pause was over: saved all the same.
+  useEffect(
+    () => () => {
+      if (!waiting.current) return;
+      clearTimeout(waiting.current.timer);
+      waiting.current.send();
+    },
+    []
+  );
+  const value = moved ?? Math.round(memory.importance * 100);
+
+  const choose = (next: number) => {
+    setMoved(next);
+    if (waiting.current) clearTimeout(waiting.current.timer);
+    const mine = ++latest.current;
+    const send = () => {
+      waiting.current = null;
+      api.updateMemory(memory.id, { importance: next / 100 }).then(
+        (saved) => {
+          if (mine !== latest.current) return;
+          onSaved({ ...now.current, importance: saved.importance });
+          onError(null);
+          setMoved(null);
+        },
+        (err: unknown) => {
+          if (mine !== latest.current) return;
+          onError(`Could not save the importance${reason(err)}`);
+          setMoved(null);
+        }
+      );
+    };
+    waiting.current = { timer: setTimeout(send, WEIGH_PAUSE_MS), send };
+  };
+
+  return (
+    <div className="mm-weigh">
+      <label htmlFor={id}>Importance</label>
+      <b aria-hidden="true">{value}%</b>
+      <input
+        id={id}
+        className="mm-range"
+        type="range"
+        min={0}
+        max={100}
+        value={value}
+        aria-valuetext={`${value}%`}
+        style={{ '--v': `${value}%` } as CSSProperties}
+        onChange={(event) => choose(Number(event.target.value))}
+      />
     </div>
   );
 }
@@ -646,33 +826,27 @@ function Content({ text, expanded, onToggle }: { text: string; expanded: boolean
   );
 }
 
-function Meter({ label, value, threshold }: { label: string; value: number; threshold?: number }) {
-  return (
-    <div className="mm-meter">
-      <span>{label}</span>
-      <span className="mm-bar" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value * 100)}>
-        <i style={{ width: `${Math.max(1, Math.round(value * 100))}%` }} data-kind={label.toLowerCase()} />
-        {threshold !== undefined && <b style={{ left: `${threshold * 100}%` }} title={`Archive threshold, ${percent(threshold)}`} />}
-      </span>
-      <strong>{percent(value)}</strong>
-    </div>
-  );
-}
-
+/** How long it lasts without a recall: what is left, and the line under which it is archived. */
 function Retention({ score, policy }: { score: Pick<MapNode, 'retention' | 'protected'>; policy: DecayPolicy }) {
   const threshold = percent(policy.archiveThreshold);
   const days = Math.ceil(daysLeft(score.retention, policy));
+  const value = Math.round(score.retention * 100);
   return (
-    <>
-      <Meter label="Retention" value={score.retention} threshold={policy.archiveThreshold} />
-      <p className="mm-note">
+    <div className="mm-weigh">
+      <span>Retention</span>
+      <b>{percent(score.retention)}</b>
+      <span className="mm-bar" role="meter" aria-label="Retention" aria-valuemin={0} aria-valuemax={100} aria-valuenow={value}>
+        <i style={{ width: `${Math.max(1, value)}%` }} />
+        <b style={{ left: `${policy.archiveThreshold * 100}%` }} title={`Archive threshold, ${threshold}`} />
+      </span>
+      <p>
         {score.protected
           ? 'Protected: the decay sweep never archives it, whatever its retention.'
           : score.retention >= policy.archiveThreshold
             ? `Reaches the ${threshold} archive threshold ${days <= 1 ? 'within a day' : `in ${days} days`} unless your AI recalls it.`
             : `Below the ${threshold} archive threshold. The next decay sweep archives it unless a recall, more importance or a protection rule keeps it.`}
       </p>
-    </>
+    </div>
   );
 }
 

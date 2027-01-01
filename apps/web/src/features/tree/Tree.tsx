@@ -5,6 +5,7 @@ import { goTo } from '../../shell/switch/switchStore.js';
 import { useScopeChoices } from '../../shell/ScopeSwitch.js';
 import { Icon, type IconName } from '../../shell/icons.js';
 import { QUEUES, summaryTotal, useReviewStore } from '../review/queues.js';
+import Cue from '../list/Cue.js';
 import { useMapStore } from '../map/mapStore.js';
 import { namesFor, regionName } from '../map/lenses.js';
 import { useCodeProject, useCodeStore } from '../code/codeStore.js';
@@ -96,6 +97,7 @@ export default function Tree({ onCommands, onDone }: Props) {
             </Row>
           </section>
         )}
+        <Cue />
       </div>
       <div className="tr-foot">
         {/* The days strip leads to these on a wide screen; a phone has no room for it. */}
@@ -252,6 +254,7 @@ function Regions({ onDone }: { onDone: () => void }) {
           key={r.id}
           type="button"
           className="tr-row"
+          title={r.topTags.join(', ') || undefined}
           aria-pressed={r.id === regionId}
           style={{ '--share': `${(100 * r.newThisWeek) / top}%` } as CSSProperties}
           onClick={() => {

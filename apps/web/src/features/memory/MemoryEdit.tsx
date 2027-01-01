@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useId, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react';
 import type { MemoryRecord } from '../../store/memoryStore.js';
 import { api } from '../../lib/api.js';
 
@@ -119,7 +119,7 @@ export default function MemoryEdit({
 
   return (
     <form className="mm-form" aria-label="Edit memory" hidden={hidden} onSubmit={save} onKeyDown={onKeyDown}>
-      <fieldset className="mm-body mm-fields" disabled={saving}>
+      <fieldset className="mp-body mm-fields" disabled={saving}>
         <div className="mm-f">
           <label htmlFor={`${id}-c`}>Content</label>
           <textarea id={`${id}-c`} autoFocus rows={8} value={draft.content} onChange={(e) => edit({ content: e.target.value })} />
@@ -141,6 +141,8 @@ export default function MemoryEdit({
           <input
             id={`${id}-i`}
             type="range"
+            className="mm-range"
+            style={{ '--v': `${draft.importance}%` } as CSSProperties}
             min={0}
             max={100}
             step={1}
@@ -165,7 +167,7 @@ export default function MemoryEdit({
       </fieldset>
       {/* Keys: reusing the same button would turn Keep editing into Save under the click. */}
       {leave ? (
-        <div key="leave" className="mm-foot">
+        <div key="leave" className="mp-foot">
           <p role="alert" data-tone="fault">Your changes are not saved.</p>
           <button type="button" className="at-btn danger" onClick={leave.onDiscard}>
             Discard
@@ -175,7 +177,7 @@ export default function MemoryEdit({
           </button>
         </div>
       ) : (
-      <div key="save" className="mm-foot">
+      <div key="save" className="mp-foot">
         <p role={error || emptyContent ? 'alert' : undefined} data-tone={error || emptyContent ? 'fault' : undefined}>
           {note}
         </p>

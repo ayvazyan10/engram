@@ -1,10 +1,14 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { afterEach, describe, it, expect, beforeEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import MapSheet, { foldStreams, streamOf } from '../MapSheet.js';
 import SearchBar, { searchWithFallback } from '../../ask/SearchBar.js';
 import { highlight } from '../../memory/MemoryRow.js';
 import { useMemoryStore, type MemoryRecord } from '../../../store/memoryStore.js';
 import { useNeuralStore } from '../../../store/neuralStore.js';
+import { useMapStore } from '../../map/mapStore.js';
+import { buildModel } from '../../map/lib/model.js';
+import { node, payload } from '../../map/__tests__/payload.js';
+import { useDays } from '../../days/daysStore.js';
 import { resetServerStats } from '../../../lib/serverStats.js';
 import { api } from '../../../lib/api.js';
 
@@ -39,8 +43,8 @@ function memory(overrides: Partial<MemoryRecord> = {}): MemoryRecord {
   };
 }
 
-const mc = (status: string, overrides: Partial<MemoryRecord> = {}) =>
-  memory({ type: 'episodic', source: 'mission-control', content: `[Mission Control] ${status} — task "x" finished.`, ...overrides });
+const report = (status: string, overrides: Partial<MemoryRecord> = {}) =>
+  memory({ type: 'episodic', source: 'ci', content: `[Nightly Build] ${status} — step "x" finished.`, ...overrides });
 const reflection = (kind: string) => memory({ source: 'reflection', content: '# Trend Analysis', tags: `["reflection","reflection:${kind}"]` });
 
 const props = { loading: false, error: null, onRetry: vi.fn(), onLoadMore: vi.fn(), loadingMore: false, onRegion: vi.fn() };
@@ -65,25 +69,26 @@ beforeEach(() => {
 });
 
 describe('foldStreams', () => {
-  it('folds a run of three or more Mission Control reports into one line, counting by status', () => {
+  it('folds a run of three or more reports of one program into one line, counting by status', () => {
     const people = memory();
-    const items = foldStreams([people, mc('DONE'), mc('DONE'), mc('BLOCKED'), mc('REVIEW'), memory()]);
+    const items = foldStreams([people, report('DONE'), report('DONE'), report('BLOCKED'), report('REVIEW'), memory()]);
     expect(items.map((i) => i.kind)).toEqual(['memory', 'stream', 'memory']);
     const stream = items[1]!;
     if (stream.kind !== 'stream') throw new Error('expected a stream');
-    expect(stream.title).toBe('Mission Control reported 4 tasks');
-    expect(stream.detail).toMatch(/^2 done, 1 blocked, 1 in review, /);
+    expect(stream.title).toBe('4 reports from Nightly Build');
+    expect(stream.detail).toMatch(/^2 done, 1 blocked, 1 review, /);
     expect(stream.records).toHaveLength(4);
   });
 
   it('leaves runs shorter than three alone', () => {
-    const items = foldStreams([mc('DONE'), mc('DONE'), memory(), mc('DONE')]);
+    const items = foldStreams([report('DONE'), report('DONE'), memory(), report('DONE')]);
     expect(items.every((i) => i.kind === 'memory')).toBe(true);
   });
 
-  it('knows a Mission Control report by its text when another source wrote it', () => {
-    expect(streamOf({ source: 'consolidation', content: '[Mission Control] DONE — task' })).toBe('mission-control');
-    expect(streamOf({ source: 'consolidation', content: 'Claude Code session summary' })).toBeNull();
+  it('knows a report by its text, whoever stored it, and no note that only begins with a bracket', () => {
+    expect(streamOf({ source: 'consolidation', content: '[Nightly Build] DONE: 14 files' })).toBe('reports from Nightly Build');
+    expect(streamOf({ source: 'claude-code', content: '[Decision] Ship on Fridays' })).toBeNull();
+    expect(streamOf({ source: 'claude-code', content: '[REDACTED] is the staging key' })).toBeNull();
   });
 
   it('folds reflection bursts by kind and task outcomes by result', () => {
@@ -92,9 +97,9 @@ describe('foldStreams', () => {
       reflection('trend'),
       reflection('trend'),
       memory(),
-      memory({ source: 'autopilot-learning', content: "Task outcome: 'a'. Success: True." }),
-      memory({ source: 'autopilot-learning', content: "Task outcome: 'b'. Success: False." }),
-      memory({ source: 'autopilot-learning', content: "Task outcome: 'c'. Success: False." }),
+      memory({ content: "Task outcome: 'a'. Success: True." }),
+      memory({ content: "Task outcome: 'b'. Success: False." }),
+      memory({ content: "Task outcome: 'c'. Success: False." }),
     ]);
     const streams = items.filter((i) => i.kind === 'stream');
     expect(streams.map((s) => s.title)).toEqual(['The reflection engine wrote 3 reports', '3 task outcomes']);
@@ -103,7 +108,7 @@ describe('foldStreams', () => {
   });
 
   it('does not join two different streams that touch', () => {
-    const items = foldStreams([mc('DONE'), mc('DONE'), mc('DONE'), reflection('trend'), reflection('trend'), reflection('trend')]);
+    const items = foldStreams([report('DONE'), report('DONE'), report('DONE'), reflection('trend'), reflection('trend'), reflection('trend')]);
     expect(items.map((i) => i.kind)).toEqual(['stream', 'stream']);
   });
 });
@@ -123,15 +128,15 @@ describe('highlight', () => {
 
 describe('MapSheet: Recent', () => {
   it('lists recent memories with streams folded, and opens a folded line', () => {
-    useMemoryStore.setState({ records: [memory({ content: 'Owner asked for a redesign.' }), mc('DONE'), mc('DONE'), mc('DONE')] });
+    useMemoryStore.setState({ records: [memory({ content: 'Owner asked for a redesign.' }), report('DONE'), report('DONE'), report('DONE')] });
     render(<MapSheet {...props} />);
     expect(screen.getByRole('heading', { name: 'Recent memories' })).toBeInTheDocument();
-    const fold = screen.getByRole('button', { name: /Mission Control reported 3 tasks/ });
+    const fold = screen.getByRole('button', { name: /3 reports from Nightly Build/ });
     expect(fold).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryAllByRole('button', { name: /\[Mission Control\]/ })).toHaveLength(0);
+    expect(screen.queryAllByRole('button', { name: /\[Nightly Build\]/ })).toHaveLength(0);
     fireEvent.click(fold);
     expect(fold).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getAllByRole('button', { name: /\[Mission Control\]/ })).toHaveLength(3);
+    expect(screen.getAllByRole('button', { name: /\[Nightly Build\]/ })).toHaveLength(3);
   });
 
   it('opens a memory from its row, and marks the open one', () => {
@@ -177,6 +182,51 @@ describe('MapSheet: Recent', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load your memories: offline');
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(onRetry).toHaveBeenCalled();
+  });
+});
+
+describe('MapSheet: the days picked on the strip', () => {
+  const span = { from: new Date(2026, 9, 18).getTime(), to: new Date(2026, 9, 19).getTime() };
+  beforeEach(() => {
+    const p = payload({
+      nodes: [
+        node('early', { label: 'Too early', createdAt: new Date(2026, 9, 17, 23).toISOString() }),
+        node('noon', { label: 'At noon', createdAt: new Date(2026, 9, 18, 12).toISOString() }),
+        node('night', { label: 'At night', createdAt: new Date(2026, 9, 18, 23).toISOString(), regionId: 'r2' }),
+      ],
+    });
+    useMapStore.setState({ payload: p, model: buildModel(p), regionId: null, panel: 'recent' });
+    useDays.setState({ span });
+  });
+  afterEach(() => {
+    useDays.setState({ span: null });
+    useMapStore.setState({ payload: null, model: null, regionId: null, panel: 'recent' });
+  });
+
+  it('lists what was stored then, newest first, leads to the Timeline and gives every day back', () => {
+    render(<MapSheet {...props} />);
+    expect(screen.getByRole('heading', { name: 'Oct 18' })).toBeInTheDocument();
+    expect(screen.getByText('2 memories stored then in all projects.')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^Semantic|At / }).map((b) => b.dataset.id)).toEqual(['night', 'noon']);
+    expect(screen.getByRole('link', { name: 'Open in the Timeline' })).toHaveAttribute('href', '#/timeline?before=2026-10-18');
+    fireEvent.click(screen.getByRole('button', { name: 'Every day' }));
+    expect(useDays.getState().span).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Recent memories' })).toBeInTheDocument();
+  });
+
+  it('narrows an open region and a search to those days', () => {
+    useMapStore.getState().setRegion('r1');
+    const { unmount } = render(<MapSheet {...props} />);
+    expect(screen.getByRole('button', { name: /At noon/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Too early/ })).not.toBeInTheDocument();
+    unmount();
+    useMemoryStore.setState({
+      searchQuery: 'x',
+      searchResults: [memory({ content: 'Then.', createdAt: new Date(2026, 9, 18, 9).toISOString() }), memory({ content: 'Now.' })],
+    });
+    render(<MapSheet {...props} />);
+    expect(screen.getByRole('heading', { name: '1 memory matches “x”' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Now\./ })).not.toBeInTheDocument();
   });
 });
 

@@ -87,12 +87,12 @@ describe('day grouping', () => {
 
   it("folds each day's machine streams with the Map list's own fold", () => {
     const stream = [0, 1, 2].map((i) =>
-      record({ id: `mc${i}`, source: 'mission-control', content: `[Mission Control] DONE task ${i}`, createdAt: new Date(2026, 9, 19, 10, 30 - i).toISOString() })
+      record({ id: `mc${i}`, source: 'ci', content: `[Nightly Build] DONE task ${i}`, createdAt: new Date(2026, 9, 19, 10, 30 - i).toISOString() })
     );
     const records = [record({ id: 'own', createdAt: new Date(2026, 9, 19, 11).toISOString() }), ...stream];
     const [today] = groupByDay(records, now);
     expect(today!.items).toEqual(foldStreams(records));
-    expect(today!.items[1]).toMatchObject({ kind: 'stream', title: 'Mission Control reported 3 tasks' });
+    expect(today!.items[1]).toMatchObject({ kind: 'stream', title: '3 reports from Nightly Build' });
   });
 
   it('reads a picked day as the instant it ends', () => {
@@ -181,12 +181,12 @@ describe('TimelineView', () => {
 
   it('opens a folded stream to show its memories', async () => {
     const stream = [0, 1, 2].map((i) =>
-      record({ id: `mc${i}`, source: 'mission-control', content: `[Mission Control] DONE task ${i}`, createdAt: new Date(Date.parse('2026-10-19T12:00:00Z') - i * 60_000).toISOString() })
+      record({ id: `mc${i}`, source: 'ci', content: `[Nightly Build] DONE task ${i}`, createdAt: new Date(Date.parse('2026-10-19T12:00:00Z') - i * 60_000).toISOString() })
     );
     vi.mocked(api.listMemories).mockResolvedValueOnce({ count: 3, memories: stream });
     render(<TimelineView />);
 
-    const fold = await screen.findByRole('button', { name: /Mission Control reported 3 tasks/ });
+    const fold = await screen.findByRole('button', { name: /3 reports from Nightly Build/ });
     expect(fold).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(fold);
     fireEvent.click(screen.getByRole('button', { name: /task 2/ }));

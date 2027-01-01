@@ -157,12 +157,12 @@ describe('MemorySheet: reading', () => {
     open();
     const sheet = await screen.findByRole('dialog', { name: /semantic memory/i });
     expect(within(sheet).getByText(/Sync encryption is optional/)).toBeInTheDocument();
-    expect(within(sheet).getByRole('meter', { name: 'Importance' })).toHaveAttribute('aria-valuenow', '75');
+    expect(within(sheet).getByRole('slider', { name: 'Importance' })).toHaveValue('75');
     expect(await within(sheet).findByRole('meter', { name: 'Retention' })).toBeInTheDocument();
     expect(within(sheet).getByRole('meter', { name: 'Retention' })).toHaveAttribute('aria-valuenow', '20');
     expect(within(sheet).getByText(/archive threshold in 14 days/)).toBeInTheDocument();
     expect(within(sheet).getByText(/^3 times, last/)).toBeInTheDocument();
-    expect(within(sheet).getByText('sync encryption')).toBeInTheDocument();
+    expect(within(sheet).getByRole('heading', { name: 'sync encryption' })).toBeInTheDocument();
   });
 
   it('says a protected memory is never archived, one below the threshold is next, and shows none off the map', async () => {
@@ -295,24 +295,25 @@ describe('MemorySheet: edit', () => {
     });
     renderSheet();
     open();
-    fireEvent.click(await screen.findByRole('tab', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     const slider = screen.getByLabelText(/Importance/);
     fireEvent.change(slider, { target: { value: '90' } });
     fireEvent.keyDown(slider, { key: 'Enter', ctrlKey: true });
     await waitFor(() => expect(api.updateMemory).toHaveBeenCalledWith('a', { importance: 0.9 }));
     expect(await screen.findByText('Saved')).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Read' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('form', { name: 'Edit memory' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus();
     expect(useMemoryStore.getState().records[0]!.importance).toBe(0.9);
   });
 
   it('Escape leaves Edit for Read before it closes the sheet', async () => {
     renderSheet();
     open();
-    fireEvent.click(await screen.findByRole('tab', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     const sheet = screen.getByRole('dialog');
     fireEvent.keyDown(screen.getByLabelText('Content'), { key: 'Escape' });
-    expect(screen.getByRole('tab', { name: 'Read' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('tab', { name: 'Edit' })).toHaveFocus();
+    expect(screen.queryByRole('form', { name: 'Edit memory' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus();
     fireEvent.keyDown(sheet, { key: 'Escape' });
     expect(useNeuralStore.getState().selectedNeuronId).toBeNull();
   });
@@ -322,7 +323,7 @@ describe('MemorySheet: unsaved changes (D-13)', () => {
   async function draft(text = 'A new wording') {
     renderSheet();
     open();
-    fireEvent.click(await screen.findByRole('tab', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     fireEvent.change(screen.getByLabelText('Content'), { target: { value: text } });
   }
 
@@ -357,7 +358,7 @@ describe('MemorySheet: unsaved changes (D-13)', () => {
   it('Cancel drops the draft, and a tag added in Read is not undone by the form', async () => {
     await draft();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    fireEvent.click(screen.getByRole('tab', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     expect(screen.getByLabelText('Content')).toHaveValue(record().content);
 
     fireEvent.change(screen.getByLabelText('Concept'), { target: { value: 'encryption' } });
@@ -473,7 +474,7 @@ describe('MemorySheet: contradictions', () => {
     });
     renderSheet();
     open();
-    fireEvent.click(await screen.findByRole('tab', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     fireEvent.change(screen.getByLabelText('Content'), { target: { value: content } });
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await screen.findByText('Saved and re-indexed for search');
@@ -511,18 +512,90 @@ describe('MemorySheet: contradictions', () => {
   });
 });
 
-it('connects the Read/Edit tabs to their panel and supports keyboard navigation', async () => {
+it('connects the Read/Edit tabs, there while the form is, to their panel and supports keyboard navigation', async () => {
   renderSheet();
   open();
-  const read = await screen.findByRole('tab', { name: 'Read' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+  const read = screen.getByRole('tab', { name: 'Read' });
   const edit = screen.getByRole('tab', { name: 'Edit' });
-  expect(read).toHaveAttribute('tabindex', '0');
-  expect(edit).toHaveAttribute('tabindex', '-1');
-  expect(document.getElementById(read.getAttribute('aria-controls')!)).toBe(screen.getByRole('tabpanel', { name: 'Read' }));
+  expect(edit).toHaveAttribute('tabindex', '0');
+  expect(read).toHaveAttribute('tabindex', '-1');
+  expect(document.getElementById(edit.getAttribute('aria-controls')!)).toBe(screen.getByRole('tabpanel', { name: 'Edit' }));
   fireEvent.keyDown(read, { key: 'End' });
   expect(edit).toHaveFocus();
   fireEvent.keyDown(edit, { key: 'Home' });
   expect(read).toHaveFocus();
-  fireEvent.click(edit);
-  expect(screen.getByRole('tabpanel', { name: 'Edit' })).toHaveAttribute('id', edit.getAttribute('aria-controls'));
+  fireEvent.change(screen.getByLabelText('Content'), { target: { value: 'A new wording' } });
+  fireEvent.click(read);
+  expect(screen.getByRole('tabpanel', { name: 'Read' })).toHaveAttribute('id', read.getAttribute('aria-controls'));
+});
+
+describe('MemorySheet: in the column', () => {
+  it('names a memory stored without a name by its first words', async () => {
+    vi.mocked(api.getGraph).mockResolvedValue({ ...graph(record({ concept: null })) } as never);
+    renderSheet();
+    open();
+    expect(await screen.findByRole('heading', { name: 'Sync encryption is optional and off by default in the cloud.' })).toBeInTheDocument();
+  });
+
+  it('saves the importance once the hand rests, or when the sheet closes before that', async () => {
+    vi.mocked(api.updateMemory).mockImplementation((id, body) =>
+      Promise.resolve({ id, content: '', importance: body.importance!, tags: '[]', concept: null, updatedAt: 'now' })
+    );
+    renderSheet();
+    open();
+    await screen.findByText(/Connected to 1/);
+    const slider = screen.getByRole('slider', { name: 'Importance' });
+    fireEvent.change(slider, { target: { value: '60' } });
+    fireEvent.change(slider, { target: { value: '55' } });
+    expect(api.updateMemory).not.toHaveBeenCalled();
+    await waitFor(() => expect(api.updateMemory).toHaveBeenCalledTimes(1));
+    expect(api.updateMemory).toHaveBeenCalledWith('a', { importance: 0.55 });
+    await waitFor(() => expect(useMemoryStore.getState().records[0]).toMatchObject({ importance: 0.55, tags: '["sync","cloud"]' }));
+
+    fireEvent.change(slider, { target: { value: '90' } });
+    act(() => useNeuralStore.getState().selectNeuron(null));
+    await waitFor(() => expect(api.updateMemory).toHaveBeenLastCalledWith('a', { importance: 0.9 }));
+  });
+
+  it('puts the slider back and says so when the importance could not be saved', async () => {
+    vi.mocked(api.updateMemory).mockRejectedValue(new Error('offline'));
+    renderSheet();
+    open();
+    const slider = await screen.findByRole('slider', { name: 'Importance' });
+    fireEvent.change(slider, { target: { value: '10' } });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save the importance: offline');
+    expect(slider).toHaveValue('75');
+  });
+
+  it('opens its region on the map, and the memories that lie near it', async () => {
+    const p = payload();
+    useMapStore.setState({ payload: p, model: buildModel(p), regionId: null });
+    renderSheet();
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Trend analysis Oct 18' }));
+    expect(useNeuralStore.getState().selectedNeuronId).toBe('b');
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Sync · encryption' }));
+    expect(useMapStore.getState().regionId).toBe('r1');
+    expect(useNeuralStore.getState().selectedNeuronId).toBeNull();
+  });
+
+  it('edits with E and archives with Delete from anywhere but a field, and not while changes wait', async () => {
+    renderSheet();
+    open();
+    await screen.findByText(/Connected to 1/);
+    fireEvent.keyDown(screen.getByLabelText('Add tag'), { key: 'e' });
+    expect(screen.queryByRole('form', { name: 'Edit memory' })).not.toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: 'e' });
+    fireEvent.change(screen.getByLabelText('Content'), { target: { value: 'A new wording' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Read' }));
+    fireEvent.keyDown(document.body, { key: 'Delete' });
+    expect(useNeuralStore.getState().selectedNeuronId).toBe('a');
+    fireEvent.click(screen.getByRole('tab', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.keyDown(document.body, { key: 'Delete' });
+    expect(useNeuralStore.getState().selectedNeuronId).toBeNull();
+    expect(useMemoryStore.getState().hiddenIds.has('a')).toBe(true);
+  });
 });
