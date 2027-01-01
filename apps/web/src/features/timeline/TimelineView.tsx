@@ -127,6 +127,12 @@ export default function TimelineView() {
     fetchPage(0);
   }, [picked, fetchPage, attempt]);
 
+  // A row below the shared list's pages has no other copy to show an edit.
+  const edited = useMemoryStore((s) => s.edited);
+  useEffect(() => {
+    if (edited) setRows((prev) => prev.map((r) => (r.id === edited.id ? edited : r)));
+  }, [edited]);
+
   // Archived rows have left the server's list under the anchor, so they do not
   // count toward the offset. One still waiting out its undo window is counted
   // short too; the overlap that leaves is dropped as already seen.

@@ -91,8 +91,8 @@ export default function MemoryEdit({
     setSaving(true);
     setError(null);
     try {
-      const { content, importance, tags, concept, summary = memory.summary } = await api.updateMemory(memory.id, changes);
-      onSaved({ ...memory, content, importance, tags, concept, summary }, reindexes);
+      const { content, importance, tags, concept, summary = memory.summary, contentUpdatedAt } = await api.updateMemory(memory.id, changes);
+      onSaved({ ...memory, content, importance, tags, concept, summary, contentUpdatedAt }, reindexes);
     } catch (err) {
       setSaving(false);
       const reason = err instanceof Error ? err.message : '';

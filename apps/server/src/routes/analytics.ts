@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { contentDates, getDb, schema } from '@engram-ai-memory/core';
+import { compareStatements, contentDates, getDb, schema } from '@engram-ai-memory/core';
 import { isNull, and, eq, inArray, sql, gte, lt, desc } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { brain, notifySyncWrite } from '../index.js';
@@ -373,7 +373,7 @@ export const analyticsRoutes: FastifyPluginAsync = async (app) => {
     },
   });
 
-  app.post<{ Body: { ids: string[]; keep?: string[] } }>('/memory/bulk/archive', {
+  app.post<{ Body: { ids: string[]; keep?: string[]; ifOlder?: boolean } }>('/memory/bulk/archive', {
     schema: {
       tags: ['memory'],
       summary: 'Archive multiple memories at once',
@@ -401,18 +401,23 @@ export const analyticsRoutes: FastifyPluginAsync = async (app) => {
             maxItems: 1000,
             items: { type: 'string', minLength: 1 },
           },
+          // Archive an id only while its text is the older of the two.
+          ifOlder: { type: 'boolean' },
         },
       },
     },
     // Runs before the schema: Fastify's ajv coerces a scalar into a
     // single-element array and strips unknown keys, so neither {"ids":"abc"}
     // nor a stray extra key would be reported without this.
-    preValidation: strictObjectBody(['ids', 'keep'], ['ids', 'keep']),
+    preValidation: strictObjectBody(['ids', 'keep', 'ifOlder'], ['ids', 'keep']),
     handler: async (req, reply) => {
       const db = getDb();
-      const { ids, keep } = req.body;
+      const { ids, keep, ifOlder } = req.body;
       if (keep && keep.length !== ids.length) {
         return reply.code(400).send({ error: 'Bad Request', message: "'keep' must name one memory for each of 'ids'." });
+      }
+      if (ifOlder && !keep) {
+        return reply.code(400).send({ error: 'Bad Request', message: "'ifOlder' needs 'keep'." });
       }
       const keptFor = new Map(keep?.map((id, i) => [ids[i]!, id]));
 
@@ -429,10 +434,20 @@ export const analyticsRoutes: FastifyPluginAsync = async (app) => {
       let archived = 0;
       // Left alone, because the memory to keep instead is gone.
       const refused: string[] = [];
+      // Left alone, because its text is now the newer of the two: corrected since the caller read it.
+      const notOlder: string[] = [];
       try {
         for (const row of rows) {
           if (!brain.canAccessNamespace(row.namespace)) continue;
           const kept = keptFor.get(row.id);
+          if (ifOlder) {
+            const [mine, other] = [row.id, kept!].map((id) => db.select().from(schema.memories)
+              .where(and(eq(schema.memories.id, id), isNull(schema.memories.archivedAt))).get());
+            if (mine && other && compareStatements(mine, other) > 0) {
+              notOlder.push(row.id);
+              continue;
+            }
+          }
           try {
             await brain.forget(row.id, kept);
             archived++;
@@ -449,7 +464,7 @@ export const analyticsRoutes: FastifyPluginAsync = async (app) => {
         if (archived > 0) notifySyncWrite();
       }
 
-      return { archived, total: ids.length, ...(keep ? { refused } : {}) };
+      return { archived, total: ids.length, ...(keep ? { refused } : {}), ...(ifOlder ? { notOlder } : {}) };
     },
   });
 };

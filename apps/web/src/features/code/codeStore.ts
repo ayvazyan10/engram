@@ -17,7 +17,7 @@ interface CodeState {
   overviewError: string | null;
   loadProjects: (retry?: boolean) => Promise<void>;
   loadOverview: (ns: string, retry?: boolean) => Promise<void>;
-  /** Merge, rename, keep apart or reset; the answer replaces the overview. Throws on failure. */
+  /** Merge, unmerge, rename, keep apart or reset; the answer replaces the overview. Throws on failure. */
   changeAreas: (ns: string, change: CodeAreaAction) => Promise<void>;
 }
 

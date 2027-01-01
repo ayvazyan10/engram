@@ -84,3 +84,12 @@ it('enables, changes and disables the decay timer without resetting consolidatio
     vi.useRealTimers();
   }
 });
+
+it('takes a null threshold as not given when it consolidates (APPS-3)', async () => {
+  const consolidate = vi.spyOn(brain, 'consolidate').mockResolvedValue([]);
+  try {
+    const response = await app.inject({ method: 'POST', url: '/api/consolidate', payload: { minClusterSize: null, threshold: null } });
+    expect(response.statusCode).toBe(200);
+    expect(consolidate).toHaveBeenCalledWith(3, 0.6);
+  } finally { consolidate.mockRestore(); }
+});

@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { getDb, schema } from '@engram-ai-memory/core';
+import { getDb, schema, type Memory } from '@engram-ai-memory/core';
 import { eq, isNull, desc, and, or, getTableColumns, lt, sql } from 'drizzle-orm';
 import { brain, realtime, notifySyncWrite } from '../index.js';
 import { dropNotGiven, dropNotGivenFields, strictObjectBody, strictQueryString } from '../lib/strictBody.js';
@@ -227,26 +227,34 @@ export const memoryRoutes: FastifyPluginAsync = async (app) => {
     },
     preValidation: strictObjectBody(['rules'], ['rules']),
     handler: async (req, reply) => {
-      const memory = getDb().select().from(schema.memories).where(and(
+      const memory = getDb().select({ id: schema.memories.id, namespace: schema.memories.namespace }).from(schema.memories).where(and(
         eq(schema.memories.id, req.params.id), isNull(schema.memories.archivedAt),
       )).get();
       if (!memory || !brain.canAccessNamespace(memory.namespace)) return reply.code(404).send({ error: 'Memory not found' });
-      const findings = scanSecrets(memory).filter((f) => req.body.rules === undefined || req.body.rules.includes(f.rule));
-      if (!findings.length) return reply.code(409).send({ error: 'Nothing to redact' });
-      const updates: { content?: string; concept?: string; summary?: string } = {};
+      const nothing = new Error('Nothing to redact');
       let redacted = 0;
-      for (const field of ['content', 'concept', 'summary'] as const) {
-        const spans = findings.filter((f) => f.field === field);
-        if (!spans.length) continue;
-        const { text, count } = redactFieldWithCount(memory[field]!, spans);
-        updates[field] = text;
-        redacted += count;
-      }
+      // Worked out by core from the text it is about to replace, so a correction
+      // that arrives meanwhile is masked instead of undone.
+      const redaction = (current: Memory) => {
+        const findings = scanSecrets(current).filter((f) => req.body.rules === undefined || req.body.rules.includes(f.rule));
+        if (!findings.length) throw nothing;
+        const updates: { content?: string; concept?: string; summary?: string } = {};
+        redacted = 0;
+        for (const field of ['content', 'concept', 'summary'] as const) {
+          const spans = findings.filter((f) => f.field === field);
+          if (!spans.length) continue;
+          const { text, count } = redactFieldWithCount(current[field]!, spans);
+          updates[field] = text;
+          redacted += count;
+        }
+        return updates;
+      };
       try {
-        await brain.updateMemory(memory.id, { ...updates, redaction: true });
+        await brain.updateMemory(memory.id, { redaction });
         notifySyncWrite();
         return { id: memory.id, redacted };
       } catch (error) {
+        if (error === nothing) return reply.code(409).send({ error: nothing.message });
         if (isMemoryNotFound(error)) return reply.code(404).send({ error: 'Memory not found' });
         throw error;
       }

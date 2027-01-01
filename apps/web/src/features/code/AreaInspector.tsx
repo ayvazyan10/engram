@@ -22,6 +22,7 @@ function done(change: CodeAreaAction, nameOf: (id: string) => string): string {
   if (change.action === 'merge') return `Merged ${nameOf(change.b)} into ${nameOf(change.a)}`;
   if (change.action === 'keep_apart') return `Kept ${nameOf(change.a)} and ${nameOf(change.b)} apart`;
   if (change.action === 'rename') return `Renamed to ${change.name}`;
+  if (change.action === 'unmerge') return 'Merge undone';
   return `${nameOf(change.a)} is back to its folder name`;
 }
 
@@ -162,7 +163,7 @@ export default function AreaInspector({ ns, overview, area, onChanged }: Props) 
 
       {changed && (
         <div className="cd-ps">
-          <button type="button" className="at-btn sec" disabled={busy} onClick={() => void run({ action: 'reset', a: area.id })}>
+          <button type="button" className="at-btn sec" disabled={busy} onClick={() => void run({ action: area.merged.length ? 'unmerge' : 'reset', a: area.id })}>
             {area.merged.length ? 'Undo merge' : 'Back to the folder name'}
           </button>
         </div>

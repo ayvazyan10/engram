@@ -263,7 +263,7 @@ export interface CodeOverview {
 export type CodeAreaAction =
   | { action: 'merge' | 'keep_apart'; a: string; b: string }
   | { action: 'rename'; a: string; name: string }
-  | { action: 'reset'; a: string };
+  | { action: 'unmerge' | 'reset'; a: string };
 
 export interface CodeFileEntry {
   path: string;
@@ -556,7 +556,7 @@ export const api = {
 
   // Inline edit
   updateMemory: (id: string, body: { content?: string; importance?: number; tags?: string[]; concept?: string }) =>
-    request<{ id: string; content: string; importance: number; tags: string; concept: string | null; summary?: string | null; updatedAt: string }>(
+    request<{ id: string; content: string; importance: number; tags: string; concept: string | null; summary?: string | null; contentUpdatedAt?: string; updatedAt: string }>(
       `/memory/${id}`,
       { method: 'PATCH', body: JSON.stringify(body) }
     ),
@@ -568,11 +568,12 @@ export const api = {
       body: JSON.stringify({ ids, tag }),
     }),
 
-  /** `keep` names for each id the memory kept instead. When that one is gone, the id comes back in `refused`. */
-  bulkArchive: (ids: string[], keepalive = false, keep?: string[]) =>
-    request<{ archived: number; total: number; refused?: string[] }>('/memory/bulk/archive', {
+  /** `keep` names for each id the memory kept instead. When that one is gone, the id comes back in `refused`.
+   *  With `ifOlder` an id whose text is now the newer of the two is left alone as well, and comes back in `notOlder`. */
+  bulkArchive: (ids: string[], keepalive = false, keep?: string[], ifOlder?: boolean) =>
+    request<{ archived: number; total: number; refused?: string[]; notOlder?: string[] }>('/memory/bulk/archive', {
       method: 'POST',
-      body: JSON.stringify({ ids, keep }),
+      body: JSON.stringify({ ids, keep, ifOlder }),
       keepalive,
     }),
 
@@ -603,7 +604,7 @@ export const api = {
 
   codeOverview: (ns: string) => request<CodeOverview>(`/code/overview${codeQuery({ ns })}`),
 
-  /** Merge, rename, keep apart or reset an inferred area; answers the new overview. */
+  /** Merge, unmerge, rename, keep apart or reset an inferred area; answers the new overview. */
   changeCodeAreas: (ns: string, change: CodeAreaAction) =>
     request<CodeOverview>('/code/areas', { method: 'POST', body: JSON.stringify({ ns, ...change }) }),
 

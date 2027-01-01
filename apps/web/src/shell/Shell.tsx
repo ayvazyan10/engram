@@ -72,6 +72,9 @@ export default function Shell() {
   const [showStoreModal, setShowStoreModal] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
 
+  /** When the last row that came with a page was stored: how far down the list is loaded. */
+  const bottom = useRef('');
+
   useWebSocket();
 
   // A 401 is the unlock gate's (lib/api.ts locks on every 401); anything else
@@ -83,7 +86,9 @@ export default function Shell() {
       .then((res) => {
         // A quick second pick must not be overwritten by the first's reply.
         if (useMemoryStore.getState().projectFilter !== projectFilter) return;
-        setRecords(parseMemories(res.memories));
+        const page = parseMemories(res.memories);
+        setRecords(page);
+        bottom.current = page[page.length - 1]?.createdAt ?? '';
         setHasMore(res.memories.length >= PAGE_SIZE);
       })
       .catch((err: unknown) => {
@@ -117,7 +122,10 @@ export default function Shell() {
         // newer than the page's oldest but not in it was archived elsewhere.
         const whole = res.memories.length < PAGE_SIZE || oldest === undefined || !records.some((r) => ids.has(r.id));
         setRecords(whole ? page : [...page, ...records.filter((r) => !ids.has(r.id) && r.createdAt <= oldest)]);
-        if (whole) setHasMore(res.memories.length >= PAGE_SIZE);
+        if (whole) {
+          bottom.current = oldest ?? '';
+          setHasMore(res.memories.length >= PAGE_SIZE);
+        }
         setLoadError(null);
       })
       // The list on screen is still good; the next change asks again.
@@ -125,14 +133,18 @@ export default function Shell() {
   }, [setRecords, projectFilter]);
 
   /** The next page, from the server's own limit/offset. Socket arrivals are
-   *  the newest rows, so they already account for the shift they caused. */
+   *  the newest rows, so they already account for the shift they caused. An old
+   *  memory stored again arrives too, but lies further down the server's list. */
   const loadMore = useCallback(() => {
     setLoadingMore(true);
     const { records, projectFilter: namespace } = useMemoryStore.getState();
-    api.listMemories({ limit: PAGE_SIZE, offset: records.length, namespace })
+    const offset = records.filter((r) => r.createdAt >= bottom.current).length;
+    api.listMemories({ limit: PAGE_SIZE, offset, namespace })
       .then((res) => {
         if (useMemoryStore.getState().projectFilter !== namespace) return;
-        appendRecords(parseMemories(res.memories));
+        const page = parseMemories(res.memories);
+        appendRecords(page);
+        bottom.current = page[page.length - 1]?.createdAt ?? bottom.current;
         // A page that adds nothing (rows shifted by a write the socket never
         // announced) must not be asked for again and again.
         const added = useMemoryStore.getState().records.length > records.length;

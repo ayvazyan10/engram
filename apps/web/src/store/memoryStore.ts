@@ -62,6 +62,8 @@ interface MemoryState {
    * through the list does not refetch them and the cold load fetches once.
    */
   storeChanges: number;
+  /** The record edited last, for the screens that keep rows of their own (Timeline, Review). */
+  edited: MemoryRecord | null;
   /** Memories this page saw join the store, less those it saw leave. What the
    *  census counts beyond them came from elsewhere, such as an AI over MCP. */
   joined: number;
@@ -99,6 +101,7 @@ export const useMemoryStore = create<MemoryState>((set) => ({
   highlightedIds: new Set(),
   hiddenIds: new Set(),
   storeChanges: 0,
+  edited: null,
   joined: 0,
   projectFilter: undefined,
 
@@ -165,6 +168,7 @@ export const useMemoryStore = create<MemoryState>((set) => ({
   updateRecord: (record) =>
     set((state) => ({
       storeChanges: state.storeChanges + 1,
+      edited: record,
       records: state.records.map((r) => (r.id === record.id ? record : r)),
       searchResults: state.searchResults.map((r) => (r.id === record.id ? record : r)),
       weakerResults: state.weakerResults.map((r) => (r.id === record.id ? record : r)),

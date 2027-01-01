@@ -262,3 +262,18 @@ it('reflection is no longer due once any process stored one after the last memor
   expect((await status()).counter).toBe(1);
   getDb().delete(schema.memories).where(inArray(schema.memories.id, ['reflection-1', 'after-reflection'])).run();
 });
+
+it('a filter-mode server without a project lists and counts only the global memories (APPS-6)', async () => {
+  const shared = await brain.episodic.store({ content: 'Listed in every project' });
+  const foreign = await brain.semantic.store({ content: 'A fact of project b', concept: 'b', namespace: '/work/project-b' });
+  const mode = vi.spyOn(brain, 'getNamespaceMode').mockReturnValue('filter');
+  try {
+    for (const query of ['', '&includeGlobal=true']) {
+      const ids = (await app.inject({ method: 'GET', url: `/api/memory?limit=200${query}` })).json().memories.map((m: { id: string }) => m.id);
+      expect(ids).toContain(shared.id);
+      expect(ids).not.toContain(foreign.id);
+      const totals = getDb().select().from(schema.memories).all().filter((m) => m.namespace === null && m.archivedAt === null).length;
+      expect((await app.inject({ method: 'GET', url: `/api/analytics?days=30${query}` })).json().allTime.total).toBe(totals);
+    }
+  } finally { mode.mockRestore(); }
+});

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useRouteStore } from '../../shell/routeStore.js';
 import { NOT_INDEXED, useCodeProject, useCodeStore } from './codeStore.js';
 import { CodeState } from './parts.js';
@@ -20,6 +20,7 @@ export const INDEX_COMMAND = 'engram map index';
  */
 export default function CodeView() {
   const params = useRouteStore((s) => s.route.params);
+  const navigate = useRouteStore((s) => s.navigate);
   const projects = useCodeStore((s) => s.projects);
   const projectsError = useCodeStore((s) => s.projectsError);
   const loadProjects = useCodeStore((s) => s.loadProjects);
@@ -35,6 +36,13 @@ export default function CodeView() {
   useEffect(() => {
     if (ns) void loadOverview(ns);
   }, [ns, loadOverview]);
+
+  // Another project was picked on a file or an area: it need not have that path.
+  const shown = useRef(ns);
+  useEffect(() => {
+    if (shown.current && ns !== shown.current && (params.file || params.area)) navigate('/code');
+    shown.current = ns;
+  }, [ns, params, navigate]);
 
   if (projectsError) {
     return (

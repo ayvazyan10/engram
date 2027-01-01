@@ -432,7 +432,7 @@ List live memories newest first. `count` is the page length. Unknown query keys 
 |---|---|---|
 | `type` | `episodic` \| `semantic` \| `procedural` | Filter by type |
 | `source` | string | Filter by source |
-| `namespace` | string | Exact namespace; intersects the brain's configured scope |
+| `namespace` | string | Exact namespace; intersects the brain's configured scope, which in filter mode without `ENGRAM_NAMESPACE` is the global memories only |
 | `global` | `true` | Only memories with a null namespace; bypasses the active filter namespace, intersects the explicit `namespace`, and returns `400` in isolated mode |
 | `includeGlobal` | `true` | On a server with a fixed `ENGRAM_NAMESPACE` in filter mode, also the global memories its AIs receive; no effect in the other modes |
 | `before` | ISO date-time | Exclusive `createdAt < before`; timezone offsets normalize to UTC |
@@ -560,8 +560,11 @@ Archive many memories at once.
 |---|---|---|---|
 | `ids` | string[], 1–1000 items | yes | Memory IDs |
 | `keep` | string[] | — | For each of `ids`, in the same order, the memory kept instead of it |
+| `ifOlder` | boolean | — | With `keep`: archive an id only while its text is the older of the two |
 
 With `keep`, an id is archived only while the memory kept instead is still there, so the last copy of a pair is never lost. The ids left alone for that reason come back in `refused`. Another number of entries than `ids` answers `400`.
+
+With `ifOlder`, an id whose text is now newer than that of the memory kept, by [the date the text is from](ARCHITECTURE.md#the-date-a-text-is-from), is left alone too and comes back in `notOlder`. "Archive older" on the Review screen sends it, so a memory corrected after the page was loaded is not archived. `ifOlder` without `keep` answers `400`.
 
 `ids` must be an array of non-empty strings, and no other key is accepted — both are enforced before schema coercion, so `{"ids":"abc"}` is a `400` rather than three phantom archives.
 
@@ -577,7 +580,7 @@ Unknown or already-archived ids are counted as not archived and fire no webhook.
 { "error": "Bad Request", "message": "'ids' must be an array." }
 ```
 ```json
-{ "error": "Bad Request", "message": "Unknown property: foo. Allowed: ids, keep." }
+{ "error": "Bad Request", "message": "Unknown property: foo. Allowed: ids, keep, ifOlder." }
 ```
 
 ---
@@ -1565,7 +1568,7 @@ Use `POST /api/contradictions/resolve` (or `/api/contradictions/bulk/resolve` fo
 
 Send `{}` for all rules. `rules` is an optional array of rule names from the table above; an empty array selects none. Unknown fields, unknown rule names, duplicate rules, or a non-array `rules` value return 400.
 
-The server rescans the live memory, replaces each selected secret span with exactly `[REDACTED]`, and calls the same core update path as `PATCH /api/memory/:id` for content, concept, and summary. It updates sync timestamps/device attribution, schedules sync, and re-embeds when the normal embedding text changes. Unlike an edit it does not make the memory newer. It does not archive or purge any rows, including old archived copies. Dismissal does not prevent explicit redaction.
+The server rescans the live memory, replaces each selected secret span with exactly `[REDACTED]`, and calls the same core update path as `PATCH /api/memory/:id` for content, concept, and summary. It updates sync timestamps/device attribution, schedules sync, and re-embeds when the normal embedding text changes. Unlike an edit it does not make the memory newer. A correction that arrives while the new text is being embedded is kept and masked as well. It does not archive or purge any rows, including old archived copies. Dismissal does not prevent explicit redaction.
 
 **Response `200`**
 ```json
@@ -1683,7 +1686,7 @@ Pass `ns` and a name `q`. Returns `{hits, suggestions}` with up to 20 hits and s
 
 ### `POST /api/code/areas`
 
-Send `ns`, `action` and an area ID `a`. For `merge` or `keep_apart`, include a distinct second area ID `b`. For `rename`, include a nonblank `name` of up to 60 characters. Use `reset` with `a` to clear overrides involving that area. Returns the updated overview.
+Send `ns`, `action` and an area ID `a`. For `merge` or `keep_apart`, include a distinct second area ID `b`. For `rename`, include a nonblank `name` of up to 60 characters. Use `unmerge` with `a` to undo its merges and keep its name and its `keep_apart` answers, or `reset` with `a` to clear every override involving that area. Returns the updated overview.
 
 ### `POST /api/code/hint`
 
@@ -2072,7 +2075,7 @@ The stdio and HTTP transports share 15 base tools. `ENGRAM_ADMIN_TOOLS=1` adds 1
 
 For `search_memory` and `recall_context`, `since` and `until` are inclusive on the day of an event, or [the date a fact is from](ARCHITECTURE.md#the-date-a-text-is-from), all supplied tags must match, and isolated mode rejects `crossNamespace: true`. Both skip records tagged `auto-stored` by default. To request raw summaries, pass `tags: ["auto-stored"]`. Supplying `sources` also lifts this exclusion in `recall_context`, REST and core. MCP `search_memory` rejects `sources`.
 
-`?` marks optional input or output fields. Memory types are `episodic`, `semantic` and `procedural`. Reflection types and resolution strategies are the values listed under Reflections and Contradiction Detection above. Source attribution defaults to `ENGRAM_SOURCE`, then the MCP client's name, then `mcp-client`.
+`?` marks optional input or output fields. Memory types are `episodic`, `semantic` and `procedural`. Reflection types and resolution strategies are the values listed under Reflections and Contradiction Detection above. Source attribution defaults to `ENGRAM_SOURCE`, then over stdio the MCP client's name, then `mcp-client`. Over HTTP each request stands alone and a tool call does not say which client sent it, so without `ENGRAM_SOURCE` the source is `mcp-client` for every client. Pass `source` to tell them apart.
 
 | Tool | Parameters | Returns |
 |---|---|---|

@@ -80,8 +80,22 @@ describe('dashboard static assets are exempt from the API-key hook', () => {
   });
 
   it('serves a built static asset with no key', async () => {
-    const res = await app.inject({ method: 'GET', url: '/assets/app.js' });
+    const [asset] = fs.readdirSync(path.join(dashboardDist, 'assets'));
+    const res = await app.inject({ method: 'GET', url: `/assets/${asset}` });
     expect(res.statusCode).toBe(200);
+  });
+
+  it('finds the script of a build made while it runs, and says when a script is gone (APPS-11)', async () => {
+    const rebuilt = path.join(dashboardDist, 'assets', `index-new-${process.pid}.js`);
+    fs.writeFileSync(rebuilt, '// rebuilt');
+    try {
+      const res = await app.inject({ method: 'GET', url: `/assets/${path.basename(rebuilt)}` });
+      expect(res.statusCode).toBe(200);
+      expect(res.headers['content-type']).toMatch(/javascript/);
+    } finally {
+      fs.rmSync(rebuilt);
+    }
+    expect((await app.inject({ method: 'GET', url: `/assets/${path.basename(rebuilt)}` })).statusCode).toBe(404);
   });
 
   it('still rejects /api/memory with no key', async () => {

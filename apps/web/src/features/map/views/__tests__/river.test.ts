@@ -8,6 +8,11 @@ describe('River data', () => {
     expect(historyWindow([node('a', { createdAt: new Date(DAY * 10).toISOString() }), node('bad', { createdAt: 'invalid' })])).toEqual([DAY * 8, DAY * 12]);
     expect(dateLabel(Date.UTC(2026, 0, 2))).toMatch(/Jan 2, 2026/);
   });
+  it('spans a store larger than a call takes arguments (APPS-16)', () => {
+    const nodes = Array.from({ length: 200_000 }, (_, i) => node(`n${i}`, { createdAt: new Date(DAY * (10 + i % 5)).toISOString(), importance: i % 2 }));
+    expect(historyWindow(nodes)).toEqual([DAY * 8, DAY * 16]);
+    expect(riverLayout(payload({ nodes }), [], [DAY * 8, DAY * 16], 800, 460).particles.slice(0, 2).map((p) => p.radius)).toEqual([1.4, 4.6]);
+  });
   it('bins by creation time with padded steps and sorts regions by size', () => {
     const p = payload(); const window = historyWindow(p.nodes);
     const bins = binRiver(p, window, 800);

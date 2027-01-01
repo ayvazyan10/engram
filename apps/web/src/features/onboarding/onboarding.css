@@ -276,6 +276,7 @@
 .wc-connect .wc-note {
   margin: 0 0 var(--s-3);
   max-width: 60ch;
+  overflow-wrap: anywhere;
   font-size: 13px;
   line-height: 1.45;
   color: var(--ink-2);

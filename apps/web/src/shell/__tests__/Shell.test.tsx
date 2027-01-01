@@ -266,6 +266,27 @@ describe('Shell effect wiring (W12)', () => {
     vi.mocked(api.stats).mockResolvedValue({ total: 0, byType: {}, bySource: {} });
   });
 
+  it('loads every older memory after an old one was stored again (APPS-8)', async () => {
+    const store = Array.from({ length: 450 }, (_, i) => record({ id: `r${i}`, createdAt: new Date(Date.parse('2026-06-01T00:00:00.000Z') - i * 60_000).toISOString() }));
+    vi.mocked(api.stats).mockResolvedValue({ total: 450, byType: {}, bySource: {} });
+    vi.mocked(api.listMemories).mockImplementation(async ({ limit = 50, offset = 0 } = {}) => {
+      const memories = store.slice(offset, offset + limit);
+      return { count: memories.length, memories };
+    });
+    render(<Shell />);
+    await screen.findByText('Load older', { selector: 'button' });
+    await act(() => refreshServerStats());
+    // The census stays as it was, so the newest page is asked for again and the old row ends below it.
+    act(() => useMemoryStore.getState().addRecord(store[300]!));
+    await act(() => refreshServerStats());
+    for (const loaded of [400, 450]) {
+      fireEvent.click(await screen.findByText('Load older', { selector: 'button' }));
+      await waitFor(() => expect(useMemoryStore.getState().records.length).toBeGreaterThanOrEqual(loaded));
+    }
+    expect(new Set(useMemoryStore.getState().records.map((r) => r.id))).toEqual(new Set(store.map((r) => r.id)));
+    vi.mocked(api.stats).mockResolvedValue({ total: 0, byType: {}, bySource: {} });
+  });
+
   it.each([
     ['an edit', 2, () => useMemoryStore.getState().updateRecord(record({ id: 'a', content: 'edited' }))],
     ['a memory the socket announced at the same moment', 3, () => useMemoryStore.getState().addRecord(record({ id: 'own' }))],

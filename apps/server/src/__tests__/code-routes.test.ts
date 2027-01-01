@@ -306,6 +306,15 @@ describe('Atlas Code routes', () => {
     expect(reset.areas).toContainEqual(expect.objectContaining({ id: 'orders', name: 'orders', renamed: false }));
   });
 
+  it('undoes a merge without the name and the answers given to the area (APPS-15)', async () => {
+    const { db } = await index({ [engine]: source, [panel]: 'export function showPanel() { computeTotal(); }', 'docs/help.ts': '' });
+    await post({ ns, action: 'rename', a: 'orders', name: 'Checkout' });
+    const before = (await post({ ns, action: 'keep_apart', a: 'orders', b: 'docs' })).json();
+    await post({ ns, action: 'merge', a: 'orders', b: 'cart' });
+    expect((await post({ ns, action: 'unmerge', a: 'orders' })).json()).toEqual(before);
+    expect(db.prepare('SELECT action FROM code_area_overrides WHERE ns = ? ORDER BY action').pluck().all(ns)).toEqual(['keep_apart', 'rename']);
+  });
+
   it('returns nested file outlines, stale flags and ranked previews with moved or missing lines', async () => {
     const text = source + '\nexport class Cart {\n  submit() { return 1; }\n}';
     const db = await index({ [engine]: text, [panel]: "import '../../lib/Orders/engine';" });

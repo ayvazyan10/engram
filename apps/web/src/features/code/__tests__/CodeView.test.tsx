@@ -263,8 +263,18 @@ describe('Code area', () => {
     go('#/code?area=dev-chat');
     render(<CodeView />);
     fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
-    await waitFor(() => expect(api.changeCodeAreas).toHaveBeenCalledWith('/r/app', { action: 'reset', a: 'dev-chat' }));
+    await waitFor(() => expect(api.changeCodeAreas).toHaveBeenCalledWith('/r/app', { action: 'unmerge', a: 'dev-chat' }));
     expect(useToasts.getState().toast?.message).toBe('Merge undone');
+  });
+
+  it('undoes a merge from the overview without touching the rest of the area (APPS-15)', async () => {
+    vi.mocked(api.codeOverview).mockResolvedValue(MERGED);
+    vi.mocked(api.changeCodeAreas).mockResolvedValue(OVERVIEW);
+    render(<CodeView />);
+    fireEvent.click(within(await screen.findByRole('table')).getByRole('button', { name: /^dev-chat/ }));
+    fireEvent.click(within(inspector()).getByRole('button', { name: 'Undo merge' }));
+    await waitFor(() => expect(api.changeCodeAreas).toHaveBeenCalledWith('/r/app', { action: 'unmerge', a: 'dev-chat' }));
+    await waitFor(() => expect(useToasts.getState().toast?.message).toBe('Merge undone'));
   });
 });
 
@@ -464,6 +474,18 @@ describe('CodeBar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Code of app' }));
     fireEvent.click(screen.getByRole('button', { name: /other/ }));
     expect(useMemoryStore.getState().projectFilter).toBe('/r/other');
+    expect(await screen.findByRole('button', { name: 'Code of other' })).toBeInTheDocument();
+  });
+
+  it.each(['file=' + PATH, 'area=dev-agent'])('goes to the overview of another project picked on %s (APPS-14)', async (param) => {
+    vi.mocked(api.codeProjects).mockResolvedValue({ projects: [PROJECT, { ...PROJECT, ns: '/r/other', name: 'other' }] });
+    go('#/code?' + param);
+    render(<><CodeBar /><CodeView /></>);
+    await screen.findByRole('link', { name: /Code/ });
+    expect(useRouteStore.getState().route.params).not.toEqual({});
+    fireEvent.click(screen.getByRole('button', { name: 'Code of app' }));
+    fireEvent.click(screen.getByRole('button', { name: /other/ }));
+    await waitFor(() => expect(useRouteStore.getState().route).toEqual({ name: 'code', sub: null, params: {} }));
     expect(await screen.findByRole('button', { name: 'Code of other' })).toBeInTheDocument();
   });
 

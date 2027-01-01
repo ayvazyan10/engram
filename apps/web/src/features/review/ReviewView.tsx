@@ -118,6 +118,19 @@ export default function ReviewView() {
     setConfirming(false);
   }, [loadQueue, queue, scope, ready]);
 
+  // A memory corrected in the sheet over Review: its card and its dates are old
+  // now, here and in the queues opened before. Review's own changes (redact,
+  // while busy) settle their card themselves.
+  const edited = useMemoryStore((s) => s.edited);
+  const seenEdit = useRef(edited);
+  useEffect(() => {
+    if (edited === seenEdit.current) return;
+    seenEdit.current = edited;
+    if (busy) return;
+    asked.current = new Set([queue]);
+    void loadQueue(queue, scope, { retry: true });
+  }, [edited, busy, queue, scope, loadQueue]);
+
   // The next page arrives before the reader reaches the end of this one.
   const more = useCallback(() => void loadQueue(queue, scope, { more: true }), [loadQueue, queue, scope]);
   useEffect(() => {
@@ -187,7 +200,11 @@ export default function ReviewView() {
         const gone = new Set(archiveIds);
         const undo = remove(queue, [...removed, ...items.filter((item) => holdsAny(item, gone)).map(itemKey)]);
         setSelected(new Set());
-        if (archiveIds) archiveMemories(archiveIds, message, undo, keepIds);
+        // Of pairs the older goes, by the texts as they are when the server archives.
+        const reload = () => {
+          if (useReviewStore.getState().scope === scope) void loadQueue(queue, scope, { retry: true });
+        };
+        if (archiveIds) archiveMemories(archiveIds, message, undo, keepIds, keepIds && reload);
         else showToast(message);
       } catch (err) {
         showToast(`Could not do that: ${err instanceof Error ? err.message : 'Engram did not answer'}`);
@@ -195,7 +212,7 @@ export default function ReviewView() {
         setBusy(false);
       }
     },
-    [items, selected, queue, remove]
+    [items, selected, queue, scope, remove, loadQueue]
   );
 
   const toggle = useCallback((key: string) => {
