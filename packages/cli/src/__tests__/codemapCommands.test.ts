@@ -147,6 +147,21 @@ describe('engram map', () => {
     expect(fs.readFileSync(hook, 'utf8').trimEnd()).toBe(foreign.trimEnd());
   });
 
+  it('replaces an old block and skips rebase and cherry-pick steps without skipping other hooks', async () => {
+    fs.writeFileSync(hook, '#!/bin/sh\n\n# >>> engram code map >>>\necho old\n# <<< engram code map <<<\n');
+    await map('hook', 'install', repo);
+    const script = fs.readFileSync(hook, 'utf8').replace(/^\s*\(ENGRAM_DB_PATH=.*&$/m, '\necho index') + 'echo after\n';
+    const gitDir = path.join(repo, '.git');
+    for (const state of ['rebase-merge', 'rebase-apply', 'sequencer', 'CHERRY_PICK_HEAD']) {
+      const file = path.join(gitDir, state);
+      if (state === 'CHERRY_PICK_HEAD') fs.writeFileSync(file, 'commit');
+      else fs.mkdirSync(file);
+      expect(execFileSync('sh', ['-c', script], { cwd: repo, encoding: 'utf8' })).toBe('after\n');
+      fs.rmSync(file, { recursive: true });
+    }
+    expect(execFileSync('sh', ['-c', script], { cwd: repo, encoding: 'utf8' })).toBe('index\nafter\n');
+  });
+
   it('allows uninstall without a hook and creates a shell script on install', async () => {
     await map('hook', 'uninstall', repo);
     expect(fs.existsSync(hook)).toBe(false);

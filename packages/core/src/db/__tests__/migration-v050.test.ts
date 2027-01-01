@@ -18,6 +18,7 @@
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -210,6 +211,25 @@ describe('v0.5.0 migration — upgrade path', () => {
   afterEach(() => {
     closeDatabase();
     cleanupTestDb(dbPath);
+  });
+
+  it('verifies a 0.21 backup with an event due for protection and a sync destination', () => {
+    dbPath = tempDbPath('verify');
+    getDatabaseConnection({ dialect: 'sqlite', sqlitePath: dbPath });
+    closeDatabase();
+    const sqlite = new Database(dbPath);
+    try {
+      sqlite.exec(`
+        DELETE FROM local_meta WHERE key = 'untyped_events_protected_v1';
+        INSERT INTO sync_state (id, device_id, created_at) VALUES ('cloud', 'device', CURRENT_TIMESTAMP);
+        INSERT INTO memories (id, type, content, device_id) VALUES
+          ('event', 'episodic', 'Keep this event', 'device'), ('fact', 'semantic', 'Keep this fact', 'device');
+      `);
+    } finally {
+      sqlite.close();
+    }
+    const script = path.resolve(__dirname, '../../../../../scripts/verify-migration-against-real-db.mjs');
+    expect(execFileSync(process.execPath, [script, dbPath], { encoding: 'utf8' })).toContain('PASS — all checks succeeded');
   });
 
   it('adds every new column and table to a pre-v0.5.0 database', () => {

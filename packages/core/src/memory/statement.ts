@@ -26,7 +26,7 @@ function opensWith(text: string, name: string): boolean {
   const wanted = start(name), given = start(text);
   if (!given.startsWith(wanted)) return false;
   // "web-1" is not the name in "web-10 is gone". Engram's own labels are cut at 60 characters, even inside a word.
-  return wanted.length >= 59 || !/^[-_/]?[\p{L}\p{N}]/u.test(given.slice(wanted.length));
+  return name.length >= 59 || !/^[-_/]?[\p{L}\p{N}]/u.test(given.slice(wanted.length));
 }
 
 /** A label for a text without a name: the first five words of its first sentence, up to 60 characters. */
@@ -40,7 +40,7 @@ export function extractConcept(content: string): string | null {
   const label = cutText(firstSentence, 60).trim();
   // Truncate to ~5 words
   const words = label.split(/\s+/).slice(0, 5).join(' ');
-  return words.length >= 3 ? words : null;
+  return words.length >= 3 && /[\p{L}\p{N}]/u.test(words) ? words : null;
 }
 
 /** The concept a memory has after its text was corrected: a label follows the text, a name stays. */
@@ -61,7 +61,7 @@ const LABELS_FOLLOW_SINCE = '2026-11-15T15:28:32.000Z';
 function ownConcept({ concept, content, source, createdAt }: StatementFields): string | undefined {
   // Up to 0.21 a label could end in half an emoji, which SQLite returns as U+FFFD.
   const name = concept?.replace(/\s*\uFFFD+$/, '').trim();
-  if (!name || opensWith(content, name) || source === 'consolidation') return undefined;
+  if (!name || !/[\p{L}\p{N}]/u.test(name) || opensWith(content, name) || source === 'consolidation') return undefined;
   return createdAt && createdAt < LABELS_FOLLOW_SINCE && name.split(/\s+/).length === 5 ? undefined : name;
 }
 
