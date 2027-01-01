@@ -74,14 +74,15 @@ const SYNCED_JUST_NOW_MS = 90_000;
 const SWEEP_HANDOVER_MS = 5 * 60_000;
 
 /**
- * A vector may be written only while its embedding inputs still match. Compared
+ * A vector may be written only while its embedding inputs still match, and no
+ * other program has moved the row to another model. Compared
  * as read, under the write lock: SQLite returns half an emoji as other
  * characters, so a text bound to a query can differ from the row it came from.
  */
 function writeIfSameText<T>(memory: Memory, live: SQL | undefined, write: () => T): T | undefined {
   return getDb().transaction((tx) => {
     const current = tx.select().from(schema.memories).where(live).get();
-    return current && (['type', 'content', 'concept', 'triggerPattern', 'actionPattern'] as const)
+    return current && (['type', 'content', 'concept', 'triggerPattern', 'actionPattern', 'embeddingModel'] as const)
       .every((field) => current[field] === memory[field]) ? write() : undefined;
   }, { behavior: 'immediate' });
 }
@@ -394,6 +395,7 @@ export class NeuralBrain {
     // searched or walked in the graph. Everything they commit now lands in the
     // same in-memory state store() maintains.
     const indexSink: MemoryIndexSink = {
+      followStoredModel: () => this.syncIndexFromStore(),
       beforeMemoryWrite: () => this.checkIndexClaimBeforeWrite(),
       onMemoryWritten: (write) => this.applyMemoryWrite(write),
     };
@@ -465,15 +467,15 @@ export class NeuralBrain {
    * An isolated project without memories starts on the model of the other projects, or the
    * dashboard and every client that is not bound to it could not find what it stores.
    */
-  private async detectStoredEmbeddingModel(ownOnly = false): Promise<string | undefined> {
+  private detectStoredEmbeddingModel(ownOnly = false): string | undefined {
     const count = (conditions: SQL[]) => getDb()
       .select({ model: schema.memories.embeddingModel, count: sql<number>`count(*)` })
       .from(schema.memories)
       .where(and(...conditions, sql`${schema.memories.embedding} IS NOT NULL`))
       .groupBy(schema.memories.embeddingModel)
-      .orderBy(desc(sql`count(*)`), schema.memories.embeddingModel);
-    const own = await count(this.liveConditions());
-    const modelCounts = own.length > 0 || ownOnly ? own : await count([isNull(schema.memories.archivedAt)]);
+      .orderBy(desc(sql`count(*)`), schema.memories.embeddingModel).all();
+    const own = count(this.liveConditions());
+    const modelCounts = own.length > 0 || ownOnly ? own : count([isNull(schema.memories.archivedAt)]);
     return modelCounts.find((row) => row.model !== null)?.model
       ?? (modelCounts.length > 0 ? LEGACY_MODEL_ID : undefined);
   }
@@ -583,12 +585,14 @@ export class NeuralBrain {
     const db = this.openDb();
     getDatabaseConnection().users.add(this);
     rescanAfterClockFault(db);
+    // Before the model is chosen: a program that changes it from here on is noticed by the next call.
+    const scanStart = readChangeCounters(db);
     if (!readEnvString(process.env, 'ENGRAM_EMBEDDING_MODEL')) {
-      const storedModel = await this.detectStoredEmbeddingModel();
+      const storedModel = this.detectStoredEmbeddingModel();
       if (storedModel && storedModel !== getEmbeddingModelId()) {
         // One model per process: switching it would leave the other brain without a single hit.
         for (const other of getDatabaseConnection().users) {
-          const otherModel = other !== this && other instanceof NeuralBrain && await other.detectStoredEmbeddingModel(true);
+          const otherModel = other !== this && other instanceof NeuralBrain && other.detectStoredEmbeddingModel(true);
           if (!otherModel || otherModel === storedModel) continue;
           releaseDatabase(this);
           throw new Error(`Another brain in this process searches memories embedded with ${otherModel}, and these use ${storedModel}. `
@@ -605,7 +609,10 @@ export class NeuralBrain {
       ...this.liveConditions(), sql`${schema.memories.embedding} IS NOT NULL`,
       sql`${schema.memories.embeddingModel} IS NOT ${currentModel}`)).get()!.n;
     if (excluded > 0) {
-      console.error(`[engram] ${excluded} memories use another or an unrecorded embedding model and are excluded from search; run re_embed to bring them back.`);
+      // Only a fixed model differs from the one of the store. re_embed would move everybody else to it.
+      const help = this.detectStoredEmbeddingModel() === currentModel ? 'run re_embed to bring them back.'
+        : `ENGRAM_EMBEDDING_MODEL fixes ${currentModel} here. Remove it to search with the model of the store.`;
+      console.error(`[engram] ${excluded} memories use another or an unrecorded embedding model and are excluded from search; ${help}`);
     }
     this.vectorSearch.setDimension(await this.resolveModelDimension(currentModel));
     this.vectorSearch.setModelId(currentModel);
@@ -637,7 +644,6 @@ export class NeuralBrain {
       }
     }
 
-    const scanStart = readChangeCounters(db);
     const allMemories = await db
       .select()
       .from(schema.memories)
@@ -848,7 +854,7 @@ export class NeuralBrain {
     // Halfway through a re-embed most rows still carry the old model.
     if (!this.reEmbedding && this.vectorSearch.embeddingModel === getEmbeddingModelId()
       && !readEnvString(process.env, 'ENGRAM_EMBEDDING_MODEL')) {
-      const storedModel = await this.detectStoredEmbeddingModel();
+      const storedModel = this.detectStoredEmbeddingModel();
       if (storedModel && storedModel !== getEmbeddingModelId()) switchEmbeddingModel(storedModel);
     }
 
@@ -1036,10 +1042,11 @@ export class NeuralBrain {
     const type = input.type ?? 'episodic';
     const source = input.source ?? this.config.defaultSource ?? null;
 
+    const { dataVersion } = readChangeCounters(db);
     await this.syncIndexFromStore();
     const concept = input.concept ?? extractConcept(input.content);
-    const model = precomputed?.model ?? getEmbeddingModelId();
-    const embedding = precomputed?.vector ?? await embed(memoryEmbeddingText({ ...input, type, concept }));
+    const model = getEmbeddingModelId();
+    const embedding = precomputed?.model === model ? precomputed.vector : await embed(memoryEmbeddingText({ ...input, type, concept }));
     this.assertInitialized();
     this.vectorSearch.assertModel(model);
     const embeddingBuf = packFP16(embedding);
@@ -1113,7 +1120,14 @@ export class NeuralBrain {
     // The callback MUST stay synchronous — better-sqlite3 transactions do not
     // await, so every async step (embedding) happens above.
     this.checkIndexClaimBeforeWrite();
+    let moved = false;
     const mirroredId = db.transaction((tx) => {
+      // Under the lock: while the text was embedded, another program may have moved the store to another
+      // model, and a memory on the earlier one would be hidden from every search.
+      if (!readEnvString(process.env, 'ENGRAM_EMBEDDING_MODEL') && readChangeCounters(db).dataVersion !== dataVersion) {
+        moved = (this.detectStoredEmbeddingModel() ?? model) !== model;
+        if (moved) return undefined;
+      }
       // Check under the insert lock so simultaneous first saves claim one row.
       if (mirror) {
         const m = schema.memories;
@@ -1150,6 +1164,7 @@ export class NeuralBrain {
       }
       return undefined;
     }, { behavior: 'immediate' });
+    if (moved) return this.storeWithEmbedding(input, undefined, id);
     if (mirroredId) {
       const current = db.select().from(schema.memories).where(eq(schema.memories.id, mirroredId)).get();
       // A backup brings the file as it was then. What the hook sends has no date: the file says it now.
@@ -1524,9 +1539,9 @@ export class NeuralBrain {
     const db = getDb();
     const live = and(eq(schema.memories.id, resolvedId), isNull(schema.memories.archivedAt), this.memoryScope(true));
     const { importance, tags } = input;
-    // Another process may have moved the store to another embedding model.
-    await this.syncIndexFromStore();
     for (;;) {
+      // Another process may have moved the store to another embedding model, also since the last try.
+      await this.syncIndexFromStore();
       const existing = db.select().from(schema.memories).where(live).get();
       if (!existing) throw new Error(`Memory not found: ${id}`);
       const { content, concept, summary } = typeof input.redaction === 'function' ? input.redaction(existing) : input;

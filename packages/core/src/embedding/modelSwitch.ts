@@ -38,6 +38,13 @@ function openVectors(model: string) {
   // eslint-disable-next-line @typescript-eslint/no-require-imports -- see above
   const Database = require('better-sqlite3');
   const file = vectorsPrefix() + encodeURIComponent(model);
+  /** SQLite's own words would read as if the memories were damaged. */
+  const damaged = (err: unknown): Error | undefined => /^SQLITE_(CORRUPT|NOTADB)/.test(String((err as { code?: string }).code))
+    ? new Error(`The file ${file} is damaged. It only holds calculated vectors: your memories are fine. Delete it and run the command again.`)
+    : undefined;
+  const reading = <T>(work: () => T): T => {
+    try { return work(); } catch (err) { throw damaged(err) ?? err; }
+  };
   let db: SqliteHandle | undefined;
   try {
     db = new Database(file, { timeout: 1000 }) as SqliteHandle;
@@ -52,23 +59,24 @@ function openVectors(model: string) {
     if (String((err as { code?: string }).code).startsWith('SQLITE_BUSY')) {
       throw new Error('Another run of this command is still working on this store. Wait for it, or stop it first.');
     }
-    throw new Error(`Cannot use ${file}: ${err instanceof Error ? err.message : String(err)}`);
+    throw damaged(err) ?? new Error(`Cannot use ${file}: ${err instanceof Error ? err.message : String(err)}`);
   }
   const insert = db.prepare('INSERT OR REPLACE INTO vectors VALUES (?, ?, ?)');
   const select = db.prepare('SELECT embedding FROM vectors WHERE id = ? AND text_hash = ? AND length(embedding) = ?').pluck();
+  const saveAll = db.transaction((rows: EmbeddedText[]) => {
+    for (const row of rows) insert.run(row.id, textHash(row), row.embedding);
+  });
   return {
-    save: db.transaction((rows: EmbeddedText[]) => {
-      for (const row of rows) insert.run(row.id, textHash(row), row.embedding);
-    }),
+    save: (rows: EmbeddedText[]) => reading(() => saveAll(rows)),
     /** The vector of this very text, or undefined. */
-    find: (row: EmbeddedText, dimension: number) => select.get(row.id, textHash(row), dimension * 2) as Buffer | undefined,
+    find: (row: EmbeddedText, dimension: number) => reading(() => select.get(row.id, textHash(row), dimension * 2) as Buffer | undefined),
     close: () => { db.close(); },
   };
 }
 
 /**
- * Embedded rows that do not use this model. Archived ones only count where the
- * store syncs: nothing searches them, but a sync database takes one model only.
+ * Embedded rows that do not use this model. Archived ones too: nothing searches
+ * them, but a sync database takes one model only, and the store may join one later.
  */
 function rowsToChange(model: string, dimension: number): (EmbeddedText & { model: string | null })[] {
   return sqlite().prepare(`
@@ -76,7 +84,6 @@ function rowsToChange(model: string, dimension: number): (EmbeddedText & { model
       embedding, embedding_model AS model
     FROM memories
     WHERE embedding IS NOT NULL AND (embedding_model IS NOT ? OR length(embedding) <> ?)
-      AND (archived_at IS NULL OR EXISTS (SELECT 1 FROM sync_state))
     ORDER BY rowid
   `).all(model, dimension * 2) as (EmbeddedText & { model: string | null })[];
 }

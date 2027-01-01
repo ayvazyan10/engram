@@ -67,6 +67,7 @@ export class SemanticMemory {
     const db = getDb();
 
     const fullText = memoryEmbeddingText({ ...input, type: 'semantic' });
+    await this.indexSink?.followStoredModel?.();
     const embeddingModel = getEmbeddingModelId();
     const embedding = await embed(fullText);
     const embeddingBuf = packFP16(embedding);
@@ -216,6 +217,7 @@ export class SemanticMemory {
       if (concept !== existing.concept) updateData.concept = concept;
       const embeddable = memoryEmbeddingText({ type: 'semantic', concept, content: updates.content });
 
+      await this.indexSink?.followStoredModel?.();
       const embeddingModel = getEmbeddingModelId();
       const embedding = await embed(embeddable);
       updateData.embedding = packFP16(embedding);

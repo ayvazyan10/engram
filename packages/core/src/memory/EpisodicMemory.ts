@@ -62,6 +62,7 @@ export class EpisodicMemory {
     if (input.importance !== undefined) assertValidImportance(input.importance);
 
     const db = getDb();
+    await this.indexSink?.followStoredModel?.();
     const now = new Date().toISOString();
 
     const embeddingModel = getEmbeddingModelId();

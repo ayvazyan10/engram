@@ -85,6 +85,7 @@ export class ProceduralMemory {
 
   async store(input: StoreProceduralInput): Promise<Memory> {
     const db = getDb();
+    await this.indexSink?.followStoredModel?.();
     const now = new Date().toISOString();
 
     // Embed both trigger and action for better retrieval
@@ -142,12 +143,14 @@ export class ProceduralMemory {
    * and returned the top-20 procedural memories by importance, so callers got
    * unrelated rules back.
    */
-  async getByTrigger(triggerQuery: string, minSimilarity = similarityLimits().trigger, limit = 20): Promise<Memory[]> {
+  async getByTrigger(triggerQuery: string, minSimilarity?: number, limit = 20): Promise<Memory[]> {
     const query = triggerQuery.trim();
     if (!query) return [];
 
     const db = getDb();
+    await this.indexSink?.followStoredModel?.();
     const embeddingModel = getEmbeddingModelId();
+    const lowest = minSimilarity ?? similarityLimits().trigger;
     const conditions = [
       eq(schema.memories.type, 'procedural'),
       eq(schema.memories.embeddingModel, embeddingModel),
@@ -175,7 +178,7 @@ export class ProceduralMemory {
       // matching. Returning it on a prefix score would be worse than missing it.
       if (vec.length !== queryVec.length) continue;
       const similarity = cosineSimilarity(queryVec, vec);
-      if (similarity >= minSimilarity) ranked.push({ memory, similarity });
+      if (similarity >= lowest) ranked.push({ memory, similarity });
     }
     ranked.sort((a, b) => b.similarity - a.similarity);
 

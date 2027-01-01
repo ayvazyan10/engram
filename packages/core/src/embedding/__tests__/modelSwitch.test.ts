@@ -143,6 +143,78 @@ describe('switchStoredModel', () => {
     expect((await brain.search('kettle water')).map((hit) => hit.content)).toEqual([TEXTS[0]]);
   });
 
+  // `during` moves the store while the text of this call is being calculated.
+  it.each<[string, (brain: Awaited<ReturnType<typeof openBrain>>, during: () => void) => Promise<unknown>]>([
+    ['a new memory', (brain, during) => { during(); return brain.store({ content: 'Bread rises overnight' }); }],
+    ['a batch', (brain, during) => { during(); return brain.storeBatch([{ content: 'Bread rises overnight' }, { content: 'Snow melts in March' }]); }],
+    ['a correction', (brain, during) => { during(); return brain.updateMemory(rows()[1]!.id, { content: 'Bread rises overnight' }); }],
+    ['a full re-embed', async (brain, during) => { during(); await brain.reEmbed(false, 2); await brain.store({ content: 'Bread rises overnight' }); }],
+  ])('leaves nothing on the old model when it comes during %s', async (_name, work) => {
+    const brain = await oldStore();
+    await switchTo(NEW);
+    await switchTo(OLD); // Both are saved, so the next change needs no time.
+    await brain.search('kettle');
+    const other = new Database(dbPath);
+    const moved = new Database(`${dbPath}.vectors-${encodeURIComponent(NEW)}`);
+    const saved = new Map(moved.prepare('SELECT id, embedding FROM vectors').all().map((row) => Object.values(row as object) as [string, Buffer]));
+    moved.close();
+    await work(brain, () => {
+      engine.before = () => {
+        engine.before = undefined;
+        // What the last step of the command does, in one transaction of another connection.
+        other.transaction(() => {
+          for (const [id, embedding] of saved) other.prepare('UPDATE memories SET embedding = ?, embedding_dim = 768, embedding_model = ? WHERE id = ?').run(embedding, NEW, id);
+        })();
+      };
+    });
+    other.close();
+    expect(models()).toEqual([NEW]);
+    expect((await brain.search('bread overnight')).map((hit) => hit.content)).toEqual(['Bread rises overnight']);
+  });
+
+  it('is followed by the typed stores', async () => {
+    const brain = await oldStore();
+    for (const [model, store] of [
+      [NEW, () => brain.semantic.store({ content: 'Bread rises overnight', concept: 'Baking' })],
+      [OLD, () => brain.episodic.store({ content: 'The oven was repaired' })],
+      [NEW, () => brain.procedural.store({ content: 'Ovens', triggerPattern: 'oven is cold', actionPattern: 'call the electrician' })],
+      [OLD, () => brain.semantic.update(rows()[0]!.id, { content: 'The kettle is broken' })],
+    ] as const) {
+      await switchTo(model);
+      await store();
+      expect(models()).toEqual([model]);
+    }
+    await switchTo(NEW);
+    expect(await brain.procedural.getByTrigger('oven is cold')).toHaveLength(1);
+  });
+
+  it('is noticed by a process that was just opening the store', async () => {
+    await oldStore();
+    await switchTo(NEW);
+    const core = await process_();
+    // Between the choice of the model and the reading of the memories.
+    const load = vi.spyOn(core.NeuralBrain.prototype as unknown as { resolveIndexPath(): string | undefined }, 'resolveIndexPath')
+      .mockImplementationOnce(() => { query("UPDATE memories SET embedding_model = ?, embedding_dim = 384, embedding = zeroblob(768)", OLD); return undefined; });
+    const brain = await openBrain(core);
+    expect(load).toHaveBeenCalled();
+    await brain.search('kettle');
+    expect(brain.getEmbeddingModel()).toBe(OLD);
+  });
+
+  it.each(['damaged from the start', 'damaged further on'])('says that the memories are fine when the saved vectors are %s', async (where) => {
+    await oldStore();
+    await switchTo(NEW);
+    await switchTo(OLD);
+    const file = `${dbPath}.vectors-${encodeURIComponent(NEW)}`;
+    const bytes = fs.readFileSync(file);
+    bytes.fill(0x5a, where === 'damaged from the start' ? 0 : 4096);
+    fs.writeFileSync(file, bytes);
+    await expect(switchTo(NEW)).rejects.toThrow(`The file ${file} is damaged. It only holds calculated vectors: your memories are fine. Delete it`);
+    expect(models()).toEqual([OLD]);
+    fs.rmSync(file);
+    expect(await switchTo(NEW)).toEqual({ changed: 4, calculated: 4 });
+  });
+
   it('does not bring old vectors back from the saved index file', async () => {
     const brain = await oldStore();
     brain.saveIndex();
@@ -257,21 +329,21 @@ describe('switchStoredModel', () => {
     expect(rows()[1]!.content).toBe(TEXTS[1]);
   });
 
-  it('repairs rows without a model, leaves rows without a vector, and archived ones unless the store syncs', async () => {
+  it('repairs rows without a model, leaves rows without a vector, and moves archived ones for a later sync', async () => {
     await oldStore();
     const [a, b, c] = rows();
     query('UPDATE memories SET embedding_model = NULL WHERE id = ?', a!.id);
     query('UPDATE memories SET embedding = NULL WHERE id = ?', b!.id);
     query("UPDATE memories SET archived_at = '2030-01-01T00:00:00.000Z' WHERE id = ?", c!.id);
 
-    expect(await switchTo(NEW)).toEqual({ changed: 2, calculated: 2 });
-    expect(rows().map((row) => row.embedding_model)).toEqual([NEW, OLD, OLD, NEW]);
+    expect(await switchTo(NEW)).toEqual({ changed: 3, calculated: 3 });
+    expect(rows().map((row) => row.embedding_model)).toEqual([NEW, OLD, NEW, NEW]);
     expect(rows()[1]!.embedding).toBeNull();
+    expect(rows()[2]!.updated_at).toBe('2030-01-01T00:00:00.001Z');
     expect(query('SELECT * FROM local_meta WHERE key GLOB ?', 'sync_decay:*')).toEqual([]);
 
     query("INSERT INTO sync_state (id, device_id, created_at) VALUES ('target', 'd', '2026-01-01')");
-    expect(await switchTo(NEW)).toEqual({ changed: 1, calculated: 1 });
-    expect(rows()[2]).toMatchObject({ embedding_model: NEW, updated_at: '2030-01-01T00:00:00.001Z' });
+    expect(await switchTo(OLD)).toEqual({ changed: 3, calculated: 1 });
     expect(query('SELECT key FROM local_meta WHERE key GLOB ?', 'sync_decay:*')).toEqual([{ key: 'sync_decay:target' }]);
   });
 

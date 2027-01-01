@@ -37,6 +37,8 @@ export interface MemoryIndexWrite {
 }
 
 export interface MemoryIndexSink {
+  /** Before the active model is used: another program may have moved the store to another one. */
+  followStoredModel?(): Promise<unknown>;
   /** Drop a stale claim before the synchronous durable write. */
   beforeMemoryWrite?(): void;
   /**
