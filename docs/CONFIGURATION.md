@@ -329,7 +329,7 @@ img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob
 connect-src 'self' https://cdn.jsdelivr.net ws://localhost:* ws://127.0.0.1:* wss://localhost:* wss://127.0.0.1:*
 ```
 
-Atlas serves its Archivo fonts locally. The default policy still permits blob scripts and the listed font/CDN origins from the previous dashboard; those allowances are not required by Atlas's map labels. Override the full policy with `ENGRAM_CSP` to customize it.
+Atlas serves its fonts locally. The default policy still permits blob scripts and the listed font/CDN origins from the previous dashboard; those allowances are not required by Atlas's map labels. Override the full policy with `ENGRAM_CSP` to customize it.
 
 ### Known limitation — realtime and namespaces
 

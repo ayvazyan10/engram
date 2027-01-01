@@ -37,7 +37,7 @@ export default function RiverCanvas({ model, focus, reduced, onHover, onPick }: 
     };
     const drawBands = () => {
       bg.setTransform(dpr, 0, 0, dpr, 0, 0); bg.clearRect(0, 0, w, h);
-      bg.font = '11px Archivo, sans-serif'; bg.textAlign = 'center';
+      bg.font = `11px ${getComputedStyle(el).fontFamily}`; bg.textAlign = 'center';
       const ticks = Math.max(2, Math.floor(w / 160));
       for (let i = 0; i <= ticks; i++) {
         const x = i * w / ticks;

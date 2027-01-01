@@ -97,7 +97,7 @@ const KAPPA = 0.5523;
  *  copy inside a larger one cuts it to a ring under the nonzero fill rule. */
 function markPath(path: Path2D, type: MapNode['type'], x: number, y: number, r: number, reverse = false): void {
   const d = reverse ? -1 : 1;
-  if (type === 'semantic') {
+  if (type === 'episodic') {
     // Four Béziers: the same circle to the eye, several times cheaper than arc().
     const c = r * KAPPA;
     path.moveTo(x + r, y);
@@ -105,7 +105,7 @@ function markPath(path: Path2D, type: MapNode['type'], x: number, y: number, r: 
     path.bezierCurveTo(x - c, y + r * d, x - r, y + c * d, x - r, y);
     path.bezierCurveTo(x - r, y - c * d, x - c, y - r * d, x, y - r * d);
     path.bezierCurveTo(x + c, y - r * d, x + r, y - c * d, x + r, y);
-  } else if (type === 'episodic') {
+  } else if (type === 'procedural') {
     const h = r * 1.25;
     path.moveTo(x, y - h);
     path.lineTo(x + h * 1.05 * d, y + h * 0.78);

@@ -1,57 +1,119 @@
 /**
- * Atlas design tokens: the one source for colour, type, space, radius and
- * motion. Light is the default on :root; dark applies when the system asks for
- * it (unless the reader picked Light) or when the reader picked Dark. The
+ * Design tokens: the one source for colour, type, space, depth and motion.
+ * A component names a face, a size, a surface, an edge or a shadow only
+ * through a token from this file, so the look is changed here alone.
+ *
+ * Light is the default on :root; dark applies when the system asks for it
+ * (unless the reader picked Light) or when the reader picked Dark. The
  * reader's choice is the `data-theme` attribute that shell/theme.ts sets.
  */
 :root {
   color-scheme: light;
 
-  /* Colour: survey paper and spruce ink. Selection is ink, never a type hue. */
-  --paper: #EAF0EC;
-  --surface: #F7FAF8;
+  /* Ground, panels, and what stands on them. */
+  --paper: #EDEFF3;
+  --surface: #F8F9FB;
   --raised: #FFFFFF;
-  --ink: #0F2A26;
-  --ink-2: #3F5A54;
-  --ink-3: #49615B;
-  --rule: #B7C9C0;
-  --contour: #8FAB9E;
-  --sem: #1F5ED9;
-  --epi: #AD36A7;
-  --pro: #00977C;
-  --fault: #DF500C;
-  --fault-text: #A43808;
-  --wash: rgba(15, 42, 38, 0.06);
-  --wash-2: rgba(15, 42, 38, 0.11);
-  --scrim: rgba(234, 240, 236, 0.82);
-  --focus: #1F5ED9;
-  --on-ink: #F7FAF8;
-  --shadow: 0 1px 1px rgba(15, 42, 38, 0.06), 0 6px 18px rgba(15, 42, 38, 0.10);
+  --ink: #14171F;
+  --ink-2: #4A5263;
+  --ink-3: #5D6575;
+  --rule: #D5D9E2;
+  --contour: #A9B0C0;
 
-  /* Density terrain, one hue, low to high ground. */
-  --terrain-1: #EAF0EC;
-  --terrain-2: #D5E1DA;
-  --terrain-3: #BFD2C8;
-  --terrain-4: #AAC4B7;
-  --terrain-5: #94B5A5;
-  --terrain-6: #7FA693;
-  --hill: rgba(15, 42, 38, 0.10);
+  /* Types are told by shape and brightness, never by hue. */
+  --sem: #2B313C;
+  --epi: #7B8494;
+  --pro: #56606F;
 
-  /* Charts: one spruce hue for counts of memories (Insights), and its ordinal
-     ramp for the activity grid, validated with the dataviz --ordinal check. */
-  --series: #2F6B58;
-  --heat-1: #8AB5A3;
-  --heat-2: #5A9580;
-  --heat-3: #2F6B58;
-  --heat-4: #123F33;
-  --heat-ink-1: #0F1A1C;
-  --heat-ink-2: #0F1A1C;
+  /* A hue has one meaning. Blue: selected or asked now. Green: stays. Red: disputed, lost, dangerous. */
+  --accent: #1F5DC4;
+  --accent-wash: #DCE8FF;
+  --accent-line: #9DBDF2;
+  --on-accent: #FFFFFF;
+  --keep: #0B6E4F;
+  --keep-fill: #0B6E4F;
+  --keep-wash: #DFF1E8;
+  --fault: #D23F31;
+  --fault-text: #B02E22;
+  --on-fault: #FFFFFF;
+
+  --wash: rgba(20, 23, 31, 0.03);
+  --wash-2: rgba(20, 23, 31, 0.055);
+  --scrim: rgba(237, 239, 243, 0.8);
+  --focus: #1F5DC4;
+  --on-ink: #F8F9FB;
+  --shadow: 0 1px 2px rgba(20, 23, 31, 0.08), 0 6px 20px rgba(20, 23, 31, 0.12);
+
+  /* Depth, one light from the upper left. The bars and side panels lie on the
+     ground, tools float over it, controls stand on a panel, fields are cut in. */
+  --bar: #F8F9FB;
+  --bar-foot: #F8F9FB;
+  --edge-bar: #D5D9E2;
+  --lift-bar: none;
+  --lift-panel: none;
+  --tool: #F8F9FB;
+  --edge-tool: #D5D9E2;
+  --lift-tool: 0 1px 2px rgba(20, 23, 31, 0.08), 0 6px 20px rgba(20, 23, 31, 0.12);
+  --control: #FFFFFF;
+  --control-hover: #F1F3F7;
+  --edge-control: #C3C9D6;
+  --lift-control: none;
+  --well: #FFFFFF;
+  --edge-well: #C3C9D6;
+  --cut: none;
+
+  /* The switch: a plate in a slot, with the drawing it carries. */
+  --slot: #DDE1E9;
+  --slot-cut: inset 0 1px 3px rgba(20, 23, 31, 0.22), inset 0 0 0 1px #CBD1DC, 0 1px 0 #FFFFFF;
+  --plate: #FFFFFF;
+  --plate-hover: #FFFFFF;
+  --plate-press: #F4F6F9;
+  --lift-plate: inset 1px 1px 0 #FFFFFF, 1px 2px 4px rgba(20, 23, 31, 0.28);
+  --ring: #2B313C;
+  --ring-shore: #7B8494;
+  --ring-fill: rgba(20, 23, 31, 0.05);
+
+
+  /* The ground as a flat map, low to high. */
+  --terrain-1: #EDEFF3;
+  --terrain-2: #E1E5EB;
+  --terrain-3: #D5DAE2;
+  --terrain-4: #C8CFD9;
+  --terrain-5: #BBC3CF;
+  --terrain-6: #AEB7C5;
+  --hill: rgba(20, 23, 31, 0.1);
+
+  /* Charts: counts are graphite too, and the activity grid an ordinal ramp of it. */
+  --series: #6B7585;
+  --heat-1: #C3C9D6;
+  --heat-2: #98A1B0;
+  --heat-3: #5E6676;
+  --heat-4: #2B313C;
+  --heat-ink-1: #14171F;
+  --heat-ink-2: #14171F;
   --heat-ink-3: #FFFFFF;
   --heat-ink-4: #FFFFFF;
+}
 
-  /* Type: Archivo, one family; the width axis does a second face's work. */
-  --font: 'Archivo', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+:root {
+  --font: 'Golos Text', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+
+  /* Type: size and line height travel together, for `font: 500 var(--t-base) var(--font)`. */
+  --t-key: 11px/16px;
+  --t-small: 12px/16px;
+  --t-base: 13px/18px;
+  --t-control: 14px/18px;
+  --t-head: 15px/20px;
+  --t-read: 15px/23px;
+  --t-place: 19px/26px;
+  --t-title: 20px/26px;
+  --t-display: 28px/34px;
+  --track-title: -0.018em;
+  /* What is quiet, what can be pressed, what has a name. */
+  --w-quiet: 400;
+  --w-control: 500;
+  --w-name: 600;
 
   /* Space: a 4px base. */
   --s-1: 4px;
@@ -70,8 +132,8 @@
   /* Radius grows with how far a surface floats. */
   --r-mark: 2px;
   --r-control: 6px;
-  --r-float: 10px;
-  --r-sheet: 14px;
+  --r-float: 8px;
+  --r-sheet: 10px;
 
   /* Motion. --motion is 1, or 0 under reduced motion; durations multiply it. */
   --motion: 1;
@@ -81,88 +143,150 @@
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
-
-
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --paper: #0F1A1C;
-    --surface: #15232A;
-    --raised: #1B2C33;
-    --ink: #DCE7E2;
-    --ink-2: #9DB3AC;
-    --ink-3: #9AAFA5;
-    --rule: #26393B;
-    --contour: #34504F;
-    --sem: #447BE4;
-    --epi: #BF56B9;
-    --pro: #05A388;
-    --fault: #E86518;
-    --fault-text: #FF975E;
-    --wash: rgba(220, 231, 226, 0.06);
-    --wash-2: rgba(220, 231, 226, 0.11);
-    --scrim: rgba(15, 26, 28, 0.8);
-    --focus: #7FA6F0;
-    --on-ink: #0F1A1C;
-    --shadow: 0 1px 1px rgba(0, 0, 0, 0.3), 0 8px 22px rgba(0, 0, 0, 0.35);
-    --terrain-1: #0F1A1C;
-    --terrain-2: #152424;
-    --terrain-3: #1B2E2D;
-    --terrain-4: #203935;
-    --terrain-5: #26433E;
-    --terrain-6: #2C4D46;
-    --hill: rgba(0, 0, 0, 0.35);
-    --series: #6DB49E;
-    --heat-1: #3A6A5D;
-    --heat-2: #4F8F7B;
-    --heat-3: #6DB49E;
-    --heat-4: #A6DDCA;
+    --paper: #14171B;
+    --surface: #1B1F25;
+    --raised: #232830;
+    --ink: #E9ECF1;
+    --ink-2: #AAB3C0;
+    --ink-3: #A3ACB9;
+    --rule: #2B313A;
+    --contour: #3A424E;
+    --sem: #E6EAF1;
+    --epi: #8B95A4;
+    --pro: #BCC5D1;
+    --accent: #6EA8FF;
+    --accent-wash: #22324B;
+    --accent-line: #3F6194;
+    --on-accent: #0F1A2B;
+    --keep: #5CC79A;
+    --keep-fill: #0B6E4F;
+    --keep-wash: #1C3A30;
+    --fault: #FF6B5E;
+    --fault-text: #FF8A7E;
+    --on-fault: #2A0D0A;
+    --wash: rgba(233, 236, 241, 0.045);
+    --wash-2: rgba(233, 236, 241, 0.08);
+    --scrim: rgba(20, 23, 27, 0.78);
+    --focus: #6EA8FF;
+    --on-ink: #14171B;
+    --shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+    --bar: #1B1F25;
+    --bar-foot: #1B1F25;
+    --edge-bar: #2B313A;
+    --lift-bar: none;
+    --lift-panel: none;
+    --tool: #1B1F25;
+    --edge-tool: #2B313A;
+    --lift-tool: 0 6px 20px rgba(0, 0, 0, 0.4);
+    --control: transparent;
+    --control-hover: #232830;
+    --edge-control: #3A424E;
+    --lift-control: none;
+    --well: #14171B;
+    --edge-well: #3A424E;
+    --cut: none;
+    --slot: #0F1215;
+    --slot-cut: inset 0 1px 3px rgba(0, 0, 0, 0.67), inset 0 0 0 1px #262C34, 0 1px 0 #2B313A;
+    --plate: #333B47;
+    --plate-hover: #38414E;
+    --plate-press: #2E3641;
+    --lift-plate: inset 1px 1px 0 rgba(255, 255, 255, 0.14), inset -1px -1px 0 rgba(0, 0, 0, 0.2), 2px 3px 5px rgba(0, 0, 0, 0.67);
+    --ring: #E4E9F0;
+    --ring-shore: #9AA5B4;
+    --ring-fill: rgba(255, 255, 255, 0.07);
+    --terrain-1: #14171B;
+    --terrain-2: #1F242B;
+    --terrain-3: #2A313A;
+    --terrain-4: #353E49;
+    --terrain-5: #414B58;
+    --terrain-6: #4E5967;
+    --hill: rgba(0, 0, 0, 0.4);
+    --series: #98A1AE;
+    --heat-1: #333B47;
+    --heat-2: #566171;
+    --heat-3: #8B96A5;
+    --heat-4: #DFE4EC;
     --heat-ink-1: #FFFFFF;
-    --heat-ink-2: #0F1A1C;
-    --heat-ink-3: #0F1A1C;
-    --heat-ink-4: #0F1A1C;
+    --heat-ink-2: #FFFFFF;
+    --heat-ink-3: #14171B;
+    --heat-ink-4: #14171B;
   }
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --paper: #0F1A1C;
-  --surface: #15232A;
-  --raised: #1B2C33;
-  --ink: #DCE7E2;
-  --ink-2: #9DB3AC;
-  --ink-3: #9AAFA5;
-  --rule: #26393B;
-  --contour: #34504F;
-  --sem: #447BE4;
-  --epi: #BF56B9;
-  --pro: #05A388;
-  --fault: #E86518;
-  --fault-text: #FF975E;
-  --wash: rgba(220, 231, 226, 0.06);
-  --wash-2: rgba(220, 231, 226, 0.11);
-  --scrim: rgba(15, 26, 28, 0.8);
-  --focus: #7FA6F0;
-  --on-ink: #0F1A1C;
-  --shadow: 0 1px 1px rgba(0, 0, 0, 0.3), 0 8px 22px rgba(0, 0, 0, 0.35);
-  --terrain-1: #0F1A1C;
-  --terrain-2: #152424;
-  --terrain-3: #1B2E2D;
-  --terrain-4: #203935;
-  --terrain-5: #26433E;
-  --terrain-6: #2C4D46;
-  --hill: rgba(0, 0, 0, 0.35);
-  --series: #6DB49E;
-  --heat-1: #3A6A5D;
-  --heat-2: #4F8F7B;
-  --heat-3: #6DB49E;
-  --heat-4: #A6DDCA;
+  --paper: #14171B;
+  --surface: #1B1F25;
+  --raised: #232830;
+  --ink: #E9ECF1;
+  --ink-2: #AAB3C0;
+  --ink-3: #A3ACB9;
+  --rule: #2B313A;
+  --contour: #3A424E;
+  --sem: #E6EAF1;
+  --epi: #8B95A4;
+  --pro: #BCC5D1;
+  --accent: #6EA8FF;
+  --accent-wash: #22324B;
+  --accent-line: #3F6194;
+  --on-accent: #0F1A2B;
+  --keep: #5CC79A;
+  --keep-fill: #0B6E4F;
+  --keep-wash: #1C3A30;
+  --fault: #FF6B5E;
+  --fault-text: #FF8A7E;
+  --on-fault: #2A0D0A;
+  --wash: rgba(233, 236, 241, 0.045);
+  --wash-2: rgba(233, 236, 241, 0.08);
+  --scrim: rgba(20, 23, 27, 0.78);
+  --focus: #6EA8FF;
+  --on-ink: #14171B;
+  --shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+  --bar: #1B1F25;
+  --bar-foot: #1B1F25;
+  --edge-bar: #2B313A;
+  --lift-bar: none;
+  --lift-panel: none;
+  --tool: #1B1F25;
+  --edge-tool: #2B313A;
+  --lift-tool: 0 6px 20px rgba(0, 0, 0, 0.4);
+  --control: transparent;
+  --control-hover: #232830;
+  --edge-control: #3A424E;
+  --lift-control: none;
+  --well: #14171B;
+  --edge-well: #3A424E;
+  --cut: none;
+  --slot: #0F1215;
+  --slot-cut: inset 0 1px 3px rgba(0, 0, 0, 0.67), inset 0 0 0 1px #262C34, 0 1px 0 #2B313A;
+  --plate: #333B47;
+  --plate-hover: #38414E;
+  --plate-press: #2E3641;
+  --lift-plate: inset 1px 1px 0 rgba(255, 255, 255, 0.14), inset -1px -1px 0 rgba(0, 0, 0, 0.2), 2px 3px 5px rgba(0, 0, 0, 0.67);
+  --ring: #E4E9F0;
+  --ring-shore: #9AA5B4;
+  --ring-fill: rgba(255, 255, 255, 0.07);
+  --terrain-1: #14171B;
+  --terrain-2: #1F242B;
+  --terrain-3: #2A313A;
+  --terrain-4: #353E49;
+  --terrain-5: #414B58;
+  --terrain-6: #4E5967;
+  --hill: rgba(0, 0, 0, 0.4);
+  --series: #98A1AE;
+  --heat-1: #333B47;
+  --heat-2: #566171;
+  --heat-3: #8B96A5;
+  --heat-4: #DFE4EC;
   --heat-ink-1: #FFFFFF;
-  --heat-ink-2: #0F1A1C;
-  --heat-ink-3: #0F1A1C;
-  --heat-ink-4: #0F1A1C;
+  --heat-ink-2: #FFFFFF;
+  --heat-ink-3: #14171B;
+  --heat-ink-4: #14171B;
 }
 
 @media (prefers-reduced-motion: reduce) {

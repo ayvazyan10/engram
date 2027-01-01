@@ -12,14 +12,14 @@ const TYPE_WORD: Record<ReviewMemory['type'], string> = {
   procedural: 'Procedural',
 };
 
-/** Type is a shape and a word, never colour alone: circle, triangle, square. */
+/** Type is a shape and a word, never shade alone: square, circle, triangle. */
 export function TypeMark({ type }: { type: ReviewMemory['type'] }) {
   return (
     <span className="rv-type" data-type={type}>
       <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true" focusable="false">
-        {type === 'semantic' && <circle cx="5" cy="5" r="4.2" />}
-        {type === 'episodic' && <path d="M5 .8L9.4 9H.6z" />}
-        {type === 'procedural' && <rect x="1" y="1" width="8" height="8" rx="1" />}
+        {type === 'semantic' && <rect x="1" y="1" width="8" height="8" />}
+        {type === 'episodic' && <circle cx="5" cy="5" r="4.2" />}
+        {type === 'procedural' && <path d="M5 .8L9.4 9H.6z" />}
       </svg>
       {TYPE_WORD[type] ?? type}
     </span>

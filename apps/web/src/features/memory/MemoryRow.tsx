@@ -16,18 +16,18 @@ export function isReflection(record: Pick<MemoryRecord, 'source'>): boolean {
 }
 
 /**
- * A memory's type as a shape as well as a colour (circle, triangle, square),
- * so colour never carries it alone. Hollow for a machine-written reflection.
+ * A memory's type as a shape as well as a shade (square, circle, triangle),
+ * so the shade never carries it alone. Hollow for a machine-written reflection.
  */
 export function TypeMark({ type, hollow = false, size = 13 }: { type: MemoryRecord['type']; hollow?: boolean; size?: number }) {
   return (
     <svg className="mm-mark" data-type={type} data-hollow={hollow} width={size} height={size} viewBox="0 0 12 12" aria-hidden="true" focusable="false">
       {type === 'semantic' ? (
-        <circle cx="6" cy="6" r="4.4" />
-      ) : type === 'episodic' ? (
-        <path d="M6 1.2l5 9.2H1z" />
-      ) : (
         <rect x="1.8" y="1.8" width="8.4" height="8.4" />
+      ) : type === 'episodic' ? (
+        <circle cx="6" cy="6" r="4.4" />
+      ) : (
+        <path d="M6 1.2l5 9.2H1z" />
       )}
     </svg>
   );

@@ -4,7 +4,7 @@
  * entirely (`grep -rn ":hover" src/` returned one hit before this file).
  */
 
-/* The faces are declared in fonts.css (self-hosted Archivo) and
+/* The faces are declared in fonts.css (self-hosted) and
  * imported from main.tsx ahead of this file — never via @import here, which
  * is render-blocking and invisible to the preloader until this stylesheet
  * has itself been fetched and parsed. */
@@ -24,13 +24,15 @@ html, body, #root {
   font-family: var(--font);
   font-size: 14px;
   line-height: 1.45;
+  /* The faces have no italic: an upright word beats a slanted copy of one. */
+  font-synthesis-style: none;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
 }
 
 /* Form controls do not inherit the body face; every one of them opts back in
- * here so no field can compute to Arial beside Archivo text (M5). */
+ * here so no field can compute to Arial beside the page's own face (M5). */
 button, input, textarea, select {
   font-family: inherit;
   font-size: inherit;
@@ -272,8 +274,8 @@ select:focus-visible,
 
 /* Phone controls share a minimum target, including dialogs outside the shell.
  * :is gives these rules enough specificity to override compact desktop sizes. */
-@media (max-width: 720px) {
-  #root :is(button, select, input:not([type="radio"]):not([type="checkbox"]), .at-nav, .at-opt, .at-tabs a, .rv-queues a, .at-seg-opt) {
+@media (max-width: 800px) {
+  #root :is(button, select, input:not([type="radio"]):not([type="checkbox"]), .at-opt, .at-tabs a, .rv-queues a, .at-seg-opt) {
     min-height: 44px;
     min-width: 44px;
   }
