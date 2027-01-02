@@ -1,0 +1,61 @@
+name: Speed
+
+# Measures the speed figures on GitHub's machines. Started by hand only.
+on:
+  workflow_dispatch:
+    inputs:
+      repeats:
+        description: Independent machines per size
+        type: choice
+        options: ['1', '3', '5']
+        default: '3'
+
+permissions:
+  contents: read
+
+jobs:
+  speed:
+    name: ${{ matrix.sizes }} memories, run ${{ matrix.run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        sizes: ['10,100,1000', '10000', '50000']
+        run: ${{ fromJSON('{"1":[1],"3":[1,2,3],"5":[1,2,3,4,5]}')[inputs.repeats] }}
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v5
+        with:
+          version: 9.15.4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22.x'
+          cache: 'pnpm'
+
+      # Only read: a cache saved from here would hold one model and take the key from CI.
+      - name: Restore embedding models
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.engram/models
+          key: embedding-models-v3
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build core
+        run: pnpm --filter @engram-ai-memory/core build
+
+      - name: Measure
+        run: pnpm --filter @engram-ai-memory/core bench:speed --sizes ${{ matrix.sizes }} --out "$GITHUB_WORKSPACE/speed.json"
+
+      - name: Keep the figures
+        uses: actions/upload-artifact@v5
+        with:
+          name: speed-${{ matrix.sizes }}-run${{ matrix.run }}
+          path: speed.json
