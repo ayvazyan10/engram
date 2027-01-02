@@ -37,6 +37,11 @@ describe('what rises on the relief', () => {
     expect(pose).toMatchObject({ sink: true, land: 0.6 });
   });
 
+  it('raises a search result outside of the open region too: the list and its number on the map name it', () => {
+    const pose = ask({ hits: new Set(['e', 'a']), regionId: 'r1' }, { hits: [4, 0] });
+    expect(tones(pose)).toEqual(['a:asked', 'e:asked']);
+  });
+
   it('numbers what an answer gives, leaves what it left out low, and lowers the ground under both', () => {
     const pose = ask({ hits: new Set(['e', 'a', 'd']) }, { hits: [4, 0, 3], weak: new Set([3]), answer: true });
     expect(tones(pose)).toEqual(['a:asked', 'd:rest', 'e:asked']);
