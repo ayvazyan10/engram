@@ -48,6 +48,17 @@ describe('StateLine', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Live updates off');
   });
 
+  it('asks the server again when the live connection goes or comes', async () => {
+    render(<StateLine />);
+    await waitFor(() => expect(line()).toHaveTextContent('Server running'));
+    vi.mocked(api.health).mockRejectedValue(new Error('down'));
+    act(() => useNeuralStore.setState({ isConnected: false }));
+    await waitFor(() => expect(line()).toHaveTextContent('Server not answering'));
+    vi.mocked(api.health).mockResolvedValue({ status: 'ok', version: '1.0.0', uptime: 1 });
+    act(() => useNeuralStore.setState({ isConnected: true }));
+    await waitFor(() => expect(line()).toHaveTextContent('Server running'));
+  });
+
   it('asks nothing behind the unlock gate', () => {
     useAuthStore.setState({ locked: true });
     render(<StateLine />);
