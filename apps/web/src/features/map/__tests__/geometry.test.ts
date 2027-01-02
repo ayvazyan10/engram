@@ -15,7 +15,7 @@ import {
 import { buildIndex, pick, step } from '../lib/hitTest.js';
 import { placeLabels } from '../lib/labels.js';
 import { rampColour, ringsToPath, terrain } from '../lib/terrain.js';
-import { buildModel, regionMembers } from '../lib/model.js';
+import { buildModel, nearestTo, regionMembers } from '../lib/model.js';
 import { payload } from './payload.js';
 
 describe('project: world, layout and screen', () => {
@@ -98,6 +98,8 @@ describe('hitTest', () => {
 
   it('skips what the lens hides, reaches past the cluster, and stops at the edge', () => {
     expect(step(index, xs, ys, 0, 'up', (i) => i !== 1)).toBe(-1);
+    // Without an index every memory is tried.
+    expect(step(null, xs, ys, 0, 'left')).toBe(3);
     expect(step(index, xs, ys, 2, 'down')).toBe(5);
     expect(step(index, xs, ys, 3, 'left')).toBe(-1);
   });
@@ -193,5 +195,13 @@ describe('buildModel', () => {
     marked.nodes[0] = { ...marked.nodes[0]!, label: '# Trend **Analysis**' };
     expect(buildModel(marked).nodes[0]!.label).toBe('Trend Analysis');
     expect(marked.nodes[0]!.label).toBe('# Trend **Analysis**');
+  });
+});
+
+describe('nearestTo', () => {
+  it('names the memories closest to one, nearest first', () => {
+    const places = { xs: Float64Array.of(0, 5, 1, 9, 3), ys: new Float64Array(5) };
+    expect(nearestTo(places, 0, 3)).toEqual([2, 4, 1]);
+    expect(nearestTo(places, 0, 9)).toHaveLength(4);
   });
 });

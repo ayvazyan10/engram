@@ -1,0 +1,193 @@
+/** What the Links view says in the right column. The column itself is list.css, the open memory's memory.css. */
+
+.lk {
+  background: var(--surface);
+}
+
+.lk .mp-head .at-btn {
+  margin-top: 10px;
+}
+
+.lk-close {
+  float: right;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin: -3px -6px 0 8px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-control);
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.lk-close:hover {
+  background: var(--control-hover);
+  color: var(--ink);
+}
+
+/* On a phone list.css leaves only the title; how many links there are, and why none came, is said here too. */
+@media (max-width: 800px) {
+  .lk .mp-head p {
+    display: block;
+  }
+}
+
+/* ─── A road: two names, how many links, and the same as a bar ───────────── */
+
+.lk-road {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px 12px;
+  width: 100%;
+  padding: 7px 16px 9px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: var(--w-quiet) var(--t-base) var(--font);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.lk-road b {
+  font-weight: var(--w-control);
+  font-variant-numeric: tabular-nums;
+}
+
+.lk-road i {
+  grid-column: 1 / -1;
+  height: 4px;
+  border-radius: var(--r-mark);
+  background: var(--series);
+}
+
+.lk-road:hover i,
+.lk-road:focus-visible i {
+  background: var(--ink);
+}
+
+/* ─── A memory in these lists ────────────────────────────────────────────── */
+
+.lk-row {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  padding: 5px 16px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: var(--w-quiet) var(--t-base) var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+
+.lk-row:hover,
+.lk-road:hover {
+  background: var(--control-hover);
+}
+
+.lk-row > svg {
+  flex: none;
+  margin: 3px 4px 0;
+}
+
+.lk-row > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.lk-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-weight: var(--w-control);
+}
+
+.lk-row small,
+.lk-pair > small,
+.lk-with small {
+  display: block;
+  overflow: hidden;
+  color: var(--ink-2);
+  font: var(--w-quiet) var(--t-base) var(--font);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:is(.lk-row small, .lk-pair > small, .lk-step)[data-clash] {
+  color: var(--fault-text);
+}
+
+.lk-pair {
+  padding: 5px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.lk-pair .lk-title {
+  -webkit-line-clamp: 1;
+}
+
+.lk-pair > small {
+  padding: 0 16px 4px 46px;
+}
+
+/* ─── A way: its ends in the accent, the steps between them quieter ──────── */
+
+.lk-rank {
+  flex: none;
+  box-sizing: border-box;
+  min-width: 24px;
+  height: 20px;
+  border-radius: 4px;
+  background: var(--accent-wash);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+  color: var(--ink);
+  font: var(--w-name) var(--t-small) var(--font);
+  line-height: 20px;
+  text-align: center;
+}
+
+.lk-rank[data-end] {
+  background: var(--accent);
+  box-shadow: none;
+  color: var(--on-accent);
+}
+
+.lk-step {
+  margin: 2px 16px 2px 27px;
+  padding: 4px 0 4px 22px;
+  border-left: 2px solid var(--accent);
+  color: var(--ink-2);
+  font: var(--w-quiet) var(--t-base) var(--font);
+}
+
+/* ─── In the column of an open memory ────────────────────────────────────── */
+
+.lk-with h3 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.lk-with > p {
+  margin: -4px 0 4px;
+  color: var(--ink-2);
+  font: var(--w-quiet) var(--t-base) var(--font);
+}
+
+/* The rows reach to the column's edges, as those of a list do. */
+.lk-with .lk-row {
+  width: calc(100% + 32px);
+  margin: 0 -16px;
+}
+
+.lk-with .lk-title {
+  -webkit-line-clamp: 1;
+}

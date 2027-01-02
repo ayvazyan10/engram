@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { format, startOfDay, subDays } from 'date-fns';
 import { useMemoryStore, type MemoryRecord } from '../../store/memoryStore.js';
 import { useNeuralStore } from '../../store/neuralStore.js';
@@ -7,6 +7,8 @@ import { useServerStats } from '../../lib/serverStats.js';
 import { projectLabel } from '../../lib/projects.js';
 import { formatRelative } from '../../lib/dates.js';
 import { useScopeChoices } from '../../shell/ScopeSwitch.js';
+import { useRouteStore } from '../../shell/routeStore.js';
+import { sideOf } from '../../shell/switch/sides.js';
 import { Icon } from '../../shell/icons.js';
 import { MemoryRow } from '../memory/MemoryRow.js';
 import { useMapStore, type SheetPanel } from '../map/mapStore.js';
@@ -16,6 +18,8 @@ import Cue from './Cue.js';
 import Grab, { useSnap } from './Grab.js';
 import RegionsPanel, { NodeRow } from './RegionsPanel.js';
 import './list.css';
+
+const LinksPanel = lazy(() => import('../map/LinksPanel.js'));
 
 /** A run of machine-written memories this long or longer folds into one line. */
 const FOLD_MIN = 3;
@@ -131,6 +135,8 @@ export default function MapSheet({ loading, error, onRetry, onLoadMore, loadingM
   const model = useMapStore((s) => s.model);
   const hoverId = useMapStore((s) => s.hoverId);
   const setHover = useMapStore((s) => s.setHover);
+  const lens = useMapStore((s) => s.lens);
+  const onLinks = useRouteStore((s) => sideOf(s.route)) === 'links';
   const setPanel = useMapStore((s) => s.setPanel);
   const stats = useServerStats();
   const choices = useScopeChoices();
@@ -240,150 +246,162 @@ export default function MapSheet({ loading, error, onRetry, onLoadMore, loadingM
         ? `${days.length.toLocaleString('en-US')} ${days.length === 1 ? 'memory' : 'memories'} stored then in ${scopeName}.`
         : `${fresh ? `${fresh.today.toLocaleString('en-US')} today, ${fresh.week.toLocaleString('en-US')} this week` : `${total.toLocaleString('en-US')} in ${scopeName}`}. Machine-written streams are folded into one line.`;
 
-  return (
-    <section
-      ref={sheetRef}
-      className="mp-sheet"
-      data-snap={snap}
-      aria-label={searchQuery ? 'Search results' : regions ? 'Regions' : days ? 'Memories of the days picked' : 'Recent memories'}
-    >
-      <Grab sheet={sheetRef} label="Raise or lower the list" />
-      {!oneRegion && (
-        <header className="mp-head">
-          <div className="mp-head-row">
-            <h2>{head}</h2>
-            <small className="mp-count">{count}</small>
-          </div>
-          <p aria-live="polite">{lede}</p>
-          {days && (
-            <p className="mp-days">
-              {/* The Timeline starts from the last of them. */}
-              <a href={`#/timeline?before=${format(subDays(span!.to, 1), 'yyyy-MM-dd')}`}>Open in the Timeline</a>
-              <button type="button" onClick={() => useDays.setState({ span: null })}>
-                Every day
-              </button>
-            </p>
-          )}
-        </header>
-      )}
-      {!searchQuery && !days && (
-        <div className="mp-tabs" role="group" aria-label="List">
-          {PANELS.map((p) => (
-            <button key={p.panel} type="button" aria-pressed={panel === p.panel} onClick={() => setPanel(p.panel)}>
-              {p.label}
-            </button>
-          ))}
-        </div>
-      )}
+  // In the Links view, as long as nothing else is asked, the column tells of the roads. The list keeps its
+  // place under them: the frame measures it, and it stays as far down as it was scrolled.
+  const roads = onLinks && model !== null && model.nodes.length > 0 && !searchQuery && !span && !regionId && (lens === 'meaning' || lens === 'faults');
 
-      <div
-        ref={bodyRef}
-        className="mp-body"
-        aria-busy={isSearching || loading}
-        onKeyDown={onListKey}
-        onPointerOver={(e) => setHover((e.target as HTMLElement).closest<HTMLElement>('[data-id]')?.dataset.id ?? null)}
-        onPointerLeave={() => setHover(null)}
+  return (
+    <>
+      <section
+        ref={sheetRef}
+        className="mp-sheet"
+        inert={roads}
+        data-snap={snap}
+        aria-label={searchQuery ? 'Search results' : regions ? 'Regions' : days ? 'Memories of the days picked' : 'Recent memories'}
       >
-        {regions ? (
-          <RegionsPanel onRegion={onRegion} />
-        ) : searchQuery ? (
-          <>
-            {strong.map((r) => row(r, searchQuery))}
-            {weaker.length > 0 && (
-              <div className="mp-weak">
-                <h3>Weaker matches</h3>
-                <p>
-                  {strong.length === 0 ? 'Nothing matched closely' : `Only ${strong.length} matched closely`}, so these are
-                  looser matches by meaning.
-                </p>
-              </div>
-            )}
-            {weaker.map((r) => row(r, searchQuery))}
-            <AskRecall query={searchQuery} empty={strong.length + weaker.length === 0} scoped={projectFilter !== undefined} />
-          </>
-        ) : days ? (
-          <>
-            {days.slice(0, DAYS_SHOWN).map((n) => (
-              <NodeRow key={n.id} node={n} project={showProject ? projectLabel(n.namespace, known) : undefined} />
-            ))}
-            {days.length > DAYS_SHOWN && (
-              <p className="mp-more">
-                The newest {DAYS_SHOWN} of {days.length.toLocaleString('en-US')}. The Timeline has them all.
+        <Grab sheet={sheetRef} label="Raise or lower the list" />
+        {!oneRegion && (
+          <header className="mp-head">
+            <div className="mp-head-row">
+              <h2>{head}</h2>
+              <small className="mp-count">{count}</small>
+            </div>
+            <p aria-live="polite">{lede}</p>
+            {days && (
+              <p className="mp-days">
+                {/* The Timeline starts from the last of them. */}
+                <a href={`#/timeline?before=${format(subDays(span!.to, 1), 'yyyy-MM-dd')}`}>Open in the Timeline</a>
+                <button type="button" onClick={() => useDays.setState({ span: null })}>
+                  Every day
+                </button>
               </p>
             )}
-            {days.length === 0 && (
-              <div className="mp-note">
-                <p>Nothing was stored then.</p>
-              </div>
-            )}
-          </>
-        ) : error && !loading ? (
-          <div className="mp-note" role="alert">
-            <p>Could not load your memories: {error}</p>
-            <button type="button" className="at-btn sec" onClick={onRetry}>
-              Try again
-            </button>
-          </div>
-        ) : loading && recent.length === 0 ? (
-          <div className="mp-note" aria-label="Loading">
-            {[0, 1, 2, 3, 4].map((i) => (
-              <i key={i} className="mm-skel" style={{ width: `${88 - i * 9}%` }} />
+          </header>
+        )}
+        {!searchQuery && !days && (
+          <div className="mp-tabs" role="group" aria-label="List">
+            {PANELS.map((p) => (
+              <button key={p.panel} type="button" aria-pressed={panel === p.panel} onClick={() => setPanel(p.panel)}>
+                {p.label}
+              </button>
             ))}
           </div>
-        ) : (
-          <>
-            {foldStreams(recent).map((item) =>
-              item.kind === 'memory' ? (
-                row(item.record)
-              ) : (
-                <div key={item.key} className="mp-group">
-                  <button
-                    type="button"
-                    aria-expanded={open.has(item.key)}
-                    onClick={() =>
-                      setOpen((prev) => {
-                        const next = new Set(prev);
-                        if (next.has(item.key)) next.delete(item.key);
-                        else next.add(item.key);
-                        return next;
-                      })
-                    }
-                  >
-                    <span className="mp-stack" aria-hidden="true">
-                      <i />
-                      <i />
-                      <i />
-                    </span>
-                    <span className="mp-group-t">
-                      <b>{item.title}</b>
-                      <small>{item.detail}</small>
-                    </span>
-                    <Icon name="chev" size={16} />
-                  </button>
-                  {open.has(item.key) && <div className="mp-group-rows">{item.records.map((r) => row(r))}</div>}
-                </div>
-              )
-            )}
-            {recent.length === 0 && !loading && (
-              <div className="mp-note">
-                <p>{projectFilter === undefined ? 'No memories yet.' : `No memories in ${scopeName} yet.`}</p>
-              </div>
-            )}
-            {more && (
-              <div ref={moreRef} className="mp-more">
-                <span>
-                  Showing {records.length.toLocaleString('en-US')} of {total.toLocaleString('en-US')}
-                </span>
-                <button type="button" className="mm-quiet" onClick={onLoadMore} disabled={loadingMore}>
-                  {loadingMore ? 'Loading…' : 'Load older'}
-                </button>
-              </div>
-            )}
-          </>
         )}
-        <Cue />
-      </div>
-    </section>
+
+        <div
+          ref={bodyRef}
+          className="mp-body"
+          aria-busy={isSearching || loading}
+          onKeyDown={onListKey}
+          onPointerOver={(e) => setHover((e.target as HTMLElement).closest<HTMLElement>('[data-id]')?.dataset.id ?? null)}
+          onPointerLeave={() => setHover(null)}
+        >
+          {regions ? (
+            <RegionsPanel onRegion={onRegion} />
+          ) : searchQuery ? (
+            <>
+              {strong.map((r) => row(r, searchQuery))}
+              {weaker.length > 0 && (
+                <div className="mp-weak">
+                  <h3>Weaker matches</h3>
+                  <p>
+                    {strong.length === 0 ? 'Nothing matched closely' : `Only ${strong.length} matched closely`}, so these are
+                    looser matches by meaning.
+                  </p>
+                </div>
+              )}
+              {weaker.map((r) => row(r, searchQuery))}
+              <AskRecall query={searchQuery} empty={strong.length + weaker.length === 0} scoped={projectFilter !== undefined} />
+            </>
+          ) : days ? (
+            <>
+              {days.slice(0, DAYS_SHOWN).map((n) => (
+                <NodeRow key={n.id} node={n} project={showProject ? projectLabel(n.namespace, known) : undefined} />
+              ))}
+              {days.length > DAYS_SHOWN && (
+                <p className="mp-more">
+                  The newest {DAYS_SHOWN} of {days.length.toLocaleString('en-US')}. The Timeline has them all.
+                </p>
+              )}
+              {days.length === 0 && (
+                <div className="mp-note">
+                  <p>Nothing was stored then.</p>
+                </div>
+              )}
+            </>
+          ) : error && !loading ? (
+            <div className="mp-note" role="alert">
+              <p>Could not load your memories: {error}</p>
+              <button type="button" className="at-btn sec" onClick={onRetry}>
+                Try again
+              </button>
+            </div>
+          ) : loading && recent.length === 0 ? (
+            <div className="mp-note" aria-label="Loading">
+              {[0, 1, 2, 3, 4].map((i) => (
+                <i key={i} className="mm-skel" style={{ width: `${88 - i * 9}%` }} />
+              ))}
+            </div>
+          ) : (
+            <>
+              {foldStreams(recent).map((item) =>
+                item.kind === 'memory' ? (
+                  row(item.record)
+                ) : (
+                  <div key={item.key} className="mp-group">
+                    <button
+                      type="button"
+                      aria-expanded={open.has(item.key)}
+                      onClick={() =>
+                        setOpen((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(item.key)) next.delete(item.key);
+                          else next.add(item.key);
+                          return next;
+                        })
+                      }
+                    >
+                      <span className="mp-stack" aria-hidden="true">
+                        <i />
+                        <i />
+                        <i />
+                      </span>
+                      <span className="mp-group-t">
+                        <b>{item.title}</b>
+                        <small>{item.detail}</small>
+                      </span>
+                      <Icon name="chev" size={16} />
+                    </button>
+                    {open.has(item.key) && <div className="mp-group-rows">{item.records.map((r) => row(r))}</div>}
+                  </div>
+                )
+              )}
+              {recent.length === 0 && !loading && (
+                <div className="mp-note">
+                  <p>{projectFilter === undefined ? 'No memories yet.' : `No memories in ${scopeName} yet.`}</p>
+                </div>
+              )}
+              {more && (
+                <div ref={moreRef} className="mp-more">
+                  <span>
+                    Showing {records.length.toLocaleString('en-US')} of {total.toLocaleString('en-US')}
+                  </span>
+                  <button type="button" className="mm-quiet" onClick={onLoadMore} disabled={loadingMore}>
+                    {loadingMore ? 'Loading…' : 'Load older'}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+          <Cue />
+        </div>
+      </section>
+      {roads && (
+        <Suspense fallback={null}>
+          <LinksPanel />
+        </Suspense>
+      )}
+    </>
   );
 }
 

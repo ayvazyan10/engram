@@ -30,9 +30,10 @@ for (const name of roots) collect(resolve(dist, 'assets', name), insights);
 if (roots.some((name) => initial.has(resolve(dist, 'assets', name))) || [...initial].some((file) => /\/charts-[^/]+\.js$/.test(file))) {
   throw new Error('Insights/charts must stay lazy.');
 }
-const viewRoots = assets.filter((name) => /^(SkyView|LandscapeView)-.*\.js$/.test(name));
-if (!viewRoots.some((name) => name.startsWith('SkyView-')) || !viewRoots.some((name) => name.startsWith('LandscapeView-'))) {
-  throw new Error('Missing SkyView or LandscapeView chunks; build apps/web first.');
+const VIEWS = ['ReliefMap', 'SkyView', 'LandscapeView'];
+const viewRoots = assets.filter((name) => name.endsWith('.js') && VIEWS.some((view) => name.startsWith(`${view}-`)));
+for (const view of VIEWS) {
+  if (!viewRoots.some((name) => name.startsWith(`${view}-`))) throw new Error(`Missing ${view} chunk; build apps/web first.`);
 }
 for (const name of viewRoots) collect(resolve(dist, 'assets', name), views);
 for (const file of initial) {
@@ -43,7 +44,7 @@ for (const file of initial) {
   insights.delete(file);
   views.delete(file);
 }
-const rows = [ ['Initial JS', initial, 200], ['Lazy Insights (including charts)', insights, 125], ['Lazy 3D views (Sky, Landscape)', views, 220] ].map(([name, files, limit]) => {
+const rows = [ ['Initial JS', initial, 200], ['Lazy Insights (including charts)', insights, 125], ['Lazy 3D views (Relief and Links, Sky, Landscape)', views, 220] ].map(([name, files, limit]) => {
   const bytes = [...files].reduce((sum, file) => sum + gzipSync(readFileSync(file)).length, 0);
   return { Bundle: name, Files: files.size, 'Gzip KB': (bytes / 1024).toFixed(2), 'Budget KB': limit, Result: bytes <= limit * 1024 ? 'PASS' : 'FAIL' };
 });

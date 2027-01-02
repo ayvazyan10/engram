@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { useNeuralStore } from '../../store/neuralStore.js';
 import { useMemoryStore, type MemoryRecord } from '../../store/memoryStore.js';
 import { showToast } from '../../shell/Toasts.js';
@@ -6,7 +6,8 @@ import { Icon } from '../../shell/icons.js';
 import { api } from '../../lib/api.js';
 import { keyOf } from '../../lib/keys.js';
 import { useRouteStore } from '../../shell/routeStore.js';
-import { goTo } from '../../shell/switch/switchStore.js';
+import { showMap } from '../../shell/switch/switchStore.js';
+import { sideOf } from '../../shell/switch/sides.js';
 import { asMemoryRecord } from '../../hooks/useWebSocket.js';
 import { namedText, toPlainText, toReadableText } from '../../lib/plainText.js';
 import { compareTexts, formatDateTime, formatRelative, formatShortDate, textDate } from '../../lib/dates.js';
@@ -21,6 +22,9 @@ import Cue from '../list/Cue.js';
 import Grab, { useSnap } from '../list/Grab.js';
 import type { MapNode } from '../../lib/api.js';
 import './memory.css';
+
+/** What it is linked with, as the Links view tells it. */
+const LinkedWith = lazy(() => import('../map/LinksPanel.js').then((panel) => ({ default: panel.LinkedWith })));
 
 /** One edge of the open memory, with the memory at its other end. */
 export interface Link {
@@ -215,6 +219,7 @@ function Sheet({ id, closing, dirty, setDirty, held }: {
       .slice(0, SHOWN_NEAR)
       .map(({ node }) => node);
   }, [model, id, hiddenIds]);
+  const linked = useRouteStore((s) => sideOf(s.route)) === 'links' && score !== undefined;
   const [chosen, setMode] = useState<'read' | 'edit'>('read');
   const mode = held ? 'edit' : chosen;
   const [expanded, setExpanded] = useState(false);
@@ -562,6 +567,11 @@ function Sheet({ id, closing, dirty, setDirty, held }: {
               </p>
             )}
             <Content text={memory.content} expanded={expanded} onToggle={() => setExpanded((v) => !v)} />
+            {linked && (
+              <Suspense fallback={null}>
+                <LinkedWith id={id} />
+              </Suspense>
+            )}
 
             <section className="mm-sec" aria-label="Weight">
               <Importance key={memory.id} memory={memory} onSaved={keep} onError={setActionError} />
@@ -600,7 +610,7 @@ function Sheet({ id, closing, dirty, setDirty, held }: {
                         onClick={() => {
                           close();
                           useMapStore.getState().setRegion(region.id);
-                          if (useRouteStore.getState().route.name !== 'map') goTo('relief');
+                          showMap();
                         }}
                       >
                         {regionName(region, names)}
@@ -669,7 +679,8 @@ function Sheet({ id, closing, dirty, setDirty, held }: {
               </section>
             )}
 
-            {connections.length > 0 && (
+            {/* The Links view has them all under the text, in its own words. */}
+            {!linked && connections.length > 0 && (
               <section className="mm-sec">
                 <h3>Connected to {connections.length}</h3>
                 <ul className="mm-conns">

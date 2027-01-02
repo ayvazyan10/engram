@@ -28,7 +28,7 @@ export interface MapCanvasHandle {
   showRegion: (regionId: string) => void;
 }
 
-interface Props {
+export interface MapCanvasProps {
   model: MapModel;
   area: Rect;
   lens: LensState;
@@ -121,7 +121,7 @@ function markPath(path: Path2D, type: MapNode['type'], x: number, y: number, r: 
   }
 }
 
-export default function MapCanvas(props: Props) {
+export default function MapCanvas(props: MapCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const live = useRef(props);
   live.current = props;

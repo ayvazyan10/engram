@@ -3,8 +3,7 @@ import { api, ApiError } from '../../lib/api.js';
 import { asMemoryRecord } from '../../hooks/useWebSocket.js';
 import { useMemoryStore, type MemoryRecord, type ProjectFilter } from '../../store/memoryStore.js';
 import { useRouteStore } from '../../shell/routeStore.js';
-import { mapView } from '../../shell/switch/sides.js';
-import { goTo } from '../../shell/switch/switchStore.js';
+import { showMap } from '../../shell/switch/switchStore.js';
 import { Icon } from '../../shell/icons.js';
 import { explain, leaveAnswer } from '../recall/recallStore.js';
 import './ask.css';
@@ -144,8 +143,7 @@ export default function SearchBar() {
       return;
     }
     // The results are on the map, whatever screen the words were typed over.
-    const { route } = useRouteStore.getState();
-    if (route.name !== 'map' || mapView(route)) goTo('relief');
+    showMap();
     pause.current = setTimeout(() => {
       pause.current = null;
       if (query !== (asked.current ?? useMemoryStore.getState().searchQuery)) void run(query);

@@ -104,6 +104,20 @@
   fill: color-mix(in srgb, var(--ink) 92%, var(--tool));
 }
 
+/* Behind the days the map marks, all others step back. */
+.dy-bars rect[data-back] {
+  fill: color-mix(in srgb, var(--ink-2) 42%, var(--tool));
+}
+
+.dy-bars rect[data-back][data-new] {
+  fill: color-mix(in srgb, var(--ink-2) 70%, var(--tool));
+}
+
+.dy-bars rect[data-mark] {
+  fill: var(--accent);
+  pointer-events: none;
+}
+
 .dy-bars rect[data-over] {
   fill: var(--ink);
 }
@@ -127,6 +141,15 @@
 
 .dy-ticks span {
   position: absolute;
+}
+
+/* Points down at a day picked by hand on the map. The bars above are 52px high, this row 22px. */
+.dy-ticks i {
+  position: absolute;
+  margin: 0 0 4px -4px;
+  border: solid transparent;
+  border-width: 5px 4px 0;
+  border-top-color: var(--accent);
 }
 
 .dy-ticks b {

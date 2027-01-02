@@ -1,33 +1,20 @@
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { useRouteStore } from '../routeStore.js';
+import { KNOTS, LINE_LENGTH, drawingAt, part } from './drawing.js';
 import { SIDES, sideOf, type Side } from './sides.js';
 import { dragTo, goTo, grab, prefersStill, release, useSwitch } from './switchStore.js';
 import './switch.css';
 
 /** Where a word starts when the drawing stands before it. */
 const WORD_AT = 59;
+const WORD_END = 13;
 /** Less than this is a click, not a drag. */
 const SLOP_PX = 4;
 /** A hand still for this long lets go without a throw. */
 const STILL_MS = 90;
 /** How far the plate leans towards the side under the pointer. */
 const LEAN_PX = 4;
-const KEY_TO: Record<string, Side> = { ArrowRight: 'second', ArrowDown: 'second', ArrowLeft: 'relief', ArrowUp: 'relief' };
-
-/** Four height lines round one summit, the steps between them even, as on a map. */
-const HEIGHT_LINES = [
-  [0.97, 0, 0, 1],
-  [0.72, -1.6, -0.5, 0.95],
-  [0.47, -3.2, -1, 0.8],
-  [0.22, -4.6, -1.5, 0.5],
-].map(([size, dx, dy, wobble]) => {
-  const points = Array.from({ length: 48 }, (_, i) => {
-    const t = (i / 48) * 2 * Math.PI;
-    const r = 1 + wobble! * (0.13 * Math.cos(2 * t + 0.5) + 0.1 * Math.cos(3 * t - 0.9) + 0.045 * Math.cos(5 * t + 1.7));
-    return `${(23 + dx! + 19.6 * size! * r * Math.cos(t)).toFixed(1)} ${(15 + dy! + 13.2 * size! * r * Math.sin(t)).toFixed(1)}`;
-  });
-  return `M${points.join('L')}Z`;
-});
+const KEY_STEP: Record<string, 1 | -1> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
 
 interface Drag {
   id: number;
@@ -41,20 +28,16 @@ interface Drag {
   v: number;
 }
 
-function part(p: number, a: number, b: number): number {
-  const t = Math.min(1, Math.max(0, (p - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-}
-
 function mix(a: number, b: number, k: number): number {
   return a + (b - a) * k;
 }
 
 /**
- * The switch between the two sides of the map: a plate in a slot. Click a
- * side, drag the plate, or press V or an arrow key. Beside the two sides (a
- * page, another map view) neither is chosen, and the plate waits where the
- * reader came from.
+ * The switch between the sides of the map: a plate in a slot. Click a side,
+ * drag the plate along the row, or press V or an arrow key. Beside them (a
+ * page, another map view) none is chosen, and the plate waits where the reader
+ * came from. The side under the plate is wider than the others, because it
+ * carries the drawing too.
  */
 export default function Switch() {
   const at = sideOf(useRouteStore((s) => s.route));
@@ -63,7 +46,7 @@ export default function Switch() {
   const drag = useRef<Drag | null>(null);
   /** The click that ends a drag is not a choice. */
   const swallow = useRef(false);
-  /** The middles of the two sides, in px apart: a full crossing of the plate. */
+  /** How far the plate goes from one side to the next, in px. */
   const travel = useRef(1);
   const lean = useRef<(to: number) => void>(() => {});
 
@@ -72,26 +55,44 @@ export default function Switch() {
     const el = root.current!;
     const buttons = [...el.querySelectorAll<HTMLElement>('[data-side]')];
     const words = buttons.map((b) => b.firstElementChild as HTMLElement);
+    const row = el.querySelector<HTMLElement>('.sw-row')!;
     const plate = el.querySelector<HTMLElement>('.sw-plate')!;
     const tile = el.querySelector<HTMLElement>('.sw-tile')!;
-    let size = { x: [0, 0], w: [0, 0], word: [0, 0] };
+    const lines = [...el.querySelectorAll<SVGPathElement>('.sw-line')];
+    const axis = el.querySelector<SVGPathElement>('.sw-axis')!;
+    const core = el.querySelector<SVGCircleElement>('.sw-core')!;
+    const knots = [...el.querySelectorAll<SVGCircleElement>('.sw-knot')];
+    let open = 0;
+    let closed = 0;
+    let word: number[] = [];
     let leaning = 0;
     let leanTo = 0;
     let raf = 0;
 
     const draw = () => {
       const { p } = useSwitch.getState();
-      const x = `translateX(${(mix(size.x[0]!, size.x[1]!, p) + leaning).toFixed(2)}px)`;
+      const x = `translateX(${(p * closed + leaning).toFixed(2)}px)`;
       plate.style.transform = x;
-      plate.style.width = `${mix(size.w[0]!, size.w[1]!, part(p, 0, 1)).toFixed(2)}px`;
+      plate.style.width = `${open.toFixed(2)}px`;
       tile.style.transform = x;
-      // A word makes room for the drawing as the plate comes, and returns to the middle after it.
-      const middle = (i: number) => (size.w[i]! - size.word[i]!) / 2;
-      const at0 = mix(WORD_AT, middle(0), part(p, 0.15, 0.8)) + (p === 0 ? leaning : 0);
-      const at1 = mix(middle(1), WORD_AT, part(p, 0.2, 0.85)) + (p === 1 ? leaning : 0);
-      words[0]!.style.transform = `translateX(${at0.toFixed(2)}px)`;
-      words[1]!.style.transform = `translateX(${at1.toFixed(2)}px)`;
-      el.dataset.at = p > 0.5 ? 'second' : 'relief';
+      buttons.forEach((button, i) => {
+        const under = Math.max(0, 1 - Math.abs(p - i));
+        button.style.width = `${mix(closed, open, under).toFixed(2)}px`;
+        // A word makes room for the drawing as the plate comes, and returns to the middle after it.
+        const at = mix((closed - word[i]!) / 2, WORD_AT, part(under, 0.2, 0.85)) + (under === 1 ? leaning : 0);
+        words[i]!.style.transform = `translateX(${at.toFixed(2)}px)`;
+        button.toggleAttribute('data-under', i === Math.round(p));
+      });
+      const drawing = drawingAt(p);
+      drawing.lines.forEach((line, k) => {
+        lines[k]!.setAttribute('d', line.d);
+        Object.assign(lines[k]!.style, { strokeDasharray: line.dash, strokeWidth: line.width.toFixed(2), fillOpacity: line.fill.toFixed(2) });
+      });
+      axis.style.strokeDasharray = `${drawing.core} 2`;
+      axis.style.strokeDashoffset = String((drawing.core - 1) / 2);
+      axis.style.opacity = String(drawing.core);
+      core.setAttribute('r', (2.7 * drawing.core).toFixed(2));
+      knots.forEach((knot) => knot.setAttribute('r', (2.3 * drawing.knots).toFixed(2)));
     };
     const settleLean = () => {
       leaning = Math.abs(leanTo - leaning) > 0.05 ? leaning + (leanTo - leaning) * 0.22 : leanTo;
@@ -103,8 +104,11 @@ export default function Switch() {
       if (leaning !== leanTo && !raf) raf = requestAnimationFrame(settleLean);
     };
     const measure = () => {
-      size = { x: buttons.map((b) => b.offsetLeft), w: buttons.map((b) => b.offsetWidth), word: words.map((w) => w.offsetWidth) };
-      travel.current = size.x[1]! + size.w[1]! / 2 - size.x[0]! - size.w[0]! / 2 || 1;
+      word = words.map((w) => w.offsetWidth);
+      // The word under the plate is set bolder: the widest of them all gives the plate its width, once.
+      open = Math.max(open, ...word.map((w) => w + WORD_AT + WORD_END));
+      closed = Math.max(0, (row.offsetWidth - open) / (SIDES.length - 1));
+      travel.current = closed || 1;
       draw();
     };
     measure();
@@ -122,10 +126,10 @@ export default function Switch() {
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const d = drag.current;
     if (!d || event.pointerId !== d.id) {
-      const over = (event.target as HTMLElement).closest<HTMLElement>('[data-side]')?.dataset.side;
+      const over = SIDES.findIndex((s) => s.side === (event.target as HTMLElement).closest<HTMLElement>('[data-side]')?.dataset.side);
       const { p } = useSwitch.getState();
-      const to = over === 'second' && p === 0 ? 1 : over === 'relief' && p === 1 ? -1 : 0;
-      lean.current(event.pointerType === 'touch' || prefersStill() ? 0 : to);
+      // Only a plate at rest leans: one on its way goes there already.
+      lean.current(event.pointerType === 'touch' || prefersStill() || over === -1 || !Number.isInteger(p) ? 0 : Math.sign(over - p));
       return;
     }
     if (!d.moved) {
@@ -163,9 +167,10 @@ export default function Switch() {
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const side = KEY_TO[event.key];
-    if (!side || event.altKey || event.ctrlKey || event.metaKey) return;
+    const step = KEY_STEP[event.key];
+    if (!step || event.altKey || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
+    const { side } = SIDES[Math.min(SIDES.length - 1, Math.max(0, resting + step))]!;
     choose(side);
     root.current?.querySelector<HTMLElement>(`[data-side="${side}"]`)?.focus();
   };
@@ -196,27 +201,34 @@ export default function Switch() {
       onKeyDown={onKeyDown}
     >
       <span className="sw-plate" />
-      {SIDES.map(({ side, label }, i) => (
-        <button
-          key={side}
-          type="button"
-          role="radio"
-          data-side={side}
-          aria-checked={at === side}
-          aria-keyshortcuts="V"
-          title={`${label} (V)`}
-          tabIndex={(at === null ? resting === i : at === side) ? 0 : -1}
-          onClick={() => {
-            if (!swallow.current) choose(side);
-          }}
-        >
-          <span>{label}</span>
-        </button>
-      ))}
+      <div className="sw-row">
+        {SIDES.map(({ side, label }, i) => (
+          <button
+            key={side}
+            type="button"
+            role="radio"
+            data-side={side}
+            aria-checked={at === side}
+            aria-keyshortcuts="V"
+            title={`${label} (V)`}
+            tabIndex={(at === null ? resting === i : at === side) ? 0 : -1}
+            onClick={() => {
+              if (!swallow.current) choose(side);
+            }}
+          >
+            <span>{label}</span>
+          </button>
+        ))}
+      </div>
       <span className="sw-tile">
         <svg viewBox="0 0 46 30" width="46" height="30" aria-hidden="true" focusable="false">
-          {HEIGHT_LINES.map((d) => (
-            <path key={d} d={d} />
+          <path className="sw-axis" d="M25.6 1.4 20.4 28.6" pathLength={1} />
+          {[0, 1, 2, 3].map((k) => (
+            <path key={k} className="sw-line" pathLength={LINE_LENGTH} />
+          ))}
+          <circle className="sw-core" cx="23" cy="15" />
+          {[KNOTS[0], KNOTS[2]].map(([x, y]) => (
+            <circle key={x} className="sw-knot" cx={x} cy={y} />
           ))}
         </svg>
       </span>

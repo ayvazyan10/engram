@@ -153,7 +153,7 @@
   flex-wrap: wrap;
   gap: var(--s-2);
   /* The zoom buttons stand at the other end of the row. */
-  max-width: calc(100% - var(--left) - var(--right) - 148px);
+  max-width: calc(100% - var(--left) - var(--right) - 206px);
   pointer-events: none;
 }
 
@@ -176,7 +176,9 @@
   pointer-events: auto;
 }
 
-.mp-lens button {
+.mp-lens button,
+.mp-more-views summary,
+.mp-more-views button {
   flex: none;
   display: flex;
   align-items: center;
@@ -192,13 +194,70 @@
   cursor: pointer;
 }
 
-.mp-lens button:hover {
+:is(.mp-lens button, .mp-more-views summary, .mp-more-views button):hover {
   color: var(--ink);
 }
 
-.mp-lens button[aria-pressed="true"] {
+.mp-lens button[aria-pressed="true"],
+.mp-more-views summary[data-on],
+.mp-more-views button[aria-pressed="true"] {
   background: var(--rule);
   color: var(--ink);
+}
+
+.mp-lens small {
+  color: var(--ink-2);
+  font: var(--w-quiet) var(--t-small) var(--font);
+  font-variant-numeric: tabular-nums;
+}
+
+.mp-lens button[data-lens="faults"],
+.mp-lens button[data-lens="faults"]:hover {
+  color: var(--fault-text);
+}
+
+/* The views the switch has no place for. */
+.mp-more-views {
+  position: relative;
+  flex: none;
+  padding: 3px;
+  background: var(--tool);
+  border: 1px solid var(--edge-tool);
+  border-radius: var(--r-float);
+  box-shadow: var(--lift-tool);
+  pointer-events: auto;
+}
+
+.mp-more-views summary {
+  padding-right: 6px;
+  gap: 3px;
+  list-style: none;
+}
+
+.mp-more-views summary::-webkit-details-marker {
+  display: none;
+}
+
+.mp-more-views > div {
+  position: absolute;
+  left: -1px;
+  top: calc(100% + 6px);
+  display: grid;
+  gap: 2px;
+  min-width: 100%;
+  padding: 4px;
+  background: var(--tool);
+  border: 1px solid var(--edge-tool);
+  border-radius: var(--r-float);
+  box-shadow: var(--shadow);
+}
+
+.mp-glyph {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .mp-zoom {
@@ -225,9 +284,28 @@
   cursor: pointer;
 }
 
-.mp-zoom button:hover {
+.mp-zoom button:hover,
+.mp-zoom button[aria-pressed="true"] {
   background: var(--control-hover);
   color: var(--ink);
+}
+
+.mp-zoom i {
+  width: 1px;
+  margin: 5px 4px;
+  background: var(--edge-control);
+}
+
+/* One quiet line where the relief should be. */
+.mp-instead {
+  position: absolute;
+  left: calc(var(--left) + 12px);
+  bottom: calc(var(--bot) + var(--dock) + 22px);
+  z-index: 3;
+  margin: 0;
+  color: var(--ink-2);
+  font: var(--w-quiet) var(--t-base) var(--font);
+  pointer-events: none;
 }
 
 .mp-legend {
@@ -264,6 +342,37 @@
   display: flex;
   align-items: center;
   gap: 9px;
+}
+
+.mp-legend .mp-glyph {
+  width: 14px;
+  height: 14px;
+}
+
+/* The tones of the pegs, as the light of the scene leaves them. */
+.mp-legend [data-swatch]::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  margin: 0 1px;
+  border-radius: var(--r-mark);
+  background: var(--swatch);
+}
+
+[data-swatch="fresh"] { --swatch: color-mix(in srgb, var(--ink) 70%, var(--epi)); }
+[data-swatch="earlier"] { --swatch: var(--epi); }
+[data-swatch="fading"] { --swatch: color-mix(in srgb, var(--epi) 50%, var(--terrain-3)); }
+[data-swatch="fault"] { --swatch: var(--fault); }
+[data-swatch="asked"] { --swatch: var(--accent); }
+[data-swatch="rest"] { --swatch: color-mix(in srgb, var(--epi) 35%, var(--terrain-3)); }
+[data-swatch="lone"] { --swatch: var(--terrain-1); }
+
+.mp-legend [data-swatch="lone"]::before {
+  box-shadow: 0 0 0 1px var(--epi);
+}
+
+[data-arc="asked"] svg {
+  color: var(--accent);
 }
 
 .mp-legend p {
@@ -319,8 +428,34 @@
     pointer-events: auto;
   }
 
-  .mp-tools .mp-lens {
+  .mp-tools .mp-lens,
+  .mp-more-views {
     flex: none;
+  }
+
+  .mp-lens button,
+  .mp-more-views summary,
+  .mp-more-views button {
+    height: 34px;
+  }
+
+  .mp-lens small {
+    display: none;
+  }
+
+  /* The row scrolls, and would cut a menu that hangs from it. */
+  .mp-more-views > div {
+    position: fixed;
+    left: auto;
+    right: 12px;
+    top: calc(var(--top) + 60px);
+    min-width: 160px;
+  }
+
+  .mp-instead {
+    left: 12px;
+    right: 64px;
+    bottom: calc(var(--bot) + var(--list, 0px) + 12px);
   }
 
   /* Pinch and double-tap zoom; only the way back to the whole map stays. */
@@ -330,7 +465,7 @@
     bottom: calc(var(--bot) + var(--list, 0px) + 12px);
   }
 
-  .mp-zoom button:not(:last-child) {
+  .mp-zoom > :not([data-fit]) {
     display: none;
   }
 

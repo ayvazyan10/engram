@@ -1,24 +1,40 @@
 import type { MapNode, MapPayload, MapRegion } from '../../lib/api.js';
-import type { IconName } from '../../shell/icons.js';
+import { inSpan, type Span } from '../days/daysStore.js';
 import { TYPE_NAME } from '../memory/MemoryRow.js';
 
 /**
- * The map's three lenses. Meaning is the ground itself: where a memory sits
- * is what it is about. Faults draws the contradictions as lines between the
- * two memories. Time fades everything older than the scrubber.
+ * The map's lenses. Meaning is the ground itself, every memory in its place.
+ * New, Used and Fading bring forward the memories they name. Faults brings
+ * forward the contradictions and joins their two sides with a line. Time
+ * leaves out everything older than the scrubber.
  */
-export type Lens = 'meaning' | 'faults' | 'time';
+export type Lens = 'meaning' | 'new' | 'used' | 'fading' | 'faults' | 'time';
 
-export const LENSES: readonly { lens: Lens; label: string; icon: IconName; hint: string }[] = [
-  { lens: 'meaning', label: 'Meaning', icon: 'map', hint: 'Memories placed by what they are about' },
-  { lens: 'faults', label: 'Faults', icon: 'fault', hint: 'Lines join memories that contradict each other' },
-  { lens: 'time', label: 'Time', icon: 'time', hint: 'Fade memories older than a number of days' },
+export const LENSES: readonly { lens: Lens; label: string; hint: string }[] = [
+  { lens: 'meaning', label: 'All', hint: 'Every memory, placed by what it is about' },
+  { lens: 'new', label: 'New', hint: 'Memories stored in the last 7 days' },
+  { lens: 'used', label: 'Used', hint: 'Memories an AI asked for in the last 7 days' },
+  { lens: 'fading', label: 'Fading', hint: 'Memories close to being archived' },
+  { lens: 'faults', label: 'Faults', hint: 'Lines join memories that contradict each other' },
+  { lens: 'time', label: 'Time', hint: 'Leave out memories older than a number of days' },
 ];
 
 export const DAY_MS = 86_400_000;
 
 export function ageDays(createdMs: number, now: number): number {
   return Math.max(0, (now - createdMs) / DAY_MS);
+}
+
+/** What counts as new, and as used lately. */
+const WEEK_DAYS = 7;
+
+export function isNew(createdMs: number, now: number): boolean {
+  return ageDays(createdMs, now) <= WEEK_DAYS;
+}
+
+/** A memory a few days of decay away from the archive; a protected one never is. */
+export function isFading(node: Pick<MapNode, 'retention' | 'protected'>, threshold: number): boolean {
+  return !node.protected && node.retention < threshold * 2;
 }
 
 /** The faintest a memory is drawn: still findable, clearly on its way out. */
@@ -45,8 +61,35 @@ export interface LensState {
   /** The search results, when a search is on; everything else steps back. */
   hits: ReadonlySet<string> | null;
   regionId: string | null;
+  /** The archive threshold, for the Fading lens; the server's default until its policy is known. */
+  threshold?: number;
+  /** The days picked on the strip: what was stored on others steps back. */
+  span?: Span | null;
   /** Archived a moment ago and waiting out the undo: not drawn at all. */
   hidden?: ReadonlySet<string>;
+}
+
+/** Whether the lens alone brings a memory forward (Time: leaves it in). */
+export function inLens(node: MapNode, createdMs: number, s: LensState): boolean {
+  switch (s.lens) {
+    case 'new':
+      return isNew(createdMs, s.now);
+    case 'used':
+      return node.lastAccessedAt !== null && isNew(Date.parse(node.lastAccessedAt), s.now);
+    case 'fading':
+      return isFading(node, s.threshold ?? 0.05);
+    case 'faults':
+      return node.contradictCount > 0;
+    case 'time':
+      return ageDays(createdMs, s.now) <= s.cutDays;
+    default:
+      return true;
+  }
+}
+
+/** Whether a memory is part of all that is asked for: the lens, the open region, the search. */
+export function isAsked(node: MapNode, createdMs: number, s: LensState): boolean {
+  return !s.hidden?.has(node.id) && inLens(node, createdMs, s) && inSpan(createdMs, s.span ?? null) && (!s.regionId || node.regionId === s.regionId) && (!s.hits || s.hits.has(node.id));
 }
 
 /** What a memory looks like when the Time lens has cut it: a trace, not a mark. */
@@ -56,9 +99,10 @@ export const CUT_ALPHA = 0.06;
  *  strength, multiplied into its retention strength. */
 export function lensAlpha(node: MapNode, createdMs: number, s: LensState): number {
   if (s.hidden?.has(node.id)) return 0;
-  if (s.lens === 'time' && ageDays(createdMs, s.now) > s.cutDays) return CUT_ALPHA;
-  let a = 1;
-  if (s.lens === 'faults' && node.contradictCount === 0) a *= 0.3;
+  const within = inLens(node, createdMs, s);
+  if (s.lens === 'time' && !within) return CUT_ALPHA;
+  let a = within ? 1 : 0.3;
+  if (!inSpan(createdMs, s.span ?? null)) a *= 0.15;
   if (s.hits && !s.hits.has(node.id)) a *= 0.22;
   if (s.regionId && node.regionId !== s.regionId) a *= 0.25;
   return a;

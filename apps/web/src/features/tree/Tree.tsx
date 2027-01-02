@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { useMemoryStore } from '../../store/memoryStore.js';
 import { useRouteStore, type RouteName } from '../../shell/routeStore.js';
-import { goTo } from '../../shell/switch/switchStore.js';
+import { showMap } from '../../shell/switch/switchStore.js';
 import { useScopeChoices } from '../../shell/ScopeSwitch.js';
 import { Icon, type IconName } from '../../shell/icons.js';
 import { QUEUES, summaryTotal, useReviewStore } from '../review/queues.js';
@@ -205,7 +205,7 @@ function Projects({ onDone }: { onDone: () => void }) {
   const pick = (value: typeof filter) => {
     useMapStore.getState().setRegion(null);
     setFilter(value);
-    if (UNSCOPED.includes(useRouteStore.getState().route.name)) goTo('relief');
+    if (UNSCOPED.includes(useRouteStore.getState().route.name)) showMap();
     onDone();
   };
   return (
@@ -259,7 +259,7 @@ function Regions({ onDone }: { onDone: () => void }) {
           style={{ '--share': `${(100 * r.newThisWeek) / top}%` } as CSSProperties}
           onClick={() => {
             useMapStore.getState().setRegion(r.id === regionId ? null : r.id);
-            if (useRouteStore.getState().route.name !== 'map') goTo('relief');
+            showMap();
             onDone();
           }}
         >

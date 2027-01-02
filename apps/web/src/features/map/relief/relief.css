@@ -1,0 +1,173 @@
+/** The relief: the picture, the lines over it and the names on it. Sizes and colours are the frame's tokens. */
+
+.rl,
+.rl > * {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.rl > canvas {
+  display: block;
+  cursor: grab;
+  touch-action: none;
+  /* A hair of rotation: without it some browsers cut the strips that lie under opaque panels out of the picture. */
+  transform: rotate(0.0005deg);
+}
+
+.rl > canvas[data-hand] {
+  cursor: grabbing;
+}
+
+.rl > svg {
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.rl-labels {
+  overflow: hidden;
+  pointer-events: none;
+}
+
+[data-line="leader"] { stroke: var(--ink-2); }
+[data-line="leader-asked"] { stroke: var(--accent); stroke-width: 1.5; }
+[data-line="leader-fault"] { stroke: var(--fault); }
+[data-line="dots"] { fill: var(--ink); }
+[data-line="region"] { stroke: var(--accent); stroke-width: 2; }
+[data-line="region-over"] { stroke: var(--ink); stroke-width: 1.75; }
+[data-line="region-open"] { stroke: var(--ink); stroke-width: 1.25; opacity: 0.4; }
+[data-line="near"] { stroke: var(--accent); stroke-width: 1.25; }
+[data-line="faults"] { stroke: var(--fault); stroke-width: 1.5; stroke-dasharray: 5 4; }
+[data-line="open"] { stroke: var(--accent); stroke-width: 1.5; }
+[data-line="focus"] { stroke: var(--focus); stroke-width: 2; }
+[data-line="hover"],
+[data-line="arrived"] { stroke: var(--ink); stroke-width: 1.5; }
+[data-line="pulse"] { stroke: var(--ink); stroke-width: 1.5; }
+
+/* Names on a small plate, so that the ground never cuts them. */
+.rl-lb {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 20px;
+  padding: 0 7px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--tool) 92%, transparent);
+  color: var(--ink);
+  font: var(--w-control) var(--t-small) var(--font);
+  line-height: 20px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+/* A name stays as small as its plate under a finger too, or it would cover the
+   pegs it names: global.css asks 44px of every button on a phone. */
+.rl-lb {
+  min-width: 0 !important;
+  min-height: 0 !important;
+}
+
+.rl-lb:hover {
+  background: var(--rule);
+}
+
+.rl-lb small {
+  margin-left: 5px;
+  color: var(--ink-2);
+  font-size: inherit;
+  font-weight: var(--w-quiet);
+  font-variant-numeric: tabular-nums;
+}
+
+.rl-memory {
+  font-weight: var(--w-quiet);
+}
+
+.rl-region[aria-pressed="true"],
+.rl-open,
+.rl-rank {
+  background: var(--accent);
+  color: var(--on-accent);
+  z-index: 2;
+}
+
+.rl-region[aria-pressed="true"] small {
+  color: inherit;
+}
+
+.rl-open,
+.rl-rank b {
+  font-weight: var(--w-name);
+}
+
+.rl-rank {
+  padding: 0 6px;
+}
+
+.rl-rank[data-current] {
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
+.rl-rank b + span:not(:empty) {
+  margin-left: 6px;
+}
+
+.rl-fault {
+  background: var(--fault);
+  color: var(--on-fault);
+  font-weight: var(--w-name);
+  z-index: 3;
+}
+
+/* The memories a chosen one is linked with, and the steps of a way: the accent, a tone quieter. */
+.rl-near,
+.rl-step {
+  background: var(--accent-wash);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+  z-index: 1;
+}
+
+.rl-step {
+  padding: 0;
+  font-weight: var(--w-name);
+}
+
+.rl-end {
+  height: 24px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: var(--w-name) var(--t-base) var(--font);
+  line-height: 24px;
+  z-index: 3;
+}
+
+.rl-end b {
+  margin-right: 7px;
+}
+
+.rl-note {
+  cursor: default;
+}
+
+.rl-tip {
+  background: var(--ink);
+  color: var(--on-ink);
+  z-index: 4;
+  pointer-events: none;
+}
+
+:is(.rl-open, .rl-rank, .rl-region[aria-pressed="true"]):hover {
+  background: color-mix(in srgb, var(--accent) 88%, var(--ink));
+}
+
+.rl-fault:hover {
+  background: color-mix(in srgb, var(--fault) 88%, var(--ink));
+}

@@ -50,6 +50,9 @@ export default function Days() {
 
 function DayBars({ created, now, types }: { created: ArrayLike<number>; now: number; types: readonly { type: (typeof TYPES)[number] }[] }) {
   const span = useDays((s) => s.span);
+  const marked = useDays((s) => s.marked);
+  const chosen = useDays((s) => s.chosen);
+  const note = useDays((s) => s.note);
   const [over, setOver] = useState<number | null>(null);
   /** The day a drag or a Shift selection started on, and the day it is at. */
   const from = useRef<number | null>(null);
@@ -98,13 +101,24 @@ function DayBars({ created, now, types }: { created: ArrayLike<number>; now: num
     const day = dateOf(i).getDate();
     return [1, 8, 15, 22].includes(day) && i < DAYS - 5 ? [i] : [];
   });
+  // The map's own days step back while others are picked here.
+  const marks = !span && marked.size > 0;
+  const earlier = [...marked].reduce((sum, [day, n]) => (day < dateOf(0).getTime() ? sum + n : sum), 0);
+  const markOf = (i: number) => {
+    const day = dateOf(i).getTime();
+    if (!marks || !marked.has(day)) return null;
+    const own = chosen.has(day);
+    const h = Math.max(1.5, (48 * counts[i]!) / top);
+    // As high as its share of the day, never too low to be seen; the day of the one picked by hand is marked whole.
+    return { own, height: own ? Math.max(h, 6) : Math.min(Math.max(h, 4), Math.max(4, (48 * marked.get(day)!) / top)) };
+  };
   const shown = span ? `${spanLabel(span)}: ${total(counts.filter((_, i) => picked(i)))} memories` : `Every day, ${total(counts)} memories`;
   return (
     <>
       <header className="dy-head">
         <h2>Stored by day</h2>
         <span className="dy-over">
-          {over !== null && !dragging ? `${format(dateOf(over), 'MMM d')}: ${counts[over]!.toLocaleString('en-US')}` : span ? shown : ''}
+          {over !== null && !dragging ? `${format(dateOf(over), 'MMM d')}: ${counts[over]!.toLocaleString('en-US')}` : span ? shown : marks ? `Blue: ${note}${earlier > 0 ? `, ${earlier.toLocaleString('en-US')} earlier` : ''}` : ''}
         </span>
         {span && (
           <button type="button" aria-keyshortcuts="Escape" onClick={clear}>
@@ -166,21 +180,29 @@ function DayBars({ created, now, types }: { created: ArrayLike<number>; now: num
         <rect className="dy-hit" width={DAYS} height={50} />
         {counts.map((n, i) => {
           const h = n > 0 ? Math.max(1.5, (48 * n) / top) : 1;
+          const mark = markOf(i);
           return (
-            <rect
-              key={i}
-              x={i + 0.08}
-              width={0.84}
-              y={50 - h}
-              height={h}
-              data-new={i >= DAYS - WEEK || undefined}
-              data-over={i === over || undefined}
-              data-picked={span ? picked(i) : undefined}
-            />
+            <g key={i}>
+              <rect
+                x={i + 0.08}
+                width={0.84}
+                y={50 - h}
+                height={h}
+                data-new={i >= DAYS - WEEK || undefined}
+                data-over={i === over || undefined}
+                data-picked={span ? picked(i) : undefined}
+                data-back={marks || undefined}
+              />
+              {mark && <rect x={i + 0.08} width={0.84} y={50 - mark.height} height={mark.height} data-mark={mark.own ? 'own' : 'joined'} />}
+            </g>
           );
         })}
       </svg>
       <div className="dy-ticks" aria-hidden="true">
+        {counts.map((_, i) => {
+          const mark = markOf(i);
+          return mark?.own && <i key={i} style={{ left: `${(100 * (i + 0.5)) / DAYS}%`, bottom: `calc(100% + ${2 * mark.height}%)` }} />;
+        })}
         {ticks.map((i) => (
           <span key={i} style={{ left: `${(100 * i) / DAYS}%` }}>
             {format(dateOf(i), 'MMM d')}
