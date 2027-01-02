@@ -7,7 +7,8 @@ import { LAYOUT_SIZE } from '../lib/project.js';
  * that no two cover each other, and how high the ground is under it. The
  * height is how much is known there. Units are the scene's own: a store of a
  * few thousand memories is about twenty across, x to the right and z towards
- * the reader, so the relief lies the same way up as the flat map.
+ * the reader. The server's y grows towards the reader here, so the relief is
+ * the flat map seen from its other edge.
  */
 
 /** Scene units from the middle of the server's [-1, 1] to its edge. */
@@ -45,7 +46,7 @@ export function buildGround({ xs, ys }: Pick<MapModel, 'xs' | 'ys'>): Ground {
   const n = xs.length;
   const scale = (2 * 1.1 * HALF) / LAYOUT_SIZE;
   const px = Float64Array.from(xs, (x) => (x - LAYOUT_SIZE / 2) * scale);
-  const pz = Float64Array.from(ys, (y) => (y - LAYOUT_SIZE / 2) * scale);
+  const pz = Float64Array.from(ys, (y) => (LAYOUT_SIZE / 2 - y) * scale);
   const peg = Math.min(n > 1200 ? 1 : LARGEST_PEG, Math.sqrt((n > 1200 ? ROOM : 1200) / Math.max(1, n)));
   spread(px, pz, SPACING * peg);
 
