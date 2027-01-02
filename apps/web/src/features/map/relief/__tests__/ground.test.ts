@@ -32,12 +32,12 @@ describe('the ground', () => {
     expect(ground.peg).toBe(1);
   });
 
-  it('lies the same way up as the flat map, and is highest where most is known', () => {
+  it('is the flat map seen from its other edge, and is highest where most is known', () => {
     const ground = buildGround(store(1500));
-    // The second place of the store: right of the middle, in the upper (far) half.
+    // The second place of the store: right of the middle, in the upper half of the flat map and the near one here.
     expect(ground.xs[1]).toBeGreaterThan(0);
-    expect(ground.zs[1]).toBeLessThan(0);
-    expect(stepsAt(ground, 4.4, -4.4)).toBeGreaterThan(7);
+    expect(ground.zs[1]).toBeGreaterThan(0);
+    expect(stepsAt(ground, 4.4, 4.4)).toBeGreaterThan(7);
     expect(stepsAt(ground, 0, 0)).toBeLessThan(3);
     expect(Math.max(...ground.base)).toBeCloseTo(ground.levels.length * STEP);
   });
@@ -62,6 +62,6 @@ describe('the ground', () => {
     const members = Array.from({ length: 100 }, (_, i) => i * 4);
     const rings = regionOutline(ground, members);
     expect(rings).toHaveLength(1);
-    expect(rings[0]!.every(([x, z]) => x < 0 && z < 0)).toBe(true);
+    expect(rings[0]!.every(([x, z]) => x < 0 && z > 0)).toBe(true);
   });
 });

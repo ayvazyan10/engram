@@ -69,6 +69,9 @@ export default function ReliefMap({ shown, area, ref, ...events }: Props) {
     };
   }, []);
 
+  const { asked, way } = shown;
+  /** The legend says something else for each of these, and takes another place. */
+  const legend = `${asked.lens.lens} ${asked.selected >= 0} ${way !== null} ${asked.hits.length > 0}`;
   useEffect(() => {
     const el = host.current!;
     const place = () => {
@@ -84,8 +87,14 @@ export default function ReliefMap({ shown, area, ref, ...events }: Props) {
     place();
     const observer = new ResizeObserver(place);
     observer.observe(el);
-    return () => observer.disconnect();
-  }, [area, shown.asked.lens.lens]);
+    // Unfolded it covers more; a toggle does not bubble.
+    const view = el.closest('.mp-view')!;
+    view.addEventListener('toggle', place, true);
+    return () => {
+      observer.disconnect();
+      view.removeEventListener('toggle', place, true);
+    };
+  }, [area, legend]);
 
   useEffect(() => scene.current?.show(shown), [shown]);
 

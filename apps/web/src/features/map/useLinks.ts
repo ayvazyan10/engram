@@ -5,9 +5,11 @@ import { useMapStore } from './mapStore.js';
 
 let last: { edges: unknown; nodes: unknown; links: Links } | null = null;
 
-/** The links of the map on screen, or null until they are loaded. Worked out once for the map and the column beside it. */
-export function useLinks(): Links | null {
-  const edges = useMapStore((s) => s.edges);
+const NONE: [] = [];
+
+/** The links of the map on screen, or null until they are loaded. Worked out once for the map and the column beside it. `atLeast`: where they cannot be loaded there are none. */
+export function useLinks(atLeast = false): Links | null {
+  const edges = useMapStore((s) => s.edges ?? (atLeast && s.faultError ? NONE : null));
   const model = useMapStore((s) => s.model);
   return useMemo(() => {
     if (!edges || !model) return null;

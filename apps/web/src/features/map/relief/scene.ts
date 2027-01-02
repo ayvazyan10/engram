@@ -1,10 +1,11 @@
-import { Color, DirectionalLight, HemisphereLight, PCFShadowMap, Scene, WebGLRenderer } from 'three';
+import { Color, DirectionalLight, HemisphereLight, PCFShadowMap, Scene, WebGLRenderer, type MeshStandardMaterial } from 'three';
 import { STEP, buildGround, heightAt, regionOutline, type Ground } from './ground.js';
 import { HOT_MAX, buildWorld, put, type World } from './world.js';
 import { ReliefCamera, type Point } from './camera.js';
 import { NEAR, FLAT, isFiltered, reliefPose, restHeight, type Peg, type Tone } from './pose.js';
 import { LinksView } from './linksView.js';
-import type { Shown, SideView, Stage } from './side.js';
+import { GalaxyView } from '../views/galaxy/galaxyView.js';
+import type { Shown, SideView, SkyView, Stage, TableView } from './side.js';
 import { AROUND, LabelElements, ON_GROUND, Placer, awayFrom, forgetWidths, textWidth, type Box, type Label, type Slot } from './labels.js';
 import { readPalette, type Palette } from './palette.js';
 import { isAsked, isFading, isNew } from '../lenses.js';
@@ -47,6 +48,18 @@ const NEAR_PX = 62;
 const VERY_NEAR_PX = 105;
 /** A view whose data come while it is open already grows out of the relief in this time. */
 const GROW_MS = 1100;
+/** How far the table sinks while the night comes, and how the pegs glow before they are lights. */
+const SINK = 3.2;
+const GLEAM = '#8fa3c2';
+/** The galaxy turns this much in a second, and rests a minute after the last touch. It is drawn no more often than needed for that. */
+const TURN = 0.0175;
+const REST_MS = 60_000;
+const TURN_FRAME_MS = 30;
+/** So many frames in a row that took this long, and the computer is spared the turning. */
+const LATE_FRAME_MS = 90;
+const LATE_FRAMES = 6;
+/** How long the picture rests before what the switch may ask for next is made. */
+const AHEAD_MS = 2500;
 /** How long after the last step of the switch a movement counts as over. */
 const STEP_MS = 160;
 const TONES: readonly Tone[] = ['rest', 'quiet', 'lit', 'asked', 'fault'];
@@ -60,6 +73,9 @@ function createRenderer(): WebGLRenderer | null {
     return null;
   }
 }
+
+/** How bright the room, the window and the light from behind are. */
+const lightOf = (dark: boolean) => (dark ? [1.15, 3.5, 0.9] : [1.75, 1.9, 0.35]) as [number, number, number];
 
 /** Every peg's height in one picture: where it came from, where it goes, when it starts, and how it is lit. */
 class Heights {
@@ -165,6 +181,18 @@ export class ReliefScene {
   private lastBusy = 0;
   private lost: ReturnType<typeof setTimeout> | undefined;
   private ready = false;
+  private ahead: ReturnType<typeof setTimeout> | undefined;
+
+  /** The galaxy's own turning: how fast it goes now, when it was last turned and touched, and how many frames came late. */
+  private speed = 0;
+  private turnedAt = 0;
+  private touchedAt = performance.now();
+  private held = false;
+  private pointed = false;
+  private turning = false;
+  private late = 0;
+  /** There is no graphics card: the galaxy stands still. */
+  private readonly weak: boolean;
 
   static create(host: HTMLElement, events: SceneEvents): ReliefScene | null {
     const renderer = createRenderer();
@@ -185,6 +213,7 @@ export class ReliefScene {
     renderer.shadowMap.autoUpdate = false;
     const info = renderer.getContext().getExtension('WEBGL_debug_renderer_info');
     this.slow = info !== null && /swiftshader|llvmpipe|software/i.test(String(renderer.getContext().getParameter(info.UNMASKED_RENDERER_WEBGL)));
+    this.weak = this.slow;
     this.light();
     this.listen();
   }
@@ -198,14 +227,15 @@ export class ReliefScene {
     const rebuilt = !this.model || this.model.xs !== model.xs;
     if (rebuilt) this.build(model);
     this.model = model;
-    if (rebuilt || before?.links !== next.links) this.buildSides(next, !rebuilt && before !== null);
+    if (rebuilt || before?.links !== next.links) this.buildSides(!rebuilt && before !== null);
     const chosen = before?.asked.selected !== next.asked.selected || before.road !== next.road || before.way !== next.way;
-    if (!before || rebuilt || before.asked !== next.asked || before.links !== next.links || chosen) this.pose(!before);
+    if (!before || rebuilt || before.asked !== next.asked || before.links !== next.links || chosen) this.pose(!before, this.ready && (rebuilt || before?.links !== next.links));
     if (this.side && this.k > 0.5 && before && chosen) this.follow(before.road !== null || before.way !== null);
     // The eye goes to what an answer gives, once for each question, and home when it is left.
     const given = (s: Shown | null) => (s?.asked.answer ? s.asked.hits[0] : undefined);
     if (given(before) !== given(next)) {
       if (given(next) === undefined) this.fit();
+      else if (next.asked.selected < 0 && this.night) this.follow();
       else if (next.asked.selected < 0) this.seeAll(next.asked.hits.filter((i) => !next.asked.weak.has(i)));
     }
     this.request();
@@ -221,12 +251,20 @@ export class ReliefScene {
   private follow(leave = false): void {
     const look = this.side!.look(this.camera, this.shown!);
     if (look) this.camera.glideTo(look, this.still);
-    else if (leave) this.camera.goHome(this.still);
+    else if (leave || this.night) this.camera.goHome(this.still);
   }
 
   /** The view beside the relief that the switch is turned to, once it is there. */
   private get side(): SideView | null {
     return this.sides[this.towards];
+  }
+
+  private get table(): TableView | null {
+    return this.side?.sky ? null : (this.side as TableView | null);
+  }
+
+  private get night(): SkyView | null {
+    return this.side?.sky ? this.side : null;
   }
 
   /** Where the switch is: 0 on the relief, -1 on the view to its left, 1 on that to its right. */
@@ -236,9 +274,11 @@ export class ReliefScene {
     this.wanted = Math.abs(to);
     if (towards !== this.towards) {
       // From one side to the other the picture passes through the relief.
-      this.side?.travel(0);
+      this.table?.travel(0);
       this.towards = towards;
+      this.makeSide(towards);
       this.k = -1;
+      this.camera.side = 0;
       this.settleHome();
       this.pose(this.still);
     }
@@ -247,20 +287,27 @@ export class ReliefScene {
     this.request();
   }
 
-  /** Leads the picture to where the switch is; a view that came late catches up with it. */
-  private lead(now = performance.now()): boolean {
+  /** Leads the picture to where the switch is; a view that came late catches up with it. `anew`: it was there already, and the reader with it. */
+  private lead(now = performance.now(), anew = false): boolean {
     const grown = this.grownFrom < 0 ? 1 : Math.min(1, (now - this.grownFrom) / GROW_MS);
     if (grown === 1) this.grownFrom = -1;
     const k = this.side ? this.wanted * easeCubicInOut(grown) : 0;
     if (k !== this.k) {
       const arrived = k === 1;
+      const { camera, night } = this;
+      if (night && (this.k <= 0 || this.k === 1)) camera.depart();
       this.k = k;
-      this.camera.side = k;
-      this.side?.travel(k);
+      camera.side = k;
+      if (night && (k === 0 || arrived)) camera.arrive();
+      this.table?.travel(k);
+      this.nightfall();
       this.paint();
       this.place();
       // What was chosen on the relief is shown in the view's own way once it is there.
-      if (arrived && !this.camera.atHome && this.shown) this.follow();
+      if (arrived && night && !anew && this.shown && night.look(camera, this.shown)) {
+        this.pose(this.still);
+        this.follow();
+      } else if (arrived && !night && !camera.atHome && this.shown) this.follow();
     }
     return grown < 1;
   }
@@ -271,14 +318,15 @@ export class ReliefScene {
     const { camera } = this;
     this.blocks = blocks;
     const same = camera.width === width && camera.height === height && camera.area === area;
+    this.request();
     if (same || width === 0) return;
     camera.width = width;
     camera.height = height;
     camera.area = area;
     this.renderer.setSize(width, height, false);
+    for (const side of this.sides) if (side?.sky) side.resize(width, height, this.renderer.getPixelRatio());
     this.svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
     this.settleHome();
-    this.request();
   }
 
   /** The colour mode changed: the same model in other light. */
@@ -287,7 +335,7 @@ export class ReliefScene {
     this.light();
     if (this.model && this.shown) {
       this.build(this.model);
-      this.buildSides(this.shown, false);
+      this.buildSides(false);
       this.pose(true);
     }
     this.request();
@@ -298,6 +346,7 @@ export class ReliefScene {
   dispose(): void {
     cancelAnimationFrame(this.raf);
     clearTimeout(this.lost);
+    clearTimeout(this.ahead);
     this.abort.abort();
     for (const side of this.sides) side?.dispose();
     this.world?.dispose();
@@ -344,14 +393,14 @@ export class ReliefScene {
     const [x, y] = this.head(index);
     const home = minZoom > 1;
     if (!home && x > area.left + 48 && x < area.right - 48 && y > area.top + 48 && y < area.bottom - 24) return;
-    camera.glideTo({ x: this.x[index]!, z: this.z[index]!, distance: Math.min(camera.look.distance, home ? 60 / minZoom : Infinity) }, this.still);
+    camera.glideTo({ x: this.x[index]!, y: this.k > 0.5 && this.night ? this.y[index]! : 0, z: this.z[index]!, distance: Math.min(camera.look.distance, home ? 60 / minZoom : Infinity) }, this.still);
     this.request();
   }
 
   showRegion(regionId: string): void {
     const region = this.regions.find((r) => r.id === regionId);
     if (!region) return;
-    this.camera.glideTo(this.camera.fit(region.members.map((i): Point => (this.k > 0.5 ? [this.x[i]!, 0.3, this.z[i]!] : this.standing(i))), this.shown?.phone ? 34 : 60, 16 * (this.ground?.peg ?? 1)), this.still);
+    this.camera.glideTo(this.camera.fit(region.members.map((i): Point => (this.k > 0.5 && this.night ? [this.x[i]!, this.y[i]!, this.z[i]!] : this.k > 0.5 ? [this.x[i]!, 0.3, this.z[i]!] : this.standing(i))), this.shown?.phone ? 34 : 60, 16 * (this.ground?.peg ?? 1)), this.still);
     this.request();
   }
 
@@ -378,19 +427,16 @@ export class ReliefScene {
   /* ─── The model ────────────────────────────────────────────────────────── */
 
   private light(): void {
-    const { dark, paper } = this.palette;
-    this.scene.background = paper;
+    const { dark } = this.palette;
     // One window from the upper left, and a soft room round it.
     this.sky.color.set(dark ? '#cfdcf0' : '#ffffff');
     this.sky.groundColor.set(dark ? '#1b2027' : '#b9c1ce');
-    this.sky.intensity = dark ? 1.15 : 1.75;
     this.sun.color.set(dark ? '#f3f6ff' : '#fffefb');
-    this.sun.intensity = dark ? 3.5 : 1.9;
     this.sun.position.set(-15, 17, -13);
     this.fill.color.set(dark ? '#9fb4d6' : '#dbe4f3');
-    this.fill.intensity = dark ? 0.9 : 0.35;
     this.fill.position.set(12, 9, 12);
     this.scene.add(this.sky, this.sun, this.fill);
+    this.nightfall();
     this.moveShadow = true;
   }
 
@@ -399,11 +445,10 @@ export class ReliefScene {
     if (this.world) {
       this.scene.remove(this.world.root);
       this.world.dispose();
+      this.world = null;
     }
     const ground = this.model?.xs === model.xs && this.ground ? this.ground : buildGround(model);
     this.ground = ground;
-    this.world = buildWorld(ground, model.nodes, this.palette);
-    this.scene.add(this.world.root);
     const n = model.nodes.length;
     // A memory that was there keeps its height; a new one grows out of the ground.
     this.heights = new Heights(n);
@@ -452,20 +497,58 @@ export class ReliefScene {
     this.settleHome();
   }
 
-  /** Makes the views beside the relief whose data are there. */
-  private buildSides({ links }: Shown, arriving: boolean): void {
+  /** Makes the ground and the pegs, unless they are there: under the galaxy nobody sees them. */
+  private raise(): void {
+    if (this.world || !this.ground || !this.model) return;
+    this.world = buildWorld(this.ground, this.model.nodes, this.palette);
+    this.scene.add(this.world.root);
+    this.nightfall();
+    this.paint();
+    this.place();
+  }
+
+  /** When the picture has come to rest, what the switch may ask for next is made, and its programs for the graphics card too: so nothing holds the switch up, or the first picture. */
+  private prepare(): void {
+    const { links } = this.shown!;
+    if (this.ahead !== undefined || (this.world && (!links || (this.sides[0] && this.sides[1])))) return;
+    this.ahead = setTimeout(() => {
+      this.ahead = undefined;
+      this.raise();
+      this.makeSide(0);
+      this.makeSide(1);
+      void this.renderer.compileAsync(this.scene, this.camera.lens);
+    }, AHEAD_MS);
+  }
+
+  /** Makes the view the switch is turned to anew; the other one follows when there is time. */
+  private buildSides(arriving: boolean): void {
     const late = this.side === null && arriving;
     for (const side of this.sides) {
       if (!side) continue;
-      this.scene.remove(side.root);
+      if (!side.sky) this.scene.remove(side.root);
       side.dispose();
     }
-    this.sides = [null, links && new LinksView(links, this.model!, this.ground!, this.palette)];
-    for (const side of this.sides) if (side) this.scene.add(side.root);
-    if (late && !this.still) this.grownFrom = performance.now();
+    this.sides = [null, null];
+    this.makeSide(this.towards);
+    if (late && this.ready && !this.still) this.grownFrom = performance.now();
     this.k = -1;
     this.settleHome();
-    this.lead();
+    this.lead(undefined, this.ready);
+  }
+
+  /** A view beside the relief, once its data are there. */
+  private makeSide(at: 0 | 1): void {
+    const { model, ground, shown, camera, renderer } = this;
+    if (this.sides[at] || !model || !ground || !shown?.links) return;
+    if (at === 0) {
+      const galaxy = new GalaxyView(shown.links, model, ground, shown.asked.lens.now, shown.phone, renderer);
+      galaxy.resize(camera.width, camera.height, renderer.getPixelRatio());
+      this.sides[at] = galaxy;
+    } else {
+      const cords = new LinksView(shown.links, model, ground, this.palette);
+      this.scene.add(cords.root);
+      this.sides[at] = cords;
+    }
   }
 
   /** Where home is, for this store in this window. */
@@ -481,7 +564,7 @@ export class ReliefScene {
       const room = 0.8 * (ground.half - Math.max(...points.map(([x, , z]) => Math.max(Math.abs(x), Math.abs(z)))));
       for (const [x, , z] of points) rim.push([x - room, 0, z], [x + room, 0, z], [x, 0, z - room], [x, 0, z + room]);
     }
-    this.camera.setHomes([...points, ...rim], side && { ...side, points: [...side.points, ...rim] }, ground.half, this.shown?.phone ? 12 : 26, small ? 26 : 12);
+    this.camera.setHomes([...points, ...rim], side && (side.eye ? side : { ...side, points: [...side.points, ...rim] }), ground.half, this.shown?.phone ? 12 : 26, small ? 26 : 12);
   }
 
   private standing(i: number): Point {
@@ -490,7 +573,8 @@ export class ReliefScene {
 
   /* ─── What rises ───────────────────────────────────────────────────────── */
 
-  private pose(instant: boolean): void {
+  /** `anew`: only the store behind it has changed, so the lights of the galaxy are there at once and do not run again. */
+  private pose(instant: boolean, anew = false): void {
     const { shown, model, side } = this;
     if (!shown || !model) return;
     const { threshold } = shown.asked;
@@ -502,8 +586,8 @@ export class ReliefScene {
     this.landTo = pose.land;
     this.heights.aim(pose, (i) => restHeight(model, i, threshold), tall);
     if (side) {
-      this.sideHeights.aim(side.pose(shown), (i) => side.rest(i), 1);
-      side.settle(shown, this.sideHeights.to, performance.now(), still || this.k < 0.5);
+      this.sideHeights.aim(side.pose(shown), (i) => (side.sky ? 0 : side.rest(i)), 1);
+      side.settle(shown, this.sideHeights.to, performance.now(), still || this.k < 0.5 || (anew && side.sky !== undefined));
     }
     this.paint();
     if (still) {
@@ -516,9 +600,9 @@ export class ReliefScene {
   }
 
   private paint(): void {
-    const { world, ground, model, palette, shown, side } = this;
+    const { world, ground, model, palette, shown, table: side } = this;
     if (!world || !ground || !model || !shown) return;
-    const k = Math.max(0, this.k);
+    const k = side ? Math.max(0, this.k) : 0;
     const colour = new Color();
     const there = new Color();
     world.flat.value = k;
@@ -548,13 +632,46 @@ export class ReliefScene {
     for (const mesh of world.pegs) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }
 
+  /** Towards the galaxy the light goes out, the ground sinks into the night, and the pegs begin to glow. */
+  private nightfall(): void {
+    const { world, night, palette } = this;
+    const t = night ? Math.min(1, Math.max(0, this.k) / 0.8) : 0;
+    const dark = t * t * (3 - 2 * t);
+    const [sky, sun, fill] = lightOf(palette.dark);
+    this.sky.intensity = sky * (1 - dark);
+    this.sun.intensity = sun * (1 - dark);
+    this.fill.intensity = fill * (1 - dark);
+    this.scene.background = night ? palette.paper.clone().lerp(night.sky.night, dark) : palette.paper;
+    this.host.toggleAttribute('data-night', dark > 0.5);
+    if (!world) return;
+    world.root.visible = !night || this.k < 1;
+    world.table.position.y = -SINK * dark;
+    for (const material of [world.table.material, ...world.sheets.flatMap((sheet) => [sheet.top, sheet.side])]) {
+      if (night) material.emissive.copy(night.sky.night);
+      material.emissiveIntensity = dark;
+    }
+    for (const material of world.pegs.flatMap((mesh) => mesh.material as MeshStandardMaterial[])) {
+      material.emissive.set(GLEAM);
+      material.emissiveIntensity = dark * 0.75;
+    }
+  }
+
   /** Puts every peg where it stands right now. */
   private place(): void {
-    const { world, ground, palette, model, side, heights, sideHeights } = this;
-    if (!world || !ground || !model) return;
+    const { world, ground, palette, model, table: side, night, heights, sideHeights } = this;
+    if (!ground || !model) return;
     const k = Math.max(0, this.k);
+    if (night && k === 1) {
+      // There every peg is a light, which the galaxy draws itself.
+      this.x.set(night.xs);
+      this.y.set(night.ys);
+      this.z.set(night.zs);
+      this.top.set(night.ys);
+      return;
+    }
+    if (!world) return;
     const arc = Math.sin(Math.PI * k) * 1.5;
-    const lit = k < 0.5 ? heights : sideHeights;
+    const lit = k < 0.5 || night ? heights : sideHeights;
     const hot = [0, 0, 0];
     for (let i = 0; i < heights.now.length; i++) {
       const [type, slot] = world.slots[i]!;
@@ -568,7 +685,13 @@ export class ReliefScene {
         y += (side.ys[i]! - y) * k + (side.leaping.has(i) ? arc : 0);
         height += (sideHeights.now[i]! - height) * k;
       }
-      const width = ground.peg * lit.width[i]!;
+      let width = ground.peg * lit.width[i]!;
+      if (night && k > 0) {
+        let left;
+        [x, y, z, left] = night.path(i, k, y);
+        width *= left;
+        height *= left;
+      }
       // A peg goes a little into the ground, so that its foot shows no gap.
       const root = Math.min(0.15, y + 0.02);
       this.x[i] = x;
@@ -594,7 +717,7 @@ export class ReliefScene {
     const scale = this.groundScale;
     const lift = (side?.plate.lift ?? 0) * k;
     world.land.scale.y = scale;
-    world.land.position.y = lift;
+    world.land.position.y = lift + world.table.position.y;
     // The lowest step thickens into a slab, so that the plate keeps its weight.
     const slab = world.land.children[0];
     if (slab) {
@@ -606,13 +729,14 @@ export class ReliefScene {
 
   /** How high a step of the ground stands right now. */
   private get groundScale(): number {
-    const k = Math.max(0, this.k);
-    return this.land * (1 - k) + (this.side?.plate.scale ?? 1) * k;
+    const { table } = this;
+    const k = table ? Math.max(0, this.k) : 0;
+    return this.land * (1 - k) + (table?.plate.scale ?? 1) * k;
   }
 
   /** A place on the ground as it lies right now. */
   private onGround(x: number, z: number, above: number): [number, number] {
-    return this.camera.project(x, heightAt(this.ground!, x, z) * this.groundScale + (this.side?.plate.lift ?? 0) * Math.max(0, this.k) + above, z);
+    return this.camera.project(x, heightAt(this.ground!, x, z) * this.groundScale + (this.table?.plate.lift ?? 0) * Math.max(0, this.k) + above, z);
   }
 
   /** The marks on the heads: a dot on what is protected, a hollow in a reflection. Seen on the relief and from near only. */
@@ -635,9 +759,18 @@ export class ReliefScene {
     if (!this.raf && !document.hidden) this.raf = requestAnimationFrame(this.frame);
   }
 
+  /** The galaxy is asked for and its links are still on their way: nothing else is shown first. */
+  private get waiting(): boolean {
+    return !this.ready && this.wanted > 0 && this.towards === 0 && this.side === null;
+  }
+
   private frame = (now: number): void => {
     this.raf = 0;
-    if (!this.world || this.lost !== undefined || this.camera.width <= 1) return;
+    if (!this.model || this.waiting || this.lost !== undefined || this.camera.width <= 1) return;
+    const there = this.night !== null && this.k === 1;
+    if (!there) this.raise();
+    // While only the slow turning goes on, every second frame is enough for it.
+    if (this.turning && now - this.turnedAt < TURN_FRAME_MS) return this.request();
     let busy = this.camera.advance(now);
     if (this.movedAt >= 0) {
       const passed = now - this.movedAt;
@@ -656,24 +789,52 @@ export class ReliefScene {
     }
     // The switch moves the picture from outside: its last step may have been a moment ago.
     if (now - this.steppedAt < STEP_MS) busy = true;
+    this.turning = there && this.revolve(now) && !busy;
     this.camera.aim();
-    this.side?.scale(this.camera.scale);
+    this.table?.scale(this.camera.scale);
     this.mark();
     // A slow computer shows itself in the first movement; from then on it gets its shadows at the end of each.
     if (busy && this.lastBusy && now - this.lastBusy > 140) this.slow = true;
     this.lastBusy = busy ? now : 0;
-    if (this.moveShadow && !(this.slow && busy)) {
+    if (this.moveShadow && !there && !(this.slow && busy)) {
       this.renderer.shadowMap.needsUpdate = true;
       this.moveShadow = false;
     }
-    this.renderer.render(this.scene, this.camera.lens);
+    // The names first: what the pointer is on lights up in the same picture.
     if (this.drawLabels(now)) busy = true;
+    this.renderer.render(this.scene, this.camera.lens);
+    if (this.k > 0) this.night?.draw(this.camera, this.k, now);
     if (!this.ready) {
       this.ready = true;
+      if (there && !this.still && !this.weak && this.camera.atHome) {
+        this.camera.settleIn();
+        busy = true;
+      }
       this.events.onReady();
     }
-    if (busy) this.request();
+    if (busy) {
+      clearTimeout(this.ahead);
+      this.ahead = undefined;
+    } else this.prepare();
+    if (busy || this.turning) this.request();
   };
+
+  /** The slow turn round the axis, a round in six minutes. It rests while something is asked, under the hand and the pointer, a minute after the last touch and on a computer that finds it hard. */
+  private revolve(now: number): boolean {
+    const passed = now - this.turnedAt;
+    this.turnedAt = now;
+    if (this.turning) this.late = passed > LATE_FRAME_MS ? this.late + 1 : 0;
+    const { asked, way, still } = this.shown!;
+    const rests = still || this.weak || this.late >= LATE_FRAMES || this.held || this.pointed || this.overRegion !== null || this.camera.gliding || asked.selected >= 0 || way !== null || asked.lens.hits !== null || now - this.touchedAt > REST_MS;
+    const seconds = Math.min(0.05, passed / 1000);
+    this.speed += (Number(!rests) - this.speed) * Math.min(1, seconds * 1.6);
+    if (rests && this.speed < 0.004) {
+      this.speed = 0;
+      return false;
+    }
+    this.camera.revolve(-TURN * this.speed * seconds);
+    return true;
+  }
 
   private foot(i: number): [number, number] {
     return this.camera.project(this.x[i]!, this.y[i]!, this.z[i]!);
@@ -708,7 +869,7 @@ export class ReliefScene {
     const found = hits.filter((i) => !weak.has(i)).slice(0, asked.answer ? 40 : phone ? 6 : 12);
     const hovered = [shown.hover, shown.focus].filter((i, n, all) => i >= 0 && i !== selected && all.indexOf(i) === n && !found.includes(i));
     if (this.side && this.k > 0.5) {
-      const stage: Stage = { camera, placer, palette: this.palette, ground, model, area, head: (i) => this.head(i), foot: (i) => this.foot(i), name: (kind, i, limit, slots) => name(kind, i, limit, this.head(i), slots) };
+      const stage: Stage = { overRegion: this.overRegion, camera, placer, palette: this.palette, ground, model, area, head: (i) => this.head(i), foot: (i) => this.foot(i), name: (kind, i, limit, slots) => name(kind, i, limit, this.head(i), slots) };
       // A step of a way has its number or its name already.
       for (const i of hovered) if (!shown.way?.includes(i)) placer.put({ ...name('tip', i, 280), must: true });
       if (asked.lens.hits && !shown.way && selected < 0) this.labelRanks(found, name);
@@ -811,16 +972,19 @@ export class ReliefScene {
 
     const onRelief = this.k < 0.5;
     const openRegion = onRelief && selected >= 0 && !isFiltered(asked) ? model!.nodes[selected]!.regionId : null;
-    draw('region', lens.regionId ? this.regionPath(lens.regionId) : '');
-    draw('region-over', this.overRegion && this.overRegion !== lens.regionId ? this.regionPath(this.overRegion) : '');
+    // In the galaxy a region is no ground to draw a line round.
+    const grounded = onRelief || !this.night;
+    draw('region', grounded && lens.regionId ? this.regionPath(lens.regionId) : '');
+    draw('region-over', grounded && this.overRegion && this.overRegion !== lens.regionId ? this.regionPath(this.overRegion) : '');
     draw('region-open', openRegion && openRegion !== this.overRegion ? this.regionPath(openRegion) : '');
 
     draw('near', onRelief && selected >= 0 && !isFiltered(asked) ? nearestTo(model!, selected, NEAR).map((j) => arc(this.head(selected), this.head(j), 22)).join('') : '');
     draw('faults', (onRelief ? (faults ?? []) : []).map(([a, b]) => arc(this.head(a), this.head(b), 26)).join(''));
     this.lines.faults!.style.opacity = (faults?.length ?? 0) > 80 ? '0.4' : '';
 
-    const flat = Math.sin(camera.look.tilt);
-    const reach = camera.scale * ground!.peg;
+    // Round a star a ring of one size, seen from the front.
+    const flat = grounded ? Math.sin(camera.look.tilt) : 1;
+    const reach = grounded ? camera.scale * ground!.peg : 55;
     const round = (i: number, r: number) => oval(this.foot(i), r, r * flat);
     draw('open', selected >= 0 ? round(selected, Math.max(7, 0.2 * reach)) : '');
     draw('focus', shown!.focus >= 0 && shown!.focus !== selected ? round(shown!.focus, Math.max(9, 0.24 * reach)) : '');
@@ -864,12 +1028,13 @@ export class ReliefScene {
   private nearestOnScreen(x: number, y: number, reach: number, shown: (i: number) => boolean): number {
     let best = -1;
     let low = reach * reach;
+    const sky = this.night !== null && this.k === 1;
     for (let i = 0; i < this.top.length; i++) {
       const height = this.top[i]! - this.y[i]!;
-      // A peg that lies in the ground gives way to those that stand.
-      if (!shown(i) || height < 0 || (height < 0.03 && (this.landTo < 1 || this.k > 0))) continue;
+      // A peg that lies in the ground gives way to those that stand; of the stars those that are lit come first.
+      if (!shown(i) || (!sky && (height < 0 || (height < 0.03 && (this.landTo < 1 || this.k > 0))))) continue;
       const [hx, hy] = this.head(i);
-      const d = (hx - x) ** 2 + (hy - y) ** 2 * 0.8;
+      const d = (hx - x) ** 2 + (hy - y) ** 2 * 0.8 - (sky && this.sideHeights.tone[i]! > 1 ? 90 : 0);
       if (d < low) {
         low = d;
         best = i;
@@ -884,6 +1049,9 @@ export class ReliefScene {
     const hands = new Map<number, [number, number]>();
     let moved = 0;
     let apart = 0;
+    /** How fast the hand turns the galaxy, in turn and tilt per second, and when it last moved. */
+    let pace: [number, number] = [0, 0];
+    let paceAt = 0;
     const place = (event: MouseEvent): [number, number] => {
       const box = canvas.getBoundingClientRect();
       return [event.clientX - box.left, event.clientY - box.top];
@@ -892,13 +1060,16 @@ export class ReliefScene {
       const [x, y] = place(event);
       const lens = this.shown?.asked.lens;
       const nodes = this.model?.nodes ?? [];
-      return this.nearestOnScreen(x, y, PICK_PX[event.pointerType === 'touch' ? 'touch' : 'mouse'], (i) => !lens || lens.lens !== 'time' || isAsked(nodes[i]!, this.model!.created[i]!, { ...lens, hits: null, regionId: null }));
+      return this.nearestOnScreen(x, y, PICK_PX[event.pointerType === 'touch' ? 'touch' : 'mouse'], (i) => !lens?.hidden?.has(nodes[i]!.id) && (!lens || lens.lens !== 'time' || isAsked(nodes[i]!, this.model!.created[i]!, { ...lens, hits: null, regionId: null })));
     };
     const roadAt = (event: PointerEvent) => {
       const { asked, way } = this.shown!;
-      return this.side && this.k === 1 && asked.selected < 0 && !way && !asked.lens.hits ? this.side.roadAt(this.camera, ...place(event)) : null;
+      return this.table && this.k === 1 && asked.selected < 0 && !way && !asked.lens.hits ? this.table.roadAt(this.camera, ...place(event)) : null;
     };
     const over = (index: number, road: string | null = null) => {
+      // What is pointed at stands still; let go, the galaxy turns on.
+      if (this.pointed && index < 0) this.request();
+      this.pointed = index >= 0;
       canvas.style.cursor = index >= 0 || road ? 'pointer' : '';
       events.onHover(index, index >= 0 ? this.head(index) : null);
       if (road === this.overRoad) return;
@@ -913,6 +1084,10 @@ export class ReliefScene {
       canvas.setPointerCapture(event.pointerId);
       hands.set(event.pointerId, [event.clientX, event.clientY]);
       moved = 0;
+      pace = [0, 0];
+      paceAt = event.timeStamp;
+      this.held = true;
+      this.camera.throw(0, 0);
     }, signal);
     canvas.addEventListener('pointermove', (event) => {
       const before = hands.get(event.pointerId);
@@ -935,7 +1110,14 @@ export class ReliefScene {
         const box = canvas.getBoundingClientRect();
         if (apart) this.camera.glideTo(this.camera.zoomed(apart / d, [(a[0] + b[0]) / 2 - box.left, (a[1] + b[1]) / 2 - box.top]), true);
         apart = d;
-      } else if (event.shiftKey || event.buttons === 2) this.camera.orbit(dx, dy);
+      } else if (this.night && this.k === 1 && !event.shiftKey && event.buttons !== 2) {
+        // The galaxy turns under the hand, and keeps its swing when it is let go.
+        const seconds = Math.max(8, event.timeStamp - paceAt) / 1000;
+        const [turn, tilt] = [-dx * 0.0055, dy * 0.0045];
+        paceAt = event.timeStamp;
+        pace = [pace[0] * 0.6 + (0.4 * turn) / seconds, pace[1] * 0.6 + (0.4 * tilt) / seconds];
+        this.camera.swing(turn, tilt);
+      } else if (!(this.night && this.k === 1) && (event.shiftKey || event.buttons === 2)) this.camera.orbit(dx, dy);
       else this.camera.pan(dx, dy);
       this.request();
     }, signal);
@@ -943,6 +1125,11 @@ export class ReliefScene {
       if (!hands.delete(event.pointerId)) return;
       apart = 0;
       delete canvas.dataset.hand;
+      if (hands.size === 0) {
+        this.held = false;
+        if (this.night && this.k === 1 && moved >= 4 && !this.still && event.timeStamp - paceAt < 60) this.camera.throw(...pace);
+        this.request();
+      }
       if (moved >= 4 || event.type !== 'pointerup' || event.button !== 0) return;
       const index = pick(event);
       const road = index < 0 ? roadAt(event) : null;
@@ -981,6 +1168,14 @@ export class ReliefScene {
     }, signal);
 
     document.addEventListener('visibilitychange', this.redraw, signal);
+    // Whoever is at the window sees the galaxy turn.
+    for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown']) {
+      addEventListener(type, () => {
+        const now = performance.now();
+        if (now - this.touchedAt > REST_MS) this.request();
+        this.touchedAt = now;
+      }, { ...signal, passive: true });
+    }
     document.fonts?.addEventListener('loadingdone', () => {
       forgetWidths();
       this.request();

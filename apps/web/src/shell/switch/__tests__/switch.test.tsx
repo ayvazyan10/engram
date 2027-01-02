@@ -28,7 +28,7 @@ beforeEach(() => {
   vi.spyOn(performance, 'now').mockImplementation(() => now);
   // By way of a page, so that whatever ran in the last test rests.
   useRouteStore.setState({ route: parseHash('#/settings') });
-  useRouteStore.getState().navigate('#/');
+  useRouteStore.getState().navigate('#/?view=relief');
   pass(16);
 });
 
@@ -39,8 +39,8 @@ afterEach(() => {
 
 describe('the sides', () => {
   it('reads the side from the route, and the default from a route that names none', () => {
-    expect(sideOf(parseHash('#/'))).toBe('relief');
-    expect(sideOf(parseHash('#/?view=crystal'))).toBe('relief');
+    expect(sideOf(parseHash('#/'))).toBe('galaxy');
+    expect(sideOf(parseHash('#/?view=crystal'))).toBe('galaxy');
     expect(sideOf(parseHash('#/?view=relief'))).toBe('relief');
     expect(sideOf(parseHash('#/?view=links'))).toBe('links');
     expect(sideOf(parseHash('#/?view=galaxy'))).toBe('galaxy');
@@ -49,8 +49,8 @@ describe('the sides', () => {
   });
 
   it('tells the views that take the map’s place from those the map draws', () => {
-    expect(['galaxy', 'sky', 'pulse'].map((view) => mapView(parseHash(`#/?view=${view}`)))).toEqual(['galaxy', 'sky', 'pulse']);
-    expect(['', '?view=links', '?view=flat', '?view=crystal'].map((query) => mapView(parseHash(`#/${query}`)))).toEqual([null, null, null, null]);
+    expect(['sky', 'pulse'].map((view) => mapView(parseHash(`#/?view=${view}`)))).toEqual(['sky', 'pulse']);
+    expect(['', '?view=galaxy', '?view=links', '?view=flat', '?view=crystal'].map((query) => mapView(parseHash(`#/${query}`)))).toEqual([null, null, null, null, null]);
     expect(mapView(parseHash('#/settings?view=sky'))).toBeNull();
   });
 });
@@ -94,7 +94,7 @@ describe('the movement', () => {
     expect(p() - turn).toBeLessThan(0.15);
     pass(1200);
     expect(p()).toBe(1);
-    expect(hash()).toBe('#/');
+    expect(hash()).toBe('#/?view=relief');
   });
 
   it('follows Back and a typed address as it follows a click', () => {
@@ -112,20 +112,20 @@ describe('the movement', () => {
     expect(p()).toBe(2);
     act(() => useRouteStore.getState().navigate('/timeline'));
     act(() => useRouteStore.getState().navigate('/'));
-    expect(p()).toBe(1);
+    expect(p()).toBe(0);
   });
 
   it('keeps the open memory on every side, goes round with V, and returns from a page to the map as it was left', () => {
-    act(() => useRouteStore.getState().navigate('#/?m=a'));
+    act(() => useRouteStore.getState().navigate('#/?m=a&view=relief'));
     act(() => toggleSide());
     expect(hash()).toBe('#/?m=a&view=links');
     act(() => useRouteStore.getState().navigate('/settings'));
     act(() => toggleSide());
     expect(hash()).toBe('#/?m=a&view=links');
     act(() => toggleSide());
-    expect(hash()).toBe('#/?m=a&view=galaxy');
-    act(() => toggleSide());
     expect(hash()).toBe('#/?m=a');
+    act(() => toggleSide());
+    expect(hash()).toBe('#/?m=a&view=relief');
   });
 });
 
@@ -133,7 +133,7 @@ describe('what every side can show', () => {
   const go = (to: string) => act(() => useRouteStore.getState().navigate(to));
 
   it('opens on the side the reader is on, and on the default from a page or a view in the map’s place', () => {
-    for (const [from, to] of [['#/?view=links', '#/?view=links'], ['#/?view=flat', '#/?view=flat'], ['#/?view=river', '#/'], ['/settings', '#/'], ['#/', '#/']] as const) {
+    for (const [from, to] of [['#/?view=links', '#/?view=links'], ['#/?view=relief', '#/?view=relief'], ['#/?view=flat', '#/?view=flat'], ['#/?view=river', '#/'], ['/settings', '#/'], ['#/', '#/']] as const) {
       go(from);
       act(() => showMap());
       expect([from, hash()]).toEqual([from, to]);
@@ -146,8 +146,8 @@ describe('what every side can show', () => {
     expect(hash()).toBe('#/recall?q=releases&view=links');
     expect(sideOf(useRouteStore.getState().route)).toBe('links');
     act(() => goTo('relief'));
-    expect(hash()).toBe('#/recall?q=releases');
-    expect(useSwitch.getState().place).toBe('#/');
+    expect(hash()).toBe('#/recall?q=releases&view=relief');
+    expect(useSwitch.getState().place).toBe('#/?view=relief');
     act(() => goTo('links'));
     expect(useSwitch.getState().place).toBe('#/?view=links');
     act(() => showMap());
@@ -168,12 +168,12 @@ describe('the hand', () => {
     act(() => release(0));
     pass(1200);
     expect(p()).toBe(1);
-    expect(hash()).toBe('#/');
+    expect(hash()).toBe('#/?view=relief');
 
     act(() => grab());
     act(() => dragTo(0.3));
     act(() => release(0));
-    expect(hash()).toBe('#/?view=galaxy');
+    expect(hash()).toBe('#/');
     pass(1200);
     expect(p()).toBe(0);
   });
@@ -190,7 +190,7 @@ describe('the hand', () => {
     act(() => grab());
     act(() => dragTo(1.8));
     act(() => release(-0.01));
-    expect(hash()).toBe('#/');
+    expect(hash()).toBe('#/?view=relief');
   });
 });
 
@@ -238,7 +238,7 @@ describe('Switch', () => {
     expect(hash()).toBe('#/?view=links');
     fireEvent.keyDown(sides()[2]!, { key: 'ArrowLeft' });
     fireEvent.keyDown(sides()[1]!, { key: 'ArrowLeft' });
-    expect(hash()).toBe('#/?view=galaxy');
+    expect(hash()).toBe('#/');
     expect(screen.getByRole('radio', { name: 'Galaxy' })).toHaveFocus();
   });
 
@@ -269,6 +269,6 @@ describe('Switch', () => {
     expect(sides().map((s) => s.style.width)).toEqual(['117.6px', '104.4px', '100px']);
     fireEvent.pointerUp(group, { pointerId: 1, clientX: 80 });
     fireEvent.click(sides()[1]!);
-    expect(hash()).toBe('#/?view=galaxy');
+    expect(hash()).toBe('#/');
   });
 });

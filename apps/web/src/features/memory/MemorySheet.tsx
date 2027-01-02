@@ -23,7 +23,7 @@ import Grab, { useSnap } from '../list/Grab.js';
 import type { MapNode } from '../../lib/api.js';
 import './memory.css';
 
-/** What it is linked with, as the Links view tells it. */
+/** What it is linked with, as the views that draw the links tell it. */
 const LinkedWith = lazy(() => import('../map/LinksPanel.js').then((panel) => ({ default: panel.LinkedWith })));
 
 /** One edge of the open memory, with the memory at its other end. */
@@ -219,7 +219,10 @@ function Sheet({ id, closing, dirty, setDirty, held }: {
       .slice(0, SHOWN_NEAR)
       .map(({ node }) => node);
   }, [model, id, hiddenIds]);
-  const linked = useRouteStore((s) => sideOf(s.route)) === 'links' && score !== undefined;
+  const side = useRouteStore((s) => sideOf(s.route));
+  // Until the map's links are there, and where they cannot be loaded, the memory's own are listed.
+  const haveLinks = useMapStore((state) => state.edges !== null);
+  const linked = (side === 'links' || side === 'galaxy') && haveLinks && score !== undefined;
   const [chosen, setMode] = useState<'read' | 'edit'>('read');
   const mode = held ? 'edit' : chosen;
   const [expanded, setExpanded] = useState(false);

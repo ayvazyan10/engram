@@ -1,6 +1,8 @@
 /** What the Links view says in the right column. The column itself is list.css, the open memory's memory.css. */
 
 .lk {
+  /* Over the list's own cue too, which stands out of the list. */
+  z-index: 1;
   background: var(--surface);
 }
 

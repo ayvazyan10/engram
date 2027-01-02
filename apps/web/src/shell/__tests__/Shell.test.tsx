@@ -882,17 +882,15 @@ describe('Shell keyboard', () => {
     expect(window.location.hash).toBe('#/');
     expect(screen.getByRole('region', { name: 'Days' })).toBeInTheDocument();
     press('v');
+    expect(window.location.hash).toBe('#/?view=relief');
+    press('v');
     expect(window.location.hash).toBe('#/?view=links');
     expect(screen.getByRole('region', { name: 'Days' })).toBeInTheDocument();
-    press('v');
-    expect(window.location.hash).toBe('#/?view=galaxy');
-    expect(await screen.findByTestId('sky')).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Days' })).not.toBeInTheDocument();
     press('g');
     press('v');
     expect(useRouteStore.getState().route.name).toBe('review');
     press('v');
-    expect(window.location.hash).toBe('#/?view=galaxy');
+    expect(window.location.hash).toBe('#/?view=links');
     press('v');
     expect(window.location.hash).toBe('#/');
   });
@@ -941,6 +939,25 @@ describe('Shell keyboard', () => {
     fireEvent.click(commands);
     fireEvent.click(screen.getByText('Search your memories'));
     expect(screen.getByLabelText(/search memories/i)).toHaveFocus();
+  });
+
+  it('keeps on the galaxy all that stands round the map: the days, the open memory while one types, the answer and its limit', async () => {
+    vi.mocked(api.explainRecall).mockResolvedValue({ context: '', latencyMs: 1, budget: { maxTokens: 2000, usedTokens: 0 }, candidates: 0, items: [] });
+    vi.mocked(api.search).mockResolvedValue({ count: 0, results: [] });
+    render(<Shell />);
+    await screen.findByRole('heading', { name: 'Recent memories' });
+    act(() => go('#/?view=galaxy&m=mem-1'));
+    // Nothing takes the map's place, so the phone's rule that hides the column for such a view does not hold.
+    const shell = document.querySelector('.at-shell')!;
+    expect(shell).not.toHaveAttribute('data-view');
+    expect(screen.getByRole('region', { name: 'Days' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/search memories/i), { target: { value: 's' } });
+    expect(useNeuralStore.getState().selectedNeuronId).toBe('mem-1');
+    expect(useRouteStore.getState().route.params.view).toBe('galaxy');
+
+    act(() => go('#/recall?q=deploy&view=galaxy'));
+    expect(shell).not.toHaveAttribute('data-view');
+    expect(screen.getByRole('region', { name: 'Length of the answer' })).toBeInTheDocument();
   });
 
   it('opens Code on its route and g c, with its project in the bar, and / keeps to its own search', async () => {

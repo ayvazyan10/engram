@@ -14,15 +14,14 @@ export const SIDES: readonly { side: Side; label: string }[] = [
 ];
 
 /** The side `#/` opens. The others are `#/?view=<side>`, and so is this one in a link that names it. */
-export const DEFAULT_SIDE: Side = 'relief';
+export const DEFAULT_SIDE: Side = 'galaxy';
 
 /** The views that take the map's place and bring controls of their own, by their `?view=` value. */
-const OTHER_VIEWS = ['galaxy', 'sky', 'landscape', 'river', 'pulse'];
+const OTHER_VIEWS = ['sky', 'landscape', 'river', 'pulse'];
 
 /** The view a route asks for in the map's place, or null for the map itself and for pages. */
 export function mapView(route: Route): string | null {
-  const view = sideOf(route) ?? route.params.view;
-  return onMap(route) ? (OTHER_VIEWS.find((v) => v === view) ?? null) : null;
+  return onMap(route) ? (OTHER_VIEWS.find((v) => v === route.params.view) ?? null) : null;
 }
 
 /** The answer to a question is a state of the map: it has the same sides. */

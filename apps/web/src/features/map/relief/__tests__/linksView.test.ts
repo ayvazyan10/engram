@@ -88,7 +88,7 @@ describe('the links of a map', () => {
       placer.begin(camera.area, []);
       const head = (i: number) => camera.project(view.xs[i]!, 1, view.zs[i]!);
       const name = (kind: Label['kind'], i: number, limit: number, slots: Label['slots'] = [[0, 12]]): Label => ({ key: `${kind}${i}`, kind, text: s.titleOf(i), width: Math.min(limit, 80), at: head(i), slots, index: i });
-      const stage: Stage = { camera, placer, palette: readPalette(), ground, model, area: camera.area, head, foot: head, name };
+      const stage: Stage = { camera, placer, palette: readPalette(), ground, model, overRegion: null, area: camera.area, head, foot: head, name };
       view.settle(s, new Float32Array(nodes.length), 0, true);
       view.label(stage, s);
       return placer.placed.map(({ label }) => [label.rank, label.text, label.count].filter((v) => v !== undefined && v !== '').join(' '));

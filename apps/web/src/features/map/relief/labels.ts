@@ -39,6 +39,14 @@ export interface Placed {
   join: [number, number];
 }
 
+interface Found {
+  slot: number;
+  box: Box;
+  cost: number;
+}
+
+/** How much better another point must be before a name leaves the one it stands at. */
+const STAY = 46;
 const HEIGHT = 20;
 const AIR = 3;
 /** Kept free round a name, so that two do not read as one. */
@@ -120,13 +128,35 @@ export class Placer {
   }
 
   put(label: Label): boolean {
+    const best = this.seek(label, this.last.get(label.key));
+    if (best) this.take(label, best, best.slot);
+    return best !== null;
+  }
+
+  /** One name that may stand at any of several points: the cheapest place of all wins, and the one it had keeps it. */
+  putAny(label: Label, points: readonly (readonly [number, number])[]): boolean {
+    const size = label.slots.length;
+    const before = this.last.get(label.key) ?? -1;
+    let best: (Found & { point: number }) | null = null;
+    for (const [point, at] of points.entries()) {
+      const own = Math.floor(before / size) === point;
+      const found = this.seek({ ...label, at }, own ? before % size : undefined);
+      if (!found) continue;
+      const cost = found.cost - (own && found.slot === before % size ? STAY : 0);
+      if (!best || cost < best.cost) best = { ...found, cost, point };
+    }
+    if (best) this.take({ ...label, at: points[best.point]! }, best, best.point * size + best.slot);
+    return best !== null;
+  }
+
+  /** The best free place for a name at its point. */
+  private seek(label: Label, before: number | undefined): Found | null {
     const { area } = this;
     const [x, y] = label.at;
-    if (x < area.left || x > area.right || y < area.top - 10 || y > area.bottom + 20) return false;
-    const before = this.last.get(label.key);
+    if (x < area.left || x > area.right || y < area.top - 10 || y > area.bottom + 20) return null;
     const order = label.slots.map((_, s) => s);
     if (before !== undefined && before < order.length) order.unshift(before);
-    let best: { slot: number; box: Box } | null = null;
+    let best: Found | null = null;
     let lowest = Infinity;
     for (const slot of order) {
       const [dx, dy, centred] = label.slots[slot]!;
@@ -135,11 +165,11 @@ export class Placer {
       const box: Box = [left, top, left + label.width, top + HEIGHT];
       if (box[0] < area.left + 6 || box[2] > area.right - 6 || box[1] < area.top + 6 || box[3] > area.bottom - 4) continue;
       if (this.covered(box)) {
-        if (label.must && !best) best = { slot, box };
+        if (label.must && !best) best = { slot, box, cost: Infinity };
         continue;
       }
       if (!label.cost) {
-        best = { slot, box };
+        best = { slot, box, cost: 0 };
         break;
       }
       const covers = label.cost(box, label.at);
@@ -147,12 +177,16 @@ export class Placer {
       const cost = covers + Math.hypot(box[0] + label.width / 2 - x, box[1] + HEIGHT / 2 - y) * 0.5 - (slot === before ? 14 : 0);
       if (cost < lowest) {
         lowest = cost;
-        best = { slot, box };
+        best = { slot, box, cost };
       }
     }
-    if (!best) return false;
-    const { box } = best;
-    this.seen.set(label.key, best.slot);
+    return best;
+  }
+
+  /** Writes a name down at the place found, and keeps others off it. */
+  private take(label: Label, { box }: Found, remember: number): void {
+    const [x, y] = label.at;
+    this.seen.set(label.key, remember);
     const [mx, my] = MARGIN[label.kind] ?? [0, 0];
     this.busy.push([box[0] - mx, box[1] - my, box[2] + mx, box[3] + my]);
     const beside = y > box[1] && y < box[3];
@@ -164,7 +198,6 @@ export class Placer {
         y > box[3] ? box[3] : y < box[1] ? box[1] : (box[1] + box[3]) / 2,
       ],
     });
-    return true;
   }
 }
 

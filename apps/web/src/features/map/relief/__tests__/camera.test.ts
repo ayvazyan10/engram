@@ -76,3 +76,75 @@ describe('the camera over the relief', () => {
     expect(c.advance(0)).toBe(false);
   });
 });
+
+describe('the camera before a view that hangs free', () => {
+  const eye = { tilt: 0.6, lens: 38, roll: -0.2, pad: 10, nearest: 8 };
+  const rim: Point[] = Array.from({ length: 12 }, (_, i) => [9 * Math.cos(i), i % 3, 9 * Math.sin(i)]);
+  function free(side = 1) {
+    const c = new ReliefCamera();
+    Object.assign(c, { width: 1440, height: 900, area: { left: 280, top: 100, right: 1120, bottom: 740 }, side });
+    c.setHomes(corners, { points: rim, turn: 0, eye }, 10, 20);
+    c.aim();
+    return c;
+  }
+  const inside = (c: ReliefCamera) => rim.every((p) => {
+    const [x, y] = c.project(...p);
+    return x > c.area.left && x < c.area.right && y > c.area.top && y < c.area.bottom;
+  });
+
+  it('shows all of it at home from every side, and stays so while it goes round', () => {
+    const c = free();
+    expect(c.look.tilt).toBe(0.6);
+    expect(inside(c)).toBe(true);
+    c.revolve(Math.PI / 6);
+    c.aim();
+    expect(c.look.turn).toBeCloseTo(Math.PI / 6);
+    c.setHomes(corners, { points: rim, turn: 0, eye }, 10, 20);
+    expect(c.look.turn).toBeCloseTo(Math.PI / 6);
+  });
+
+  it('goes round the middle also when it looks elsewhere', () => {
+    const c = free();
+    c.glideTo({ x: 3, z: 0 }, true);
+    c.aim();
+    const before = c.project(0, 0, 0);
+    c.revolve(1);
+    c.aim();
+    c.project(0, 0, 0).forEach((v, k) => expect(v).toBeCloseTo(before[k]!, 3));
+  });
+
+  it('starts the way to the relief where the reader stood, and stands there again when it turns back', () => {
+    const c = free();
+    c.swing(2 * Math.PI + 1, 0.3);
+    c.aim();
+    c.depart();
+    c.side = 0.999;
+    c.aim();
+    expect(c.look.turn).toBeCloseTo(1, 1);
+    expect(c.look.tilt).toBeCloseTo(0.9, 1);
+    c.side = 1;
+    c.arrive();
+    c.aim();
+    expect(c.look.turn).toBeCloseTo(1);
+    expect(c.atHome).toBe(false);
+    c.depart();
+    c.side = 0;
+    c.arrive();
+    c.aim();
+    expect(c.look.turn).toBe(0);
+    expect(c.atHome).toBe(true);
+    expect(c.lens.fov).toBe(22);
+  });
+
+  it('keeps the swing of the hand and loses it by itself, and a hold ends it', () => {
+    const c = free();
+    c.throw(1, 0);
+    c.advance(1000);
+    const { turn } = c.look;
+    expect(c.advance(1040)).toBe(true);
+    expect(c.look.turn).toBeGreaterThan(turn);
+    let now = 1040;
+    while (c.advance((now += 40)) && now < 9000);
+    expect(now).toBeLessThan(4000);
+  });
+});

@@ -45,6 +45,11 @@
   touch-action: none;
 }
 
+/* Where the galaxy will stand it is dark before its first picture. */
+.mp-map[data-night] {
+  background: #0A0C10;
+}
+
 /* Focus on the map is the ring on the focused memory, plus an edge round the free part. */
 .mp-map:focus-visible::after {
   content: "";
@@ -324,6 +329,20 @@
   margin-top: 6px;
   color: var(--ink-2);
   cursor: pointer;
+}
+
+/* Over the galaxy the night must not show through it in light mode. Folded it is one line. */
+.mp-legend[data-night] {
+  background: var(--tool);
+}
+
+.mp-legend[data-night] > p,
+.mp-legend[data-night] summary {
+  margin: 0;
+}
+
+.mp-legend[data-night] summary + ul {
+  margin-top: 9px;
 }
 
 .mp-legend summary:hover {

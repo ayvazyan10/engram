@@ -136,7 +136,8 @@ export default function MapSheet({ loading, error, onRetry, onLoadMore, loadingM
   const hoverId = useMapStore((s) => s.hoverId);
   const setHover = useMapStore((s) => s.setHover);
   const lens = useMapStore((s) => s.lens);
-  const onLinks = useRouteStore((s) => sideOf(s.route)) === 'links';
+  const side = useRouteStore((s) => sideOf(s.route));
+  const onWay = useMapStore((s) => s.path !== null);
   const setPanel = useMapStore((s) => s.setPanel);
   const stats = useServerStats();
   const choices = useScopeChoices();
@@ -248,7 +249,7 @@ export default function MapSheet({ loading, error, onRetry, onLoadMore, loadingM
 
   // In the Links view, as long as nothing else is asked, the column tells of the roads. The list keeps its
   // place under them: the frame measures it, and it stays as far down as it was scrolled.
-  const roads = onLinks && model !== null && model.nodes.length > 0 && !searchQuery && !span && !regionId && (lens === 'meaning' || lens === 'faults');
+  const roads = (side === 'links' || (side === 'galaxy' && onWay)) && model !== null && model.nodes.length > 0 && !searchQuery && !span && !regionId && (lens === 'meaning' || lens === 'faults');
 
   return (
     <>

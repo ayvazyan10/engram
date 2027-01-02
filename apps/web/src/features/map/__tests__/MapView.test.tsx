@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useRouteStore } from '../../../shell/routeStore.js';
 import MapView from '../MapView.js';
+import { GalaxyLegend } from '../MapControls.js';
 import MapSheet from '../../list/MapSheet.js';
 import Days from '../../days/Days.js';
 import { useMapStore } from '../mapStore.js';
@@ -343,6 +344,44 @@ describe('the Links view', () => {
   });
 });
 
+describe('the galaxy', () => {
+  const view = (name?: string) => act(() => useRouteStore.setState({ route: { name: 'map', sub: null, params: name ? { view: name } : {} } }));
+  beforeEach(() => {
+    useMapStore.setState({ edges: null, road: null, path: null, titles: new Map() });
+    vi.mocked(api.getGraphEdges).mockResolvedValue({ total: 1, stored: 1, matching: 1, returned: 1, truncated: true, minStrength: 0, limit: 1, edges: [{ id: '1', sourceId: 'a', targetId: 'b', relationship: 'relates_to', strength: 0.9 }] });
+  });
+
+  it('is what the map opens on: it loads the links, and keeps a way but no road when it is turned to', async () => {
+    ready();
+    render(<View />);
+    await waitFor(() => expect(useMapStore.getState().edges).toHaveLength(1));
+    act(() => useMapStore.getState().setPath({ from: 'a', to: 'b' }));
+    expect(await screen.findByRole('region', { name: 'Way between two memories' }, { timeout: 5000 })).toBeInTheDocument();
+    view('links');
+    expect(useMapStore.getState().path).toEqual({ from: 'a', to: 'b' });
+    act(() => useMapStore.getState().setRoad('r1 r2'));
+    view();
+    expect(useMapStore.getState().road).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Roads between regions' })).not.toBeInTheDocument();
+    act(() => useMapStore.getState().setPath({ from: 'a', to: 'b' }));
+    view('relief');
+    expect(useMapStore.getState().path).toBeNull();
+  });
+
+  it('explains itself when asked, says what is lit, and when links are missing', () => {
+    const { rerender } = render(<GalaxyLegend asked={null} faults={null} truncated unlinked={null} />);
+    expect(screen.getByText('How to read it').closest('details')).not.toHaveAttribute('open');
+    expect(screen.getByText('Larger, more important')).toBeInTheDocument();
+    expect(screen.getByText(/Only the strongest links were returned/)).toBeInTheDocument();
+    rerender(<GalaxyLegend asked={null} faults={null} truncated={false} unlinked="offline" />);
+    expect(screen.getByText(/The links could not be loaded: offline/)).toBeInTheDocument();
+    rerender(<GalaxyLegend asked="memory" faults={null} truncated={false} unlinked={null} />);
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Linked directly', 'One step further']);
+    rerender(<GalaxyLegend asked={null} faults="2 fault lines on the map." truncated={false} unlinked={null} />);
+    expect(screen.getByText('2 fault lines on the map.')).toBeInTheDocument();
+  });
+});
+
 describe('an answer on the map', () => {
   beforeEach(() => {
     useRouteStore.setState({ route: { name: 'recall', sub: null, params: { q: 'releases' } } });
@@ -439,13 +478,13 @@ describe('view switcher', () => {
     const suggested = within(await screen.findByLabelText('Suggested questions', {}, { timeout: 5000 }));
     expect(suggested.getAllByRole('button').map((b) => b.textContent)).toEqual(['place · r1', 'place · r2']);
   });
-  it('falls back to the map for an unknown view, and says when it is not the relief', () => {
+  it('falls back to the default side for an unknown view, and says when it cannot be drawn', () => {
     ready();
     useRouteStore.setState({ route: { name: 'map', sub: null, params: { view: 'crystal' } } });
     render(<View />);
     expect(screen.getByRole('application')).toBeInTheDocument();
     expect(within(screen.getByRole('group', { name: 'View' })).queryByRole('button', { pressed: true })).not.toBeInTheDocument();
     // jsdom has no WebGL, as a browser without 3D drawing has none.
-    expect(screen.getByText(/the relief needs 3D drawing/)).toHaveAttribute('role', 'status');
+    expect(screen.getByText(/the galaxy needs 3D drawing/)).toHaveAttribute('role', 'status');
   });
 });

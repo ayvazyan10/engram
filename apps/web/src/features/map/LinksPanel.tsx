@@ -1,6 +1,8 @@
 import { useRef, type ReactNode } from 'react';
 import { format } from 'date-fns';
 import { Icon } from '../../shell/icons.js';
+import { useRouteStore } from '../../shell/routeStore.js';
+import { sideOf } from '../../shell/switch/sides.js';
 import { useNeuralStore } from '../../store/neuralStore.js';
 import Cue from '../list/Cue.js';
 import Grab, { useSnap } from '../list/Grab.js';
@@ -48,13 +50,14 @@ const pointAway = () => useMapStore.getState().setHover(null);
 
 /**
  * What an open memory is linked with, closest first, and how close in words.
- * A section for the memory's own column while the Links view is open.
+ * A section for the memory's own column while a view that draws the links is open.
  */
 export function LinkedWith({ id }: { id: string }) {
   const model = useMapStore((s) => s.model);
   const links = useLinks();
   const titleOf = useTitles();
   const nameOf = useRegionNames();
+  const inGalaxy = useRouteStore((s) => sideOf(s.route)) === 'galaxy';
   const i = model?.at.get(id);
   if (!model || !links || i === undefined) return null;
   // What contradicts it has a section of its own in the column, with the way to settle it.
@@ -63,7 +66,7 @@ export function LinkedWith({ id }: { id: string }) {
     return (
       <section className="mm-sec lk-with">
         <h3>Links</h3>
-        <p>Not linked to any other memory. It stands on the tray beside the map.</p>
+        <p>Not linked to any other memory. {inGalaxy ? 'It drifts alone, off the arms.' : 'It stands on the tray beside the map.'}</p>
       </section>
     );
   }
@@ -90,7 +93,7 @@ export function LinkedWith({ id }: { id: string }) {
   );
 }
 
-/** What the Links view says in the right column while no memory is open: the roads, one road, or a way. */
+/** What the right column says while no memory is open: in the Links view the roads, one road, or a way; in the galaxy a way. */
 export default function LinksPanel() {
   const { model, road: key, path, faultError, faultsTruncated } = useMapStore();
   const links = useLinks();
