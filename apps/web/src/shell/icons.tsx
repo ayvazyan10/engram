@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 
 /**
  * The Atlas icon set: 1.6px strokes on a 24px grid, drawn from survey
- * instruments (a folded map, a route, a compass, a flag) rather than generic
+ * instruments (a folded map, a route, a flag) rather than generic
  * UI. Decorative: every use sits next to a word or carries its own label.
  */
 const PATHS = {
@@ -15,13 +15,11 @@ const PATHS = {
   review: (<><path d="M5.5 20.5V4" /><path d="M5.5 4.5h11l-2.2 4 2.2 4h-11" /></>),
   settings: (<><path d="M4 7.5h9M17 7.5h3M4 16.5h3M11 16.5h9" /><circle cx="15" cy="7.5" r="2" /><circle cx="9" cy="16.5" r="2" /></>),
   layers: (<><path d="M12 4l8.5 4.5L12 13 3.5 8.5z" /><path d="M3.5 12.5L12 17l8.5-4.5" /></>),
-  compass: (<><circle cx="12" cy="12" r="8.5" /><path d="M14.8 9.2l-1.6 4-4 1.6 1.6-4z" /></>),
   plus: (<path d="M12 5v14M5 12h14" />),
   moon: (<path d="M19 14.5A7.5 7.5 0 019.5 5a7.5 7.5 0 109.5 9.5z" />),
   sun: (<><circle cx="12" cy="12" r="4" /><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4" /></>),
   contrast: (<><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 010 16z" fill="currentColor" stroke="none" /></>),
   chev: (<path d="M7 10l5 5 5-5" />),
-  check: (<path d="M5 12.5l4.5 4.5L19 7.5" />),
   close: (<path d="M6 6l12 12M18 6L6 18" />),
   edit: (<path d="M14.5 5.5l4 4L9 19H5v-4z" />),
   archive: (<><path d="M4 6.5h16v3H4z" /><path d="M5.5 9.5v9h13v-9M10 13h4" /></>),

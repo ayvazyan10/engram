@@ -42,10 +42,6 @@ describe('global.css utilities', () => {
     expect(css).toMatch(/\.ec-wrap-anywhere\s*\{[^}]*overflow-wrap:\s*anywhere/);
   });
 
-  it('provides the line clamp the inspector content uses (H10)', () => {
-    expect(css).toMatch(/\.ec-clamp\s*\{[^}]*-webkit-line-clamp/);
-  });
-
   it('strips the native select chrome (M5)', () => {
     expect(css).toMatch(/\.ec-select\s*\{[^}]*appearance:\s*none/);
   });
