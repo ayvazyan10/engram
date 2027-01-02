@@ -177,6 +177,18 @@ describe('MemorySheet: reading', () => {
     expect(within(sheet).queryByRole('meter', { name: 'Retention' })).not.toBeInTheDocument();
   });
 
+  it('lists its own links while the map has only the strongest ones', async () => {
+    useMapStore.setState({ edges: [], faultsTruncated: true });
+    renderSheet();
+    open();
+    const sheet = await screen.findByRole('dialog', { name: /semantic memory/i });
+    expect(await within(sheet).findByText(/Connected to 1/)).toBeInTheDocument();
+    expect(within(sheet).queryByText(/Not linked to any other/)).not.toBeInTheDocument();
+    act(() => useMapStore.setState({ faultsTruncated: false }));
+    expect(await within(sheet).findByText(/Not linked to any other/)).toBeInTheDocument();
+    act(() => useMapStore.setState({ edges: null }));
+  });
+
   it('takes focus when it opens and gives it back to what opened it when it closes', async () => {
     renderSheet();
     const opener = screen.getByRole('button', { name: 'opener' });

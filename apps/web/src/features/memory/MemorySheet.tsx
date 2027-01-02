@@ -220,8 +220,8 @@ function Sheet({ id, closing, dirty, setDirty, held }: {
       .map(({ node }) => node);
   }, [model, id, hiddenIds]);
   const side = useRouteStore((s) => sideOf(s.route));
-  // Until the map's links are there, and where they cannot be loaded, the memory's own are listed.
-  const haveLinks = useMapStore((state) => state.edges !== null);
+  // Until the map's links are there, and where they cannot be loaded or are not all there, the memory's own are listed.
+  const haveLinks = useMapStore((state) => state.edges !== null && !state.faultsTruncated);
   const linked = (side === 'links' || side === 'galaxy') && haveLinks && score !== undefined;
   const [chosen, setMode] = useState<'read' | 'edit'>('read');
   const mode = held ? 'edit' : chosen;
