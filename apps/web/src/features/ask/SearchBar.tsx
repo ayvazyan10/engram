@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../lib/api.js';
 import { asMemoryRecord } from '../../hooks/useWebSocket.js';
+import { useMapStore } from '../map/mapStore.js';
 import { useMemoryStore, type MemoryRecord, type ProjectFilter } from '../../store/memoryStore.js';
 import { useRouteStore } from '../../shell/routeStore.js';
 import { showMap } from '../../shell/switch/switchStore.js';
@@ -43,13 +44,14 @@ export async function searchWithFallback(
  * the results are pins and a list. Ask takes the words as a question instead:
  * the map then shows what an AI would be told, the field holds the question,
  * and Enter asks it as it was changed. Escape clears, or leaves the answer. A
- * project change runs an active search again for that project.
+ * project change runs an active search again for that project; a region picked
+ * ends it, since the map flies there and the list shows that region.
  */
 export default function SearchBar() {
   const { searchQuery, isSearching, projectFilter, setSearchQuery, setSearchResults, setSearching, setHighlightedIds } =
     useMemoryStore();
   const asking = useRouteStore((s) => s.route.name === 'recall');
-  const question = useRouteStore((s) => s.route.params.q ?? '');
+  const question = useRouteStore((s) => (s.route.name === 'recall' ? (s.route.params.q ?? '') : ''));
   const [input, setInput] = useState(asking ? question : searchQuery);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -99,26 +101,35 @@ export default function SearchBar() {
     clearPause();
     ++latest.current;
     asked.current = null;
-    setInput('');
+    if (!asking) setInput('');
     setError(null);
     setSearching(false);
     setSearchQuery('');
     setSearchResults([]);
     setHighlightedIds(new Set());
-  }, [setSearchQuery, setSearchResults, setSearching, setHighlightedIds]);
+  }, [asking, setSearchQuery, setSearchResults, setSearching, setHighlightedIds]);
+
+  useEffect(
+    () =>
+      useMapStore.subscribe((state, prev) => {
+        if (state.regionId && state.regionId !== prev.regionId) clear();
+      }),
+    [clear]
+  );
 
   // The question takes the field over from a search still on its way, and the
   // search (or nothing) has it back when the answer is left.
   useEffect(() => {
-    if (!asking) {
-      setInput(useMemoryStore.getState().searchQuery);
-      return;
-    }
+    const searched = useMemoryStore.getState().searchQuery;
+    if (!asking) setInput(searched);
+    // Left for the whole map, the answer takes the search behind it along, also one just run again for another project.
+    if (!asking && searched) return;
     clearPause();
     ++latest.current;
     asked.current = null;
     setSearching(false);
     setError(null);
+    if (!asking) return;
     setInput(question);
     if (question) return;
     // After the key that led here (G, then R), which the field would take for a letter.
@@ -189,6 +200,7 @@ export default function SearchBar() {
             } else if (e.key === 'Enter') {
               const query = input.trim();
               clearPause();
+              if (query) showMap();
               if (query && query !== asked.current) void run(query);
             } else if (e.key === 'Escape') {
               if (input) {

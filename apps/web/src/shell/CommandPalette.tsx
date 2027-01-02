@@ -111,6 +111,12 @@ export default function CommandPalette({ open, onClose, onSearch, onStore }: Pro
     action();
   };
 
+  // The cursor stays in the field: closing must not take it back.
+  const searchField = () => {
+    returnFocus.current = null;
+    onSearch();
+  };
+
   return (
     <div
       className="at-pal-scrim"
@@ -168,7 +174,7 @@ export default function CommandPalette({ open, onClose, onSearch, onStore }: Pro
               </Command.Group>
             )}
             <Command.Group heading="Do">
-              <Item icon="search" label="Search your memories" keys={['/']} onSelect={run(onSearch)} keywords={['find']} />
+              <Item icon="search" label="Search your memories" keys={['/']} onSelect={run(searchField)} keywords={['find']} />
               <Item icon="plus" label="Store a memory" onSelect={run(onStore)} keywords={['new', 'add', 'write']} />
             </Command.Group>
             <Command.Group heading="Go to">

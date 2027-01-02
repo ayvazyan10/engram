@@ -294,7 +294,7 @@ export default function Welcome({ loading, onRefresh, onDone }: Props) {
       <Uncharted />
       <section className="wc-card" aria-labelledby="wc-title">
         <h1 id="wc-title" className="wc-title">
-          {empty || baseline === undefined ? 'Nothing charted yet' : 'Connect your AI in 30 seconds'}
+          {empty || baseline === undefined ? 'Nothing on the map yet' : 'Connect your AI in 30 seconds'}
         </h1>
         <p className="wc-lede">
           {empty || baseline === undefined

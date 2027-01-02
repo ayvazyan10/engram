@@ -97,12 +97,17 @@ export default function RecallView({ onStore }: { onStore: () => void }) {
   }, [data]);
 
   // While the answer is open its keys work wherever the focus is, except in a field and under an open memory.
+  const lastKey = useRef({ key: '', at: 0 });
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
       const target = event.target as HTMLElement;
+      const key = keyOf(event);
+      const previous = lastKey.current;
+      lastKey.current = { key, at: Date.now() };
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
       if (target.closest?.('textarea, select, [contenteditable="true"], input:not([type="range"])') || document.querySelector('[aria-modal="true"]')) return;
-      const key = keyOf(event);
+      // The second key of a `g` jump is the window's.
+      if (previous.key === 'g' && Date.now() - previous.at < 1200) return;
       if ((key === 'j' || key === 'k') && given.length > 0) {
         const at = given.findIndex((item) => item.id === currentId);
         const next = at === -1 ? (key === 'j' ? 0 : given.length - 1) : (at + (key === 'j' ? 1 : -1) + given.length) % given.length;
