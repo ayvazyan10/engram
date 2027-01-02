@@ -7,7 +7,9 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ---
 
-## [Unreleased]
+## [0.24.0] — 2027-01-02
+
+Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.24.0. `@engram-ai-memory/vis` stays at 0.5.1. Private workspace versions unchanged.
 
 The dashboard has a new design, in light and dark, and a new map.
 
@@ -21,6 +23,7 @@ The dashboard has a new design, in light and dark, and a new map.
 ### Changed
 
 - One window instead of a rail of pages: a bar on top with one field for searching and asking, a tree on the left with what waits for you, projects and regions, and a line on the state of the server at the bottom. All earlier links to a screen work.
+- Engram has a new emblem, a summit and the layers under it, in the dashboard, its browser tab and the README.
 - The earlier map is the **Flat map** under **More views**, beside Sky, Landscape, River and Pulse. It also stands in where the browser has no 3D.
 
 ### Fixed
