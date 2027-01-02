@@ -31,7 +31,7 @@ export type SheetItem =
   | { kind: 'stream'; key: string; title: string; detail: string; records: MemoryRecord[] };
 
 /** "[Nightly build] DONE: 14 files": a program's report, with its name and how it went. */
-const REPORT = /^\[([^\]\n]{2,40})\]\s+([A-Z][A-Z ]*[A-Z])\b/;
+const REPORT = /^\[([^\]\n]{2,40})\]\s+(DONE|BLOCKED|REVIEW|BACKLOG|FAILED)\b/;
 const OUTCOME = /\bSuccess:\s*(True|False)\b/i;
 
 /** Which machine stream a memory belongs to, or null for anything else. */

@@ -100,11 +100,12 @@ export default function Tree({ onCommands, onDone }: Props) {
         <Cue />
       </div>
       <div className="tr-foot">
-        {/* The days strip leads to these on a wide screen; a phone has no room for it. */}
+        {/* The days strip leads here too, but only the map has it. */}
+        <Row icon="time" href="#/timeline" current={route.name === 'timeline'} onDone={onDone}>
+          Timeline
+        </Row>
+        {/* On a wide screen the strip and the Reflections tab lead to the numbers; a phone has no room for the strip. */}
         <div className="tr-phone">
-          <Row icon="time" href="#/timeline" current={route.name === 'timeline'} onDone={onDone}>
-            Timeline
-          </Row>
           <Row icon="insight" href="#/insights" current={route.name === 'insights' && route.sub !== 'reflections'} onDone={onDone}>
             Numbers
           </Row>
@@ -159,20 +160,20 @@ function Row({
 function Waiting({ onDone }: { onDone: () => void }) {
   const route = useRouteStore((s) => s.route);
   const scope = useMemoryStore((s) => s.projectFilter);
+  // Without counts the rows still lead to Review, which says itself what went wrong.
   const summary = useReviewStore((s) => (s.scope === scope ? s.summary : null));
-  if (!summary) return null;
   return (
     <section className="tr-sec" aria-labelledby="tr-waiting">
       <h2 id="tr-waiting">Waiting for you</h2>
-      {summaryTotal(summary) === 0 && <p className="tr-note">Nothing waits.</p>}
+      {summary && summaryTotal(summary) === 0 && <p className="tr-note">Nothing waits.</p>}
       {QUEUE_ORDER.map((id) => (
         <Row
           key={id}
           icon={QUEUE_ICON[id]}
           href={`#/review/${id}`}
           current={route.name === 'review' && route.sub === id}
-          hot={summary[id] > 0 && (id === 'contradictions' || id === 'secrets')}
-          count={summary[id].toLocaleString('en-US')}
+          hot={summary !== null && summary[id] > 0 && (id === 'contradictions' || id === 'secrets')}
+          count={summary?.[id].toLocaleString('en-US')}
           onDone={onDone}
         >
           {QUEUES.find((q) => q.id === id)!.label}

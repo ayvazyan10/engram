@@ -32,7 +32,7 @@ export default function RegionsPanel({ onRegion }: { onRegion: (id: string | nul
   if (!model) {
     return (
       <div className="mp-note">
-        <p>{status === 'error' ? 'The regions appear once the map is charted.' : 'The regions appear once the map is charted. It is being charted now.'}</p>
+        <p>{status === 'error' ? 'The regions appear once the map is there.' : 'The regions appear once the map is there. It is being drawn now.'}</p>
       </div>
     );
   }

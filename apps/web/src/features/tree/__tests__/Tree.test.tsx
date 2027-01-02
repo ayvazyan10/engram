@@ -52,12 +52,13 @@ describe('Tree: Memory', () => {
     expect(links[1]).toHaveAttribute('aria-current', 'page');
   });
 
-  it('says so when nothing waits, and nothing at all before the counts are in', () => {
+  it('says so when nothing waits, and keeps the way to Review without counts while there are none', () => {
     useReviewStore.setState({ summary: { contradictions: 0, duplicates: 0, fading: 0, secrets: 0, fingerprint: 'f' } });
     show();
     expect(screen.getByText('Nothing waits.')).toBeInTheDocument();
     act(() => useReviewStore.setState({ summary: null }));
-    expect(screen.queryByText('Waiting for you')).not.toBeInTheDocument();
+    expect(screen.queryByText('Nothing waits.')).not.toBeInTheDocument();
+    expect(section(/Waiting for you/).getAllByRole('link').map((l) => l.textContent)).toEqual(['Contradictions', 'Possible secrets', 'Near-duplicates', 'Fading but important']);
   });
 
   it('picks a project, opens the rest of a long list, and goes to the map from a screen without projects', () => {
@@ -118,11 +119,14 @@ describe('Tree: the other tabs', () => {
     expect(await screen.findByText('Could not load the code maps: offline')).toBeInTheDocument();
   });
 
-  it('holds the commands, and the Timeline for a phone', () => {
+  it('holds the commands, and the Timeline at every width', () => {
     show();
     fireEvent.click(screen.getByRole('button', { name: 'Commands and keys' }));
     expect(onCommands).toHaveBeenCalled();
     expect(onDone).toHaveBeenCalled();
-    expect(screen.getByRole('link', { name: 'Timeline' })).toHaveAttribute('href', '#/timeline');
+    const timeline = screen.getByRole('link', { name: 'Timeline' });
+    expect(timeline).toHaveAttribute('href', '#/timeline');
+    // What stands in it is hidden on a wide screen (tree.css).
+    expect(timeline.closest('.tr-phone')).toBeNull();
   });
 });
