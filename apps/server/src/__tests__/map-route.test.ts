@@ -94,6 +94,17 @@ describe('Atlas map routes', () => {
     expect(nodes.map((n) => n.protected)).toEqual([false, false, false]);
   });
 
+  it('calls a mirrored note file by its description, or its name, never by its front matter marks', async () => {
+    seed(3);
+    const set = (id: string, concept: string | null, content: string) =>
+      getDb().update(schema.memories).set({ concept, content }).where(eq(schema.memories.id, id)).run();
+    set('m00000', '---', '---\nname: release-notes\ndescription: "How releases are written"\n---\n\nText.');
+    set('m00001', null, '---\nname: release-notes\n---\n\nText.');
+    set('m00002', 'Releases', '---\nname: release-notes\ndescription: Other\n---\n\nText.');
+    const { nodes } = await ready();
+    expect(nodes.map((n) => n.label)).toEqual(['How releases are written', 'release-notes', 'Releases']);
+  });
+
   it('returns 503 during first compute, then the empty fallback shape', async () => {
     const first = await request();
     expect(first.statusCode).toBe(503);

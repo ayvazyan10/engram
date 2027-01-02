@@ -96,6 +96,14 @@ async function compute(input: Snapshot, previous?: CachedMap, force = false): Pr
   };
 }
 
+/** What a memory is called on the map. The `---` a mirrored note file opens with is no name: its own description is. */
+function labelOf({ concept, content }: Memory): string {
+  const field = (key: string) => new RegExp(`^${key}:[ \\t]*(.+)$`, 'm').exec(content)?.[1]?.trim().replace(/^(["'])(.*)\1$/, '$2');
+  const own = /^---\r?\n/.test(content) ? field('description') ?? field('name') : undefined;
+  const name = concept && /[\p{L}\p{N}]/u.test(concept) ? concept : own || content;
+  return name.replace(/\s+/g, ' ').trim().slice(0, 80);
+}
+
 function payload(cache: CachedMap): MapPayload {
   const { snapshot: { rows, edges }, projection, groups } = cache;
   const now = new Date();
@@ -109,7 +117,7 @@ function payload(cache: CachedMap): MapPayload {
     createdAt: row.createdAt, lastAccessedAt: row.lastAccessedAt, namespace: row.namespace, source: row.source,
     isReflection: row.source === 'reflection' || tags[i]!.some((tag) => tag.startsWith('reflection')),
     regionId: '', degree: 0, contradictCount: 0,
-    label: (row.concept || row.content).replace(/\s+/g, ' ').trim().slice(0, 80),
+    label: labelOf(row),
   }));
   const byId = new Map(nodes.map((n) => [n.id, n]));
   for (const edge of edges) {
