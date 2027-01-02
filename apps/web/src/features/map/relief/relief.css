@@ -164,7 +164,7 @@
   pointer-events: none;
 }
 
-:is(.rl-open, .rl-rank, .rl-region[aria-pressed="true"]):hover {
+:is(.rl-open, .rl-rank, .rl-end, .rl-region[aria-pressed="true"]):hover {
   background: color-mix(in srgb, var(--accent) 88%, var(--ink));
 }
 

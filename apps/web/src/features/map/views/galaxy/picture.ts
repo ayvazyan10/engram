@@ -279,7 +279,7 @@ export class GalaxyPicture {
     // Every region keeps its own strongest links in sight, so that no arm outshines another only because its texts are alike.
     const { strengths, order: row } = rank(links, nodes);
     const line = clamp(fine ** -0.5, 0.6, 6);
-    const pieces = order.few ? 72 : 44;
+    const pieces = order.few ? 72 : 56;
     this.rest = new Ribbons(row.length, pieces, 0, this.uniforms);
     this.slots = new Int32Array(row.length);
     const silk = colours.map((colour) => colour.clone().lerp(SILK, 0.6));
