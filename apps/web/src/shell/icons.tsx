@@ -57,15 +57,11 @@ export function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
   );
 }
 
-/** The Engram mark: contour rings around a summit, the map's own figure. */
+/** The Engram mark: a summit and the layers under it. public/logo.svg and favicon.svg draw the same one on a tile. */
 export function Logo({ size = 34 }: { size?: number }) {
   return (
-    <svg viewBox="0 0 40 40" width={size} height={size} aria-hidden="true" focusable="false">
-      <g fill="none" stroke="currentColor" strokeWidth="1.8">
-        <path d="M6 26c2-9 9-15 17-15s12 6 11 12-7 11-15 11S5 32 6 26z" />
-        <path d="M12 25c1-5 5-9 10-9s8 3 7 7-5 7-9 7-9-1-8-5z" />
-      </g>
-      <circle cx="21" cy="23" r="2.6" fill="currentColor" />
+    <svg viewBox="0 0 20 20" width={size} height={size} aria-hidden="true" focusable="false">
+      <path fill="none" stroke="currentColor" strokeWidth="1.5" d="M2.5 14.5 10 18l7.5-3.5M4.5 10.5 10 13l5.5-2.5M7 6.8 10 8.2l3-1.4L10 5.4z" />
     </svg>
   );
 }
