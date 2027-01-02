@@ -514,8 +514,8 @@ Measured on 2 January 2027 with the 0.24.0 code, its default settings and defaul
 | Embedding | 35 ms per text (14–43) | Local ONNX Runtime, one text at a time |
 | Database per memory | about 7–8 KB | SQLite file with text, vector, links and search tables, at 1,000 and 10,000 memories |
 | Vector index file per memory | 1.6 KB | The file beside the database |
-| Start, 10,000 memories | 0.3 s, or 0.4 s with a saved index | Current code. 0.24.0 needs 1.2 s and 5.2 s. Without loading the search model, about 1.4 s at the first store or search |
-| Start, 50,000 memories | 1.7 s, or 2.2 s with a saved index | Current code. 0.24.0 needs 11.4 s and 19.4 s |
+| Start, 10,000 memories | 0.3 s, or 0.4 s with a saved index | Since 0.24.1. 0.24.0 needs 1.2 s and 5.2 s. Without loading the search model, about 1.4 s at the first store or search |
+| Start, 50,000 memories | 1.7 s, or 2.2 s with a saved index | Since 0.24.1. 0.24.0 needs 11.4 s and 19.4 s |
 | Dashboard JS budgets | ≤ 200 KB initial / ≤ 125 KB lazy Insights / ≤ 220 KB lazy 3D views (gzip) | Charts load with Insights; three.js loads with Sky / Landscape; `check:bundle` enforces limits |
 
 Embeddings run **locally** using ONNX Runtime. The model weights (about 235 MB) download on first use, so the first save or search can take minutes on a slow line. An AI app may report a timeout for it, but the memory is stored. Embedding inference stays on your machine.

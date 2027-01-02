@@ -7,6 +7,20 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ---
 
+## [0.24.1] — 2027-01-02
+
+Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.24.1. `@engram-ai-memory/vis` stays at 0.5.1. Private workspace versions unchanged.
+
+### Fixed
+
+- Engram starts faster. With 10,000 memories a start takes about 0.3 s instead of 1.2 s, and about 0.4 s instead of 5.2 s with a saved index. With 50,000 it is 1.7 s instead of 11.4 s, and 2.2 s instead of 19.4 s. Measured on GitHub machines, without loading the search model.
+
+### Changed
+
+- The speed figures in the README are measured anew, on GitHub machines, and the repository has the script and the workflow to repeat them.
+
+---
+
 ## [0.24.0] — 2027-01-02
 
 Published as `@engram-ai-memory/core`, `@engram-ai-memory/mcp` and `@engram-ai-memory/cli` 0.24.0. `@engram-ai-memory/vis` stays at 0.5.1. Private workspace versions unchanged.
