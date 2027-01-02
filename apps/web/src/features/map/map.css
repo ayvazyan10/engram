@@ -336,6 +336,7 @@
   background: var(--tool);
 }
 
+.mp-legend[data-night] > p,
 .mp-legend[data-night] summary {
   margin: 0;
 }

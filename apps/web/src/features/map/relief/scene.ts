@@ -188,6 +188,7 @@ export class ReliefScene {
   private turnedAt = 0;
   private touchedAt = performance.now();
   private held = false;
+  private pointed = false;
   private turning = false;
   private late = 0;
   /** There is no graphics card: the galaxy stands still. */
@@ -228,7 +229,7 @@ export class ReliefScene {
     this.model = model;
     if (rebuilt || before?.links !== next.links) this.buildSides(!rebuilt && before !== null);
     const chosen = before?.asked.selected !== next.asked.selected || before.road !== next.road || before.way !== next.way;
-    if (!before || rebuilt || before.asked !== next.asked || before.links !== next.links || chosen) this.pose(!before);
+    if (!before || rebuilt || before.asked !== next.asked || before.links !== next.links || chosen) this.pose(!before, this.ready && (rebuilt || before?.links !== next.links));
     if (this.side && this.k > 0.5 && before && chosen) this.follow(before.road !== null || before.way !== null);
     // The eye goes to what an answer gives, once for each question, and home when it is left.
     const given = (s: Shown | null) => (s?.asked.answer ? s.asked.hits[0] : undefined);
@@ -286,8 +287,8 @@ export class ReliefScene {
     this.request();
   }
 
-  /** Leads the picture to where the switch is; a view that came late catches up with it. */
-  private lead(now = performance.now()): boolean {
+  /** Leads the picture to where the switch is; a view that came late catches up with it. `anew`: it was there already, and the reader with it. */
+  private lead(now = performance.now(), anew = false): boolean {
     const grown = this.grownFrom < 0 ? 1 : Math.min(1, (now - this.grownFrom) / GROW_MS);
     if (grown === 1) this.grownFrom = -1;
     const k = this.side ? this.wanted * easeCubicInOut(grown) : 0;
@@ -303,7 +304,7 @@ export class ReliefScene {
       this.paint();
       this.place();
       // What was chosen on the relief is shown in the view's own way once it is there.
-      if (arrived && night && this.shown && night.look(camera, this.shown)) {
+      if (arrived && night && !anew && this.shown && night.look(camera, this.shown)) {
         this.pose(this.still);
         this.follow();
       } else if (arrived && !night && !camera.atHome && this.shown) this.follow();
@@ -532,7 +533,7 @@ export class ReliefScene {
     if (late && this.ready && !this.still) this.grownFrom = performance.now();
     this.k = -1;
     this.settleHome();
-    this.lead();
+    this.lead(undefined, this.ready);
   }
 
   /** A view beside the relief, once its data are there. */
@@ -572,7 +573,8 @@ export class ReliefScene {
 
   /* ─── What rises ───────────────────────────────────────────────────────── */
 
-  private pose(instant: boolean): void {
+  /** `anew`: only the store behind it has changed, so the lights of the galaxy are there at once and do not run again. */
+  private pose(instant: boolean, anew = false): void {
     const { shown, model, side } = this;
     if (!shown || !model) return;
     const { threshold } = shown.asked;
@@ -585,7 +587,7 @@ export class ReliefScene {
     this.heights.aim(pose, (i) => restHeight(model, i, threshold), tall);
     if (side) {
       this.sideHeights.aim(side.pose(shown), (i) => (side.sky ? 0 : side.rest(i)), 1);
-      side.settle(shown, this.sideHeights.to, performance.now(), still || this.k < 0.5);
+      side.settle(shown, this.sideHeights.to, performance.now(), still || this.k < 0.5 || (anew && side.sky !== undefined));
     }
     this.paint();
     if (still) {
@@ -817,13 +819,13 @@ export class ReliefScene {
     if (busy || this.turning) this.request();
   };
 
-  /** The slow turn round the axis, a round in six minutes. It rests while something is asked, under the hand, a minute after the last touch and on a computer that finds it hard. */
+  /** The slow turn round the axis, a round in six minutes. It rests while something is asked, under the hand and the pointer, a minute after the last touch and on a computer that finds it hard. */
   private revolve(now: number): boolean {
     const passed = now - this.turnedAt;
     this.turnedAt = now;
     if (this.turning) this.late = passed > LATE_FRAME_MS ? this.late + 1 : 0;
     const { asked, way, still } = this.shown!;
-    const rests = still || this.weak || this.late >= LATE_FRAMES || this.held || this.camera.gliding || asked.selected >= 0 || way !== null || asked.lens.hits !== null || now - this.touchedAt > REST_MS;
+    const rests = still || this.weak || this.late >= LATE_FRAMES || this.held || this.pointed || this.overRegion !== null || this.camera.gliding || asked.selected >= 0 || way !== null || asked.lens.hits !== null || now - this.touchedAt > REST_MS;
     const seconds = Math.min(0.05, passed / 1000);
     this.speed += (Number(!rests) - this.speed) * Math.min(1, seconds * 1.6);
     if (rests && this.speed < 0.004) {
@@ -1058,13 +1060,16 @@ export class ReliefScene {
       const [x, y] = place(event);
       const lens = this.shown?.asked.lens;
       const nodes = this.model?.nodes ?? [];
-      return this.nearestOnScreen(x, y, PICK_PX[event.pointerType === 'touch' ? 'touch' : 'mouse'], (i) => !lens || lens.lens !== 'time' || isAsked(nodes[i]!, this.model!.created[i]!, { ...lens, hits: null, regionId: null }));
+      return this.nearestOnScreen(x, y, PICK_PX[event.pointerType === 'touch' ? 'touch' : 'mouse'], (i) => !lens?.hidden?.has(nodes[i]!.id) && (!lens || lens.lens !== 'time' || isAsked(nodes[i]!, this.model!.created[i]!, { ...lens, hits: null, regionId: null })));
     };
     const roadAt = (event: PointerEvent) => {
       const { asked, way } = this.shown!;
       return this.table && this.k === 1 && asked.selected < 0 && !way && !asked.lens.hits ? this.table.roadAt(this.camera, ...place(event)) : null;
     };
     const over = (index: number, road: string | null = null) => {
+      // What is pointed at stands still; let go, the galaxy turns on.
+      if (this.pointed && index < 0) this.request();
+      this.pointed = index >= 0;
       canvas.style.cursor = index >= 0 || road ? 'pointer' : '';
       events.onHover(index, index >= 0 ? this.head(index) : null);
       if (road === this.overRoad) return;

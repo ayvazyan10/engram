@@ -134,7 +134,7 @@ export function layOutGalaxy(links: Links, model: Pick<MapModel, 'nodes' | 'crea
 
   const weight = (i: number) => links.bonds[i]!.length + 7 * kept(nodes[i]!.retention) + (nodes[i]!.lastAccessedAt ? 2 : 0);
   const order = [...main].sort((a, b) => weight(b) - weight(a));
-  const inner = Math.round(Math.min(main.length * 0.13, 330 * Math.max(1, Math.sqrt(share))));
+  const inner = Math.ceil(Math.min(main.length * 0.13, 330 * Math.max(1, Math.sqrt(share))));
   order.slice(0, inner).forEach((i, k) => {
     const r = 0.06 + 2.15 * ((k + 0.5) / inner) ** 0.74;
     const c = 2 * luck[i]!(1) - 1;

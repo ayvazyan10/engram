@@ -24,14 +24,14 @@ opens from the project's name.
 
 Open **Code** at `#/code` to choose an indexed project, explore areas and imports, inspect file outlines, search for definitions and see callers, impact and linked memories. You can rename, merge, keep apart or reset areas. See [Code map](../../docs/CONFIGURATION.md#code-map) for indexing instructions.
 
-The switch's sides are views of one map. On **Relief** (`#/`) every memory is a peg on ground that is high where much is known: a taller peg is more important, what was stored this week stands out, what fades sinks back. **Links** (`#/?view=links`) lays the same ground flat and draws what joins the memories: a road for all links between two regions, a tray for memories linked to nothing. Open a memory there and its own links rise; pick a second one and the shortest way between the two is shown. **Galaxy** (`#/?view=galaxy`) shows the sky. Drag to move, scroll or pinch to zoom, Shift-drag to turn; on the map `Q` turns it, `T` shows it from above and `N` what is new. Where the browser cannot draw in 3D, and while the relief is on its way, the flat map stands in and says so.
+The switch's sides are views of one map. On **Galaxy** (`#/`) every memory is a star and every link a filament: what is best linked and most used is the core, the regions are the arms, outwards along an arm is newer, and what is linked to nothing drifts alone. **Relief** (`#/?view=relief`) is ground that is high where much is known, with a peg for every memory: a taller peg is more important, what was stored this week stands out, what fades sinks back. **Links** (`#/?view=links`) lays the same ground flat and draws what joins the memories: a road for all links between two regions, a tray for memories linked to nothing. Open a memory on Galaxy or Links and its own links light up; pick a second one and the shortest way between the two is shown. Scroll or pinch to zoom; drag to move, with Shift to turn. The galaxy turns under the hand, with Shift it moves. On the map `Q` turns it, `T` shows it from above and `N` what is new. Where the browser cannot draw in 3D, and while the picture is on its way, the flat map stands in and says so.
 
 **More views** on the map opens the **Flat map** (`#/?view=flat`) and lazily loads **Sky** (a WebGL memory sky), **Landscape** (retention terrain with a Now / +7 / +30 / +90-day decay preview), **River** (braided history by region, with brush-to-zoom and region following) and **Pulse** (a read-only recall explanation of ranks, graph pulls, token budget and exclusions) using the `view` query parameter, for example `#/?view=sky`.
 
 ## Tech Stack
 
 - **React 19** + TypeScript
-- **three.js** (the lazy relief and links, Sky and Landscape)
+- **three.js** (the lazy galaxy, relief and links, Sky and Landscape)
 - **Canvas** + D3 (flat map)
 - **Recharts** (Insights charts)
 - **Zustand** (State management)
@@ -91,7 +91,7 @@ outside its slot and reads the frame's measures: `--left`, `--right`, `--top`,
 | Part | Folder | Stylesheet | Props |
 |------|--------|------------|-------|
 | Centre: the map, its tools, the other views | `features/map/` | `map.css`, `relief/relief.css`, `views/*.css` | `MapView({ area })` |
-| Right, while the Links view is open: roads, one road, a way | `features/map/LinksPanel.tsx` | `links.css` | `LinksPanel()` over the list; `LinkedWith({ id })` in the open memory |
+| Right, where links are drawn: roads and one road (Links), a way (Links and Galaxy) | `features/map/LinksPanel.tsx` | `links.css` | `LinksPanel()` over the list; `LinkedWith({ id })` in the open memory |
 | Left: the tree | `features/tree/` | `tree.css` | `Tree({ onCommands, onDone })` |
 | Right: recent, results, regions | `features/list/` | `list.css` | `MapSheet({ loading, error, onRetry, onLoadMore, loadingMore, hasMore, onRegion })` |
 | Right, over it: the open memory | `features/memory/` | `memory.css` | `MemorySheet()` |
@@ -107,12 +107,12 @@ The parts never import each other's components to talk. They share state:
 
 - `features/map/mapStore.ts`: `model`, `payload`, `lens`, `cutDays`, `regionId`
   (set it anywhere and the map flies there), `panel`, `hoverId`, `focusId`,
-  `names`, `arrivals`; for the Links view `edges`, `road`, `overRoad` and `path`,
-  the two memories whose way is asked for.
+  `names`, `arrivals`; for the views that draw links `edges`, `road`, `overRoad`
+  and `path`, the two memories whose way is asked for.
 - `features/days/daysStore.ts`: `span`, the days picked on the strip (null is
   every day); `inSpan(createdAt, span)` says whether a memory is of them.
   `marked`, the days the map wants seen there (their midnights): of the open
-  memory, and in the Links view of its links or of a way; `chosen`, those of the
+  memory, and where links are drawn of its links or of a way; `chosen`, those of the
   memories picked by hand.
 - `features/recall/recallStore.ts`: `marks`, what the map marks of an answer
   (`ids` in order, the first `cut` of them given and numbered 1, 2, …; null
@@ -132,8 +132,7 @@ The parts never import each other's components to talk. They share state:
 The switch's sides are the entries of `shell/switch/sides.ts`, left to right. A
 side is its `?view=` value; `DEFAULT_SIDE` is the one `#/` opens. A side the map
 does not draw itself stands in `OTHER_VIEWS` there and in `VIEWS` in
-`features/map/MapView.tsx`, which show a part of its own in the map's place, as
-the sky does for the galaxy now.
+`features/map/MapView.tsx`, which show a part of its own in the map's place.
 
 ### The relief and the views beside it
 
@@ -149,16 +148,19 @@ frees what it holds when it goes.
 | `pose.ts` | What every peg does in answer to what is asked: lens, region, search, open memory. No drawing. |
 | `labels.ts` | Places names without one on another. Names are buttons and hold their text as text. |
 | `scene.ts` | Joins these: heights, frames, shadows, the hand, and the way to the view beside. |
-| `side.ts` | What a view beside the relief is. `linksView.ts` (with `linkLayout.ts` and `threads.ts`) is one. |
+| `side.ts` | What a view beside the relief is. `linksView.ts` (with `linkLayout.ts` and `threads.ts`) is one that stays on the table, `../views/galaxy/` one that hangs in the night. |
 
 The relief stands in the middle, because every movement starts from it. A view
-beside it implements `SideView` and is made in `ReliefScene.buildSides`: the
-first place is the side to the left of the relief, the second the one to its
-right. `travel(k)` leads from the relief (0) to the view (1), forwards, back and
-held half way by the hand; on the way from one outer side to the other the
-relief is passed without a stop. The scene moves every peg, the ground and the
-camera along `k`; the view only says where things are at its end and draws what
-it adds:
+beside it implements `TableView` or `SkyView` (`SideView` is either) and is made
+in `ReliefScene.makeSide`: the first place is the side to the left of the relief,
+the second the one to its right. The one the switch is turned to is made at
+once, the other when the picture has rested for a while. `k` leads from the
+relief (0) to the view (1), forwards, back and held half way by the hand; on the
+way from one outer side to the other the relief is passed without a stop. The
+scene moves every peg, the ground and the camera along `k`; the view only says
+where things are at its end and draws what it adds.
+
+A `TableView` (Links) keeps the pegs and the ground:
 
 - It receives the ground, the model and the palette when it is made, and
   `Shown` (what is asked, pointed at and open) with every change.
@@ -179,8 +181,20 @@ it adds:
   what the view has to point at besides memories, `look` where the camera goes
   for what is chosen.
 - Its legend is a component in `MapControls.tsx`, chosen in `MapView`.
-- A view that needs another light or a table that gives way blends them in
-  `ReliefScene` next to the ground's colours (`paint`), where `k` is known.
+
+A `SkyView` (Galaxy) has no table. `ReliefScene.nightfall` puts out the light and
+sinks the ground as `k` grows, `path` leads each peg round the axis to its star
+while it shrinks, and `draw` lays the view's own picture over what is left. Its
+`home.eye` gives the camera a wider lens, another tilt and a roll; such a view
+goes round by itself (`ReliefScene.revolve`) until something is asked or nobody
+has touched the window for a minute, and then nothing is drawn. Names, lights
+and the camera's aim work as above. In `views/galaxy/`:
+
+| File | What it is |
+|------|------------|
+| `order.ts` | Where each star stands: core, arms, islands, halo. The same store gives the same galaxy. No drawing. |
+| `picture.ts` | Stars, filaments and glow on the graphics card, gathered in true light and then exposed. |
+| `galaxyView.ts` | What is lit for a memory, a way, an answer or a lens, its names, and where the camera goes. |
 
 `area` is the part of the window that no bar, column or strip covers
 (`shell/frame.ts`). The map is drawn under the whole window and keeps what
@@ -217,7 +231,7 @@ The dashboard connects to these server endpoints:
 | `GET /api/reflections` | Insights → Reflections |
 | `GET /api/reflection/status` | Reflection status |
 | `GET /api/graph/:id` | Memory connections |
-| `GET /api/graph/edges` | The Links view, and fault lines on the map |
+| `GET /api/graph/edges` | Galaxy, the Links view, and fault lines on the map |
 | `GET /api/review/summary`, `GET /api/review/:queue` | Review counts and queue items |
 | `POST /api/review/dismiss`, `POST /api/memory/:id/redact` | Dismiss a review item or redact detected secrets |
 | `POST /api/contradictions/resolve`, `POST /api/contradictions/bulk/resolve` | Resolve individual or selected conflicts |
