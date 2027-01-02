@@ -314,22 +314,18 @@ export function packFP16(f32: Float32Array): Buffer {
   return buf;
 }
 
-/** The value of every possible FP16 number. Every start unpacks 384 of them per memory. */
-let float16Table: Float32Array | undefined;
-
 /**
  * Unpack a FP16 Buffer back into a Float32Array.
  */
 export function unpackFP16(buf: Buffer): Float32Array {
-  float16Table ??= Float32Array.from({ length: 65_536 }, (_, bits) => float16ToFloat32(bits));
   const f32 = new Float32Array(buf.length / 2);
   for (let i = 0; i < f32.length; i++) {
-    f32[i] = float16Table[buf.readUInt16LE(i * 2)]!;
+    f32[i] = float16ToFloat32(buf.readUInt16LE(i * 2));
   }
   return f32;
 }
 
-// One number seen as a float and as its bits. Allocated once: a start packs 384 numbers per memory.
+// One number seen as a float and as its bits. Allocated once: a start converts 384 numbers per memory.
 const floatView = new Float32Array(1);
 const bitsView = new Uint32Array(floatView.buffer);
 
@@ -371,20 +367,15 @@ function float32ToFloat16(val: number): number {
 }
 
 function float16ToFloat32(val: number): number {
-  const sign = (val >> 15) & 0x1;
+  const sign = (val & 0x8000) << 16;
   const exp = (val >> 10) & 0x1f;
   const frac = val & 0x3ff;
 
-  let f32: number;
-  if (exp === 0) {
-    f32 = frac === 0 ? 0 : frac * Math.pow(2, -24);
-  } else if (exp === 31) {
-    f32 = frac ? NaN : Infinity;
-  } else {
-    f32 = (1 + frac / 1024) * Math.pow(2, exp - 15);
-  }
-
-  return sign ? -f32 : f32;
+  // Zero and subnormals have no implicit leading 1, so they are not a shift of the bits.
+  if (exp === 0) return (sign ? -frac : frac) * 2 ** -24;
+  // Inf and NaN keep the all-ones exponent; everything else moves from bias 15 to bias 127.
+  bitsView[0] = sign | ((exp === 31 ? 0xff : exp + 112) << 23) | (frac << 13);
+  return floatView[0]!;
 }
 
 /** Text used by typed stores and by re-embedding persisted rows. */
