@@ -649,55 +649,45 @@ export class NeuralBrain {
       .from(schema.memories)
       .where(and(...this.liveConditions()));
 
-    // Keyed once: a per-id lookup over the entry array would make loading an
-    // index of n entries cost O(n^2), which is the whole reason the cache exists.
     const cachedEntries = cachedIds ? this.vectorSearch.entriesById() : null;
 
+    // Collected and loaded at once: an upsert looks through the whole index, so
+    // one per row would make a start cost O(n^2). Cached entries without a live
+    // row of this model are left behind here.
+    const entries: VectorEntry[] = [];
     let incrementalCount = 0;
     let dimensionMismatched = 0;
 
     for (const memory of allMemories) {
-      const compatibleModel = memory.embeddingModel === currentModel;
-      if (memory.embedding && !compatibleModel
-        && storedDimension(memory.embedding) !== this.vectorSearch.dimension) {
+      if (!memory.embedding) continue;
+      if (storedDimension(memory.embedding) !== this.vectorSearch.dimension) {
         dimensionMismatched++;
+        continue;
       }
-      if (memory.embedding && compatibleModel) {
-        // The cache is checked against the row, not merely for the id. Trusting
-        // it blindly is how a vector the database had already replaced — a
-        // semantic.update(), a re-embed by another process — survived every
-        // restart: the id was present, so the stale vector was kept and then
-        // written back out at shutdown.
-        const current = indexEntryIsCurrent(cachedEntries?.get(memory.id), {
-          embedding: memory.embedding,
-          type: memory.type,
-          namespace: memory.namespace ?? null,
-        });
-        if (!current) {
-          const indexed = this.indexVector({
-            id: memory.id,
-            vector: storedVector(memory.embedding),
-            type: memory.type as MemoryType,
-            namespace: memory.namespace ?? undefined,
-          }, currentModel);
-          if (indexed) incrementalCount++;
-          else dimensionMismatched++;
-        }
+      if (memory.embeddingModel !== currentModel) continue;
+      // The cache is checked against the row, not merely for the id. Trusting
+      // it blindly is how a vector the database had already replaced — a
+      // semantic.update(), a re-embed by another process — survived every
+      // restart: the id was present, so the stale vector was kept and then
+      // written back out at shutdown.
+      const cached = cachedEntries?.get(memory.id);
+      if (cached && indexEntryIsCurrent(cached, {
+        embedding: memory.embedding,
+        type: memory.type,
+        namespace: memory.namespace ?? null,
+      })) {
+        entries.push(cached);
+        continue;
       }
+      entries.push({
+        id: memory.id,
+        vector: storedVector(memory.embedding),
+        type: memory.type as MemoryType,
+        namespace: memory.namespace ?? undefined,
+      });
+      incrementalCount++;
     }
-
-    // Only live rows with a compatible stored vector can retain a cached entry.
-    if (cachedIds) {
-      const activeIds = new Set(allMemories
-        .filter((m) => m.embedding && m.embeddingModel === currentModel
-          && storedDimension(m.embedding) === this.vectorSearch.dimension)
-        .map((m) => m.id));
-      for (const id of cachedIds) {
-        if (!activeIds.has(id)) {
-          this.vectorSearch.remove(id);
-        }
-      }
-    }
+    this.vectorSearch.load(entries);
 
     this.reloadGraph(allMemories);
 
