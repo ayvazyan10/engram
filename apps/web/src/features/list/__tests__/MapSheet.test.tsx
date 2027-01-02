@@ -9,6 +9,7 @@ import { useMapStore } from '../../map/mapStore.js';
 import { buildModel } from '../../map/lib/model.js';
 import { node, payload } from '../../map/__tests__/payload.js';
 import { useDays } from '../../days/daysStore.js';
+import { useRouteStore } from '../../../shell/routeStore.js';
 import { resetServerStats } from '../../../lib/serverStats.js';
 import { api } from '../../../lib/api.js';
 
@@ -25,6 +26,11 @@ vi.mock('../../../lib/api.js', () => ({
     }
   },
 }));
+
+/** The file of the panel cannot be fetched, as after an update of the server. */
+vi.mock('../../map/LinksPanel.js', () => {
+  throw new Error('the file is gone');
+});
 
 let seq = 0;
 function memory(overrides: Partial<MemoryRecord> = {}): MemoryRecord {
@@ -396,4 +402,21 @@ describe('SearchBar with the sheet', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(await screen.findByRole('alert')).toHaveTextContent('Search failed. Is the Engram server running?');
   });
+});
+
+it('gives up only the column when the panel of the links cannot be fetched', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const p = payload();
+  useMapStore.setState({ payload: p, model: buildModel(p), regionId: null, lens: 'meaning' });
+  useDays.setState({ span: null });
+  useRouteStore.setState({ route: { name: 'map', sub: null, params: { view: 'links' } } });
+  render(
+    <>
+      <p>The map</p>
+      <MapSheet {...props} />
+    </>
+  );
+  expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong');
+  expect(screen.getByText('The map')).toBeInTheDocument();
+  useRouteStore.setState({ route: { name: 'map', sub: null, params: {} } });
 });

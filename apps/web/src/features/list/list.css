@@ -5,7 +5,9 @@
  * frame.css; on a phone it is a sheet over the map.
  */
 
-.mp-sheet {
+/* The second: what stands in the column when its own file cannot be fetched. */
+.mp-sheet,
+.fr-right > .ui-error-boundary {
   position: absolute;
   inset: 0;
   display: flex;
@@ -542,7 +544,8 @@ p.mp-more {
 
 @media (max-width: 800px) {
   /* A bottom sheet that rests at three heights; drag or tap the handle. */
-  .mp-sheet {
+  .mp-sheet,
+  .fr-right > .ui-error-boundary {
     top: auto;
     height: 46%;
     background: var(--surface);
