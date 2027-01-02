@@ -113,7 +113,7 @@ function DayBars({ created, now, types }: { created: ArrayLike<number>; now: num
     // As high as its share of the day, never too low to be seen; the day of the one picked by hand is marked whole.
     return { own, height: own ? Math.max(h, 6) : Math.min(Math.max(h, 4), Math.max(4, (48 * marked.get(day)!) / top)) };
   };
-  const shown = span ? `${spanLabel(span)}: ${total(counts.filter((_, i) => picked(i)))} memories` : `Every day, ${total(counts)} memories`;
+  const shown = span ? `${spanLabel(span)}: ${total(counts.filter((_, i) => picked(i)))} memories` : `Every day, ${created.length.toLocaleString('en-US')} memories`;
   return (
     <>
       <header className="dy-head">

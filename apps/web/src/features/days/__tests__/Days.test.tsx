@@ -86,15 +86,15 @@ describe('Days', () => {
     expect(useDays.getState().span).toBeNull();
   });
 
-  it('counts what is stored after midnight while the page stays open', () => {
+  it('counts every memory for “Every day”, also those from before the strip, and what is stored after midnight while the page stays open', () => {
     render(<Days />);
     const bars = screen.getByRole('slider');
-    expect(bars).toHaveAttribute('aria-valuetext', 'Every day, 4 memories');
+    expect(bars).toHaveAttribute('aria-valuetext', 'Every day, 5 memories');
     vi.setSystemTime(NOW + 86_400_000);
     const p = payload();
     p.nodes.push(node('late', { createdAt: new Date(NOW + 86_400_000).toISOString() }));
     act(() => useMapStore.setState({ payload: p, model: buildModel(p) }));
-    expect(bars).toHaveAttribute('aria-valuetext', 'Every day, 5 memories');
+    expect(bars).toHaveAttribute('aria-valuetext', 'Every day, 6 memories');
   });
 
   it('is nothing before the map is there', () => {
