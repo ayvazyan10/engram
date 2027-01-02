@@ -47,7 +47,7 @@ Most AI tools forget what happened in earlier sessions. Engram stores what your 
 | **Contradiction Detection** | Heuristics nominate candidates; the connected AI verifies them before using 5 resolution strategies (`keep_newest`, `keep_oldest`, `keep_important`, `keep_both`, `manual`) |
 | **Embedding Upgradability** | `engram model switch` moves all memories to another embedding model while search keeps working, and back in seconds |
 | **Streaming Recall** | SSE delivers selected search matches first, graph neighbors next, then the assembled context |
-| **Index Persistence** | Reuse compatible cached vectors at startup (see [historical measurements](#performance)) |
+| **Index Persistence** | Reuse compatible cached vectors at startup (see [Performance](#performance)) |
 | **[Code map](docs/CONFIGURATION.md#code-map)** | Find definitions, inspect callers and trace the impact of a change alongside linked memories |
 | **CLI Tool** | `engram store/search/recall/stats/forget/export/import/reflections/cloud/map/model/nightly` from the terminal |
 | **Import/Export** | Export live memories as JSON or NDJSON via the CLI. Import those records or memory files from Markdown, ChatGPT and Claude. Matching records can merge |
@@ -502,16 +502,20 @@ Use light or dark mode (or follow the system), open commands with **⌘K / Ctrl+
 
 ## Performance
 
-The first six figures and the previously reported 27–37× startup speedup are historical and **not reproduced on 0.23.0**. The embedding timing used the older `Xenova/all-MiniLM-L6-v2` model. No benchmark results, machine details or complete settings for these figures are checked in. Latency, throughput and total storage vary with workload and model. The dashboard row lists enforced build limits.
+Measured on 2 January 2027 with the 0.24.0 code, its default settings and default search model (`hotchpotch/bekko-embedding-v1-a25m`), on GitHub's free Linux machines: 4 virtual CPUs, 16 GB, no graphics card. Each figure is a median: six machines for each recall size, three for each start time, eighteen for store and embedding. The fastest and the slowest machine are in brackets. The texts are invented, about 400 characters each. Repeat it with the [Speed workflow](.github/workflows/speed.yml), which runs [`packages/core/bench/speed.ts`](packages/core/bench/speed.ts); the runs are [here](https://github.com/ayvazyan10/engram/actions/runs/53287305156) and [here](https://github.com/ayvazyan10/engram/actions/runs/53288504393). Percentiles and all sizes are on the [Benchmarks page](https://engram.ayvazyan.pro/docs/benchmarks).
 
-| Metric | Value | Approach |
+| Metric | Value | What is measured |
 |---|---|---|
-| Recall latency (100 memories) | ~18 ms p50 | In-memory cosine scan + importance scoring |
-| Store throughput | ~120 mem/s | SQLite WAL + auto-linking |
-| Embedding | 8 ms/text | Local ONNX with all-MiniLM-L6-v2 |
-| Cold startup (1k memories) | ~1.2 s | Full DB scan + index build |
-| Cached startup (1k memories) | ~45 ms | Persisted index (~27× for this comparison) |
-| Storage per memory | ~1.3 KB | FP16 halves the embedding bytes compared with FP32 |
+| Recall, 100 memories | 11 ms (9–17) | Median of 500 questions through the full pipeline, embedding of the question included |
+| Recall, 1,000 memories | 19 ms (15–28) | The same |
+| Recall, 10,000 memories | 50 ms (32–60) | The same |
+| Recall, 50,000 memories | 198 ms (130–228) | The same. 40,000 of them were written directly, without the check for duplicates and contradictions |
+| Store | 23 per second (19–46) | One at a time: embedding, duplicate check, links, contradiction check, SQLite |
+| Embedding | 35 ms per text (14–43) | Local ONNX Runtime, one text at a time |
+| Database per memory | about 7–8 KB | SQLite file with text, vector, links and search tables, at 1,000 and 10,000 memories |
+| Vector index file per memory | 1.6 KB | The file beside the database |
+| Start, 10,000 memories | 0.3 s, or 0.4 s with a saved index | Current code. 0.24.0 needs 1.2 s and 5.2 s. Without loading the search model, about 1.4 s at the first store or search |
+| Start, 50,000 memories | 1.7 s, or 2.2 s with a saved index | Current code. 0.24.0 needs 11.4 s and 19.4 s |
 | Dashboard JS budgets | ≤ 200 KB initial / ≤ 125 KB lazy Insights / ≤ 220 KB lazy 3D views (gzip) | Charts load with Insights; three.js loads with Sky / Landscape; `check:bundle` enforces limits |
 
 Embeddings run **locally** using ONNX Runtime. The model weights (about 235 MB) download on first use, so the first save or search can take minutes on a slow line. An AI app may report a timeout for it, but the memory is stored. Embedding inference stays on your machine.

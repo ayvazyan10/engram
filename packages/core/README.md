@@ -52,7 +52,7 @@ brain.shutdown();
 - **Embedding Upgradability** — Swap models, re-embed pipeline, model tracking
 - **Streaming Recall** — Progressive context assembly via async generator
 - **Batch Storage & Deduplication** — `storeBatch` embeds a batch together. Repeated same-type memories with the same name and text merge in the same namespace
-- **Index Persistence** — Reuse compatible cached vectors at startup. The [historical ~27× comparison](https://github.com/ayvazyan10/engram/blob/master/README.md#performance) used 1,000 memories and was not reproduced on 0.23.0
+- **Index Persistence** — Reuse compatible cached vectors at startup. Start times are under [Performance](https://github.com/ayvazyan10/engram/blob/master/README.md#performance)
 - **Webhooks** — Subscribe to memory events (stored, forgotten, decayed, consolidated, contradiction, reflected)
 - **Tags & Collections** — Tag cloud, filter by tag, prefix-based collections
 - **Plugin System** — 7 lifecycle hooks (onStore, onRecall, onForget, onDecay, onReflect, onStartup, onShutdown)
