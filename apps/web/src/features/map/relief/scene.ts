@@ -507,16 +507,17 @@ export class ReliefScene {
     this.place();
   }
 
-  /** When the picture has come to rest, what the switch may ask for next is made, and its programs for the graphics card too: so nothing holds the switch up, or the first picture. */
+  /** When the picture has come to rest, what the switch may ask for next is made, and its programs for the graphics card too: so nothing holds the switch up, or the first picture. Without a card this would hold up the page itself. */
   private prepare(): void {
     const { links } = this.shown!;
-    if (this.ahead !== undefined || (this.world && (!links || (this.sides[0] && this.sides[1])))) return;
+    if (this.weak || this.ahead !== undefined || (this.world && (!links || (this.sides[0] && this.sides[1])))) return;
     this.ahead = setTimeout(() => {
       this.ahead = undefined;
       this.raise();
       this.makeSide(0);
       this.makeSide(1);
-      void this.renderer.compileAsync(this.scene, this.camera.lens);
+      // Not compileAsync: its timer would go on asking a card that is gone once the map is left.
+      this.renderer.compile(this.scene, this.camera.lens);
     }, AHEAD_MS);
   }
 
@@ -1079,9 +1080,11 @@ export class ReliefScene {
     };
     /** While the switch moves the picture the hand on it would only tear at it. */
     const moving = () => this.k > 0 && this.k < 1;
-    canvas.addEventListener('pointerdown', (event) => {
+    // The names lie over the picture: a drag and the wheel begin on one as well.
+    const { host } = this;
+    host.addEventListener('pointerdown', (event) => {
       if (moving()) return;
-      canvas.setPointerCapture(event.pointerId);
+      (event.target as Element).setPointerCapture(event.pointerId);
       hands.set(event.pointerId, [event.clientX, event.clientY]);
       moved = 0;
       pace = [0, 0];
@@ -1089,10 +1092,10 @@ export class ReliefScene {
       this.held = true;
       this.camera.throw(0, 0);
     }, signal);
-    canvas.addEventListener('pointermove', (event) => {
+    host.addEventListener('pointermove', (event) => {
       const before = hands.get(event.pointerId);
       if (!before) {
-        if (event.pointerType === 'touch' || moving()) return;
+        if (event.pointerType === 'touch' || moving() || event.target !== canvas) return;
         const index = pick(event);
         over(index, index < 0 ? roadAt(event) : null);
         return;
@@ -1102,6 +1105,8 @@ export class ReliefScene {
       hands.set(event.pointerId, [event.clientX, event.clientY]);
       moved += Math.abs(dx) + Math.abs(dy);
       if (moved < 4) return;
+      // From a name the picture takes the hand over, so that no click on the name follows.
+      canvas.setPointerCapture(event.pointerId);
       canvas.dataset.hand = 'drag';
       over(-1);
       if (hands.size === 2) {
@@ -1130,21 +1135,21 @@ export class ReliefScene {
         if (this.night && this.k === 1 && moved >= 4 && !this.still && event.timeStamp - paceAt < 60) this.camera.throw(...pace);
         this.request();
       }
-      if (moved >= 4 || event.type !== 'pointerup' || event.button !== 0) return;
+      if (moved >= 4 || event.type !== 'pointerup' || event.button !== 0 || event.target !== canvas) return;
       const index = pick(event);
       const road = index < 0 ? roadAt(event) : null;
       if (road) events.onRoad(road);
       else events.onPick(index);
     };
-    canvas.addEventListener('pointerup', release, signal);
-    canvas.addEventListener('pointercancel', release, signal);
+    host.addEventListener('pointerup', release, signal);
+    host.addEventListener('pointercancel', release, signal);
     canvas.addEventListener('pointerleave', () => over(-1), signal);
     canvas.addEventListener('contextmenu', (event) => event.preventDefault(), signal);
     canvas.addEventListener('dblclick', (event) => {
       this.camera.glideTo(this.camera.zoomed(0.55, place(event)), this.still);
       this.request();
     }, signal);
-    canvas.addEventListener('wheel', (event) => {
+    host.addEventListener('wheel', (event) => {
       event.preventDefault();
       if (moving()) return;
       const lines = event.deltaMode === 1 ? 20 : 1;
