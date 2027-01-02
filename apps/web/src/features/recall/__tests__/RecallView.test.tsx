@@ -59,6 +59,8 @@ describe('The answer', () => {
     expect(api.explainRecall).toHaveBeenCalledWith('deploy', 2000, undefined);
     expect(api.recall).not.toHaveBeenCalled();
     expect(list(/Memories given/).getAllByRole('button').map((b) => b.textContent?.slice(0, 12))).toEqual(['1Ship by pus', '2Use encrypt']);
+    // The lines before them in the exact text are not counted, so this is not the length of the answer.
+    expect(screen.getByRole('heading', { name: 'The memories take about 56 characters' })).toBeInTheDocument();
     expect(list(/left out/).getByRole('button')).toHaveTextContent('Trend analysislonger than the room left');
     expect(useRecall.getState().marks).toEqual({ ids: ['d', 'a', 'b'], cut: 2 });
     unmount();

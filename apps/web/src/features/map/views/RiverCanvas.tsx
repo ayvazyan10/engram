@@ -30,7 +30,8 @@ export default function RiverCanvas({ model, focus, reduced, onHover, onPick }: 
     const sprites: Record<string, HTMLCanvasElement> = {};
     let dark = false, hover: RiverHit | null = null;
     const readColors = () => {
-      const style = getComputedStyle(document.documentElement);
+      // The hues of the types are the view's own.
+      const style = getComputedStyle(el);
       for (const name of ['sem', 'epi', 'pro', 'fault', 'ink', 'ink-3', 'series', 'contour']) colors[name] = style.getPropertyValue(`--${name}`).trim();
       dark = style.colorScheme === 'dark';
       for (const name of ['sem', 'epi', 'pro']) sprites[name] = glowSprite(colors[name]!);

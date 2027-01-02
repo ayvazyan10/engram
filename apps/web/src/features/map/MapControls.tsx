@@ -205,9 +205,9 @@ export function GalaxyLegend({ asked, faults, truncated, unlinked }: { asked: 'm
         </ul>
         <p>
           Each arm is a region. White stars are semantic, soft blue ones episodic, warm ones procedural.
-          {unlinked ? ` The links could not be loaded: ${unlinked}` : truncated ? ' Only the strongest links were returned, so some may be missing.' : ''}
         </p>
       </details>
+      {(unlinked || truncated) && <p>{unlinked ? `The links could not be loaded: ${unlinked}` : 'Only the strongest links were returned, so some may be missing.'}</p>}
     </div>
   );
 }

@@ -72,7 +72,8 @@ export function reliefPose({ model, lens, threshold, selected, hits, weak, answe
   let rank = 0;
   for (const i of hits) {
     if (up.get(i)?.height === GONE) continue;
-    if (!isAsked(model.nodes[i]!, model.created[i]!, lens)) continue;
+    // A search is not held to the open region: the list and the numbers on the map are not either.
+    if (!isAsked(model.nodes[i]!, model.created[i]!, { ...lens, regionId: null })) continue;
     const order = rank++;
     // Left out of an answer: still to be found, and no more.
     if (answer && weak.has(i)) up.set(i, { height: 0.34, tone: 'rest' });

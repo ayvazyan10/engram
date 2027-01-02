@@ -1586,7 +1586,7 @@ The server rescans the live memory, replaces each selected secret span with exac
 
 ## Atlas Map
 
-The dashboard's Map switcher adds four lazy views at `#/?view=sky|landscape|river|pulse`: **Sky** (a WebGL memory sky), **Landscape** (retention terrain with a Now / +7 / +30 / +90-day decay preview), **River** (braided history by region) and **Pulse** (recall ranks, graph pulls, token budget and exclusions). Pulse uses the existing read-only `POST /api/recall/explain` endpoint; these hash routes select dashboard views, not API endpoints.
+The dashboard draws this map as **Galaxy** (`#/`), **Relief** (`#/?view=relief`) and **Links** (`#/?view=links`), with a flat map (`#/?view=flat`) where the browser has no 3D, and four more views at `#/?view=sky|landscape|river|pulse`: **Sky** (a WebGL memory sky), **Landscape** (retention terrain with a Now / +7 / +30 / +90-day decay preview), **River** (braided history by region) and **Pulse** (recall ranks, graph pulls, token budget and exclusions). Pulse uses the existing read-only `POST /api/recall/explain` endpoint; these hash routes select dashboard views, not API endpoints.
 
 ### `GET /api/map`
 

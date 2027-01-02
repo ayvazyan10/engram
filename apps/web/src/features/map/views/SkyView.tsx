@@ -170,7 +170,7 @@ export default function SkyView({ payload }: { payload: MapPayload }) {
   if (!payload.nodes.length) return <p className="v3-empty">No memories to show in the sky yet.</p>;
   return <section className="v3-view v3-sky" aria-label="Sky view">
     <div className="v3-canvas" ref={host} aria-label="Drag to orbit, scroll to zoom, choose a star for details" />
-    <header className="v3-heading"><small>Atlas · Constellation</small><h2>Night sky of memory</h2><p>Each star is one memory, placed by meaning; clusters are regions, and older clusters lie further back.</p></header>
+    <header className="v3-heading"><small>Constellation</small><h2>Night sky of memory</h2><p>Each star is one memory, placed by meaning; clusters are regions, and older clusters lie further back.</p></header>
     {unavailable ? <p className="v3-empty" role="status">WebGL is unavailable in this browser.</p> : <>
       <details className="v3-legend v3-panel" open={!phone}><summary>Legend</summary><ul>
         <li className="v3-types"><span>● semantic</span><span>● episodic</span><span>● procedural</span></li>

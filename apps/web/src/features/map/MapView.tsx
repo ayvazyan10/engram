@@ -287,9 +287,11 @@ export default function MapView({ area }: Props) {
     for (const i of way?.steps ?? []) void loadTitles(model.nodes[i]!.id);
   }, [linked, model, selectedId, way]);
 
-  /** A memory picked on the map. Where links are drawn a second one asks for the way from the first. */
+  /** A memory picked on the map. Where links are drawn a second one asks for the way from the first, while nothing else is asked. */
   const open = (id: string) => {
-    if (linked && inRelief && selectedId && selectedId !== id && model?.at.has(selectedId)) {
+    // The picture moves from under the pointer.
+    setTip(null);
+    if (linked && inRelief && !hits && !span && selectedId && selectedId !== id && model?.at.has(selectedId)) {
       selectNeuron(null);
       setPath({ from: selectedId, to: id });
       setFocus(id);
@@ -300,7 +302,12 @@ export default function MapView({ area }: Props) {
     selectNeuron(id);
   };
   /** A click: in an answer a memory says first why it is there, in the column. */
-  const pick = (id: string) => (marks?.ids.includes(id) ? setFocus(id) : open(id));
+  const pick = (id: string) => {
+    if (!marks?.ids.includes(id)) return open(id);
+    // An open memory would lie over what the column says.
+    selectNeuron(null);
+    setFocus(id);
+  };
   const toggleRegion = (id: string) => setRegion(regionId === id ? null : id);
   const fit = () => {
     setAbove(false);
@@ -522,7 +529,7 @@ function Ground({ status, error, scoped, onRetry }: { status: string; error: str
       </svg>
       {status === 'error' ? (
         <>
-          <p>Could not chart the map: {error}</p>
+          <p>Could not draw the map: {error}</p>
           <button type="button" className="at-btn sec" onClick={onRetry}>
             Try again
           </button>

@@ -100,7 +100,8 @@ export default function LandscapeView({ payload }: { payload: MapPayload }) {
     };
     const scheme = window.matchMedia('(prefers-color-scheme: dark)');
     const applyTheme = () => {
-      const css = getComputedStyle(document.documentElement);
+      // The hues of the types are the view's own.
+      const css = getComputedStyle(host.current!);
       const c = (token: string) => new THREE.Color(css.getPropertyValue(token).trim());
       const theme = document.documentElement.dataset.theme;
       const dark = theme === 'dark' || (theme !== 'light' && scheme.matches);
@@ -151,12 +152,12 @@ export default function LandscapeView({ payload }: { payload: MapPayload }) {
   if (!payload.nodes.length) return <p className="v3-empty">No memories to show in the landscape yet.</p>;
   return <section className="v3-view v3-landscape" aria-label="Landscape view">
     <div className="v3-canvas" ref={host} aria-label="Drag to orbit, scroll to zoom, choose a marker for details" />
-    <header className="v3-heading"><small>Atlas · Forgetting landscape</small><h2>What will fade</h2><p>Ground height is how strongly memory is still held at each place on the meaning map; the waterline is the archive threshold.</p></header>
+    <header className="v3-heading"><small>Forgetting landscape</small><h2>What will fade</h2><p>Ground height is how strongly memory is still held at each place on the meaning map; the waterline is the archive threshold.</p></header>
     {unavailable ? <p className="v3-empty" role="status">WebGL is unavailable in this browser.</p> : <>
       <details className="v3-legend v3-panel" open={!phone}><summary>Legend</summary><ul>
         <li>Land: summed retention above the archive line (log, contour = ×1.8)</li><li>Sea: below the line — faded</li>
-        <li className="v3-types"><span>● semantic</span><span>● episodic</span><span>● procedural</span></li>
-        <li>Protected: kept afloat, never archived</li><li>Orange rings: unprotected, faint ghosts after archiving below {threshold}%</li>
+        <li className="v3-types"><span><i>●</i> semantic</span><span><i>●</i> episodic</span><span><i>●</i> procedural</span></li>
+        <li>Protected: kept afloat, never archived</li><li>Red rings: unprotected, faint ghosts after archiving below {threshold}%</li>
         <li>Decay: half-life {policy.halfLifeDays} days without recall. A projection, assuming no new recalls.</li>
       </ul></details>
       <section className="v3-time v3-panel" aria-label="Landscape time">

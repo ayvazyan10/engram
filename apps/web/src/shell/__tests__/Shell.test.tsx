@@ -364,7 +364,7 @@ describe('Shell map loading', () => {
     getMap.mockRejectedValueOnce(new Error('offline'));
 
     render(<Shell />);
-    expect(await screen.findByText('Could not chart the map: offline')).toBeInTheDocument();
+    expect(await screen.findByText('Could not draw the map: offline')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('application', { name: /Memory map/ })).toBeInTheDocument();
   });
@@ -912,7 +912,7 @@ describe('Shell keyboard', () => {
     await openAnswer();
     const limit = screen.getByRole('slider', { name: 'Longest answer' });
     press('v', {}, limit);
-    expect(window.location.hash).toBe('#/recall?q=deploy&view=links');
+    expect(window.location.hash).toBe('#/recall?q=deploy&view=relief');
     press('g', {}, limit);
     press('t', {}, limit);
     expect(useRouteStore.getState().route.name).toBe('timeline');

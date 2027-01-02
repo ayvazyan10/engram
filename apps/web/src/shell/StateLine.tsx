@@ -30,7 +30,7 @@ function upkeepWords(ms: number): string {
 }
 
 /** Reads what the server says about itself. What it does not answer is left out, never guessed. */
-function useReads(): Reads {
+function useReads(connected: boolean): Reads {
   const [reads, setReads] = useState<Reads>({});
   const locked = useAuthStore((s) => s.locked);
   useEffect(() => {
@@ -56,7 +56,8 @@ function useReads(): Reads {
       live = false;
       clearInterval(timer);
     };
-  }, [locked]);
+    // The live connection going or coming is the first sign that the server did.
+  }, [locked, connected]);
   return reads;
 }
 
@@ -72,7 +73,7 @@ function Fact({ label, bad, children }: { label: string; bad?: boolean; children
 export default function StateLine() {
   const asking = useRouteStore((s) => s.route.name === 'recall');
   const live = useNeuralStore((s) => s.isConnected);
-  const { server, search, sync, upkeep } = useReads();
+  const { server, search, sync, upkeep } = useReads(live);
   return (
     <footer className="fr-state">
       {server !== undefined && (

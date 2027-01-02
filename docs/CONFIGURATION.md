@@ -329,7 +329,7 @@ img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self' blob
 connect-src 'self' https://cdn.jsdelivr.net ws://localhost:* ws://127.0.0.1:* wss://localhost:* wss://127.0.0.1:*
 ```
 
-Atlas serves its fonts locally. The default policy still permits blob scripts and the listed font/CDN origins from the previous dashboard; those allowances are not required by Atlas's map labels. Override the full policy with `ENGRAM_CSP` to customize it.
+The dashboard serves its fonts locally. The default policy still permits blob scripts and the listed font/CDN origins from the previous dashboard; those allowances are not required by the dashboard. Override the full policy with `ENGRAM_CSP` to customize it.
 
 ### Known limitation — realtime and namespaces
 
@@ -813,11 +813,11 @@ The in-memory vector index rebuilds from the database on server start unless a p
 
 ### Dashboard performance
 
-Atlas draws its memory map with Canvas and D3. `GET /api/map` computes and caches the layout on the server per project scope; small additions are placed near their neighbours without moving existing points. `POST /api/map/rebuild` forces a full layout. See [Atlas Map](API.md#atlas-map) for cache and rebuild behavior.
+The dashboard draws its memory map in 3D with three.js, loaded after the page, and with Canvas and D3 where the browser has no 3D. `GET /api/map` computes and caches the layout on the server per project scope; small additions are placed near their neighbours without moving existing points. `POST /api/map/rebuild` forces a full layout. See [Atlas Map](API.md#atlas-map) for cache and rebuild behavior.
 
-The Map switcher at `#/?view=sky|landscape|river|pulse` also offers **Sky** (a WebGL memory sky), **Landscape** (retention terrain with a Now / +7 / +30 / +90-day decay preview), **River** (braided history by region) and **Pulse** (a read-only recall explanation of ranks, graph pulls, token budget and exclusions). All four views load on demand, with three.js loaded only for Sky and Landscape.
+**More views** on the map also offers **Sky** (a WebGL memory sky), **Landscape** (retention terrain with a Now / +7 / +30 / +90-day decay preview), **River** (braided history by region) and **Pulse** (a read-only recall explanation of ranks, graph pulls, token budget and exclusions) at `#/?view=sky|landscape|river|pulse`. All views load on demand.
 
-Insights and its charts load on demand. After a web build, `pnpm --filter @engram-ai-memory/web check:bundle` enforces gzip JavaScript budgets of 200 KB initially, 125 KB for lazy Insights (including charts) and 220 KB for lazy 3D views (Sky and Landscape).
+Insights and its charts load on demand. After a web build, `pnpm --filter @engram-ai-memory/web check:bundle` enforces gzip JavaScript budgets of 200 KB initially, 125 KB for lazy Insights (including charts) and 220 KB for lazy 3D views (Galaxy, Relief and Links, Sky, Landscape).
 
 ---
 
@@ -825,7 +825,7 @@ Insights and its charts load on demand. After a web build, `pnpm --filter @engra
 
 | Port | Service | Description |
 |---|---|---|
-| `4901` | API Server | Engram REST API + Swagger docs at `/docs` + Atlas dashboard |
+| `4901` | API Server | Engram REST API + Swagger docs at `/docs` + dashboard |
 | `4902` | Dashboard | Standalone dashboard container (`docker compose`). A source build can serve `apps/web/dist` on `4901`. The API image does not include the dashboard bundle |
 | `11435` | Ollama Proxy | Transparent memory-injecting proxy for Ollama |
 
@@ -844,7 +844,7 @@ npm install -g pm2
 ENGRAM_DB_PATH=/data/engram.db pm2 start apps/server/dist/index.js \
   --name engram-api
 
-# The API server also serves the built Atlas dashboard from apps/web/dist.
+# The API server also serves the built dashboard from apps/web/dist.
 
 # Start Ollama proxy (optional)
 pm2 start adapters/ollama/dist/proxy.js \

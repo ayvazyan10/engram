@@ -41,7 +41,7 @@ Most AI tools forget what happened in earlier sessions. Engram stores what your 
 | **Hybrid Search** | Opt in to combine vector similarity with SQLite FTS5 keyword matches in search and recall |
 | **Memory Decay & GC** | Ebbinghaus forgetting curve, auto-archive stale events and automatic summaries, episodic→semantic consolidation |
 | **Memory Reflection** | AI-driven insight engine — the AI connected over MCP reasons over your memories to surface patterns, knowledge gaps, trends, and contradictions. Engram needs no separate LLM or API key for reflection. |
-| **Atlas dashboard** | Map, Recall, Code, Review, Timeline, Insights and Settings with light/dark themes and a ⌘K command palette |
+| **Dashboard** | Your memories as a Galaxy, a Relief or a net of Links, with what your AI would be told, Code, Review, Timeline, Insights and Settings, in light and dark, with a ⌘K command palette |
 | **Optional Namespaces** | Stdio MCP scopes to the current project by default. Choose unscoped access, filtering or a fixed local namespace |
 | **Contradiction Detection** | Heuristics nominate candidates; the connected AI verifies them before using 5 resolution strategies (`keep_newest`, `keep_oldest`, `keep_important`, `keep_both`, `manual`) |
 | **Embedding Upgradability** | `engram model switch` moves all memories to another embedding model while search keeps working, and back in seconds |
@@ -117,7 +117,7 @@ For Claude Code, choose the [recommended plugin](docs/INTEGRATIONS.md#claude-cod
 # Memory for your AI client — npx-based MCP config, no clone/build
 npx -y @engram-ai-memory/cli setup --npx --source cursor
 
-# Optional: REST API + Atlas dashboard on :4901 (requires Git and pnpm; local setup clones and builds the server)
+# Optional: REST API + dashboard on :4901 (requires Git and pnpm; local setup clones and builds the server)
 npm i -g @engram-ai-memory/cli
 engram setup
 engram start
@@ -410,7 +410,7 @@ Install Node.js 22+ and use the [Claude Desktop JSON example](docs/INTEGRATIONS.
 | `@engram-ai-memory/mcp` | MCP server with 15 base tools, 11 optional admin tools and optional code-map tools | [![npm](https://img.shields.io/npm/v/@engram-ai-memory/mcp?color=6366f1)](https://npmjs.com/package/@engram-ai-memory/mcp) |
 | `@engram-ai-memory/cli` | CLI — store, search, recall, reflections, stats, export, import and code maps | [![npm](https://img.shields.io/npm/v/@engram-ai-memory/cli?color=6366f1)](https://npmjs.com/package/@engram-ai-memory/cli) |
 | `@engram-ai-memory/server` | Fastify REST API + Socket.io WebSocket (70 REST method/path pairs under `/api`) | — |
-| `@engram-ai-memory/web` | Atlas dashboard — Map, Recall, Code, Review, Timeline, Insights and Settings | — |
+| `@engram-ai-memory/web` | Dashboard — the map of your memories, Recall, Code, Review, Timeline, Insights and Settings | — |
 | `@engram-ai-memory/vis` | Force-directed layout + animation helpers | [![npm](https://img.shields.io/npm/v/@engram-ai-memory/vis?color=6366f1)](https://npmjs.com/package/@engram-ai-memory/vis) |
 | `@engram-ai-memory/adapter-ollama` | Transparent Ollama memory proxy (:11435) | — |
 
@@ -466,7 +466,7 @@ This is a summary. [docs/CONFIGURATION.md](docs/CONFIGURATION.md) has the full l
 | Service | Port | Purpose |
 |---|---|---|
 | Engram API | **4901** | REST + WebSocket + Swagger UI |
-| Dashboard | **4901** | Atlas dashboard (served from API server) |
+| Dashboard | **4901** | Served from the API server |
 | Dashboard (Docker) | **4902** | Standalone dashboard container, optional |
 | Ollama Proxy | **11435** | Memory injection proxy → Ollama |
 
@@ -483,15 +483,17 @@ This is a summary. [docs/CONFIGURATION.md](docs/CONFIGURATION.md) has the full l
 # From the repo root, serve the seeded database with the built API and dashboard
 ENGRAM_DB_PATH="$PWD/packages/core/engram.db" node apps/server/dist/index.js
 
-# Open the Atlas dashboard
+# Open the dashboard
 # → http://localhost:4901
 ```
 
-**Atlas views** · Map · Recall · Code · Review · Timeline · Insights · Settings
+**Dashboard** · Map · Recall · Code · Review · Timeline · Insights · Settings
 
 Open **Code** at `#/code` to choose an indexed project, explore areas and their imports, inspect file outlines, search for definitions and see callers, impact and linked memories. You can rename, merge, keep apart or reset areas.
 
-Explore memories on a map with named regions, Meaning / Faults / Time lenses and search pins. Its switcher adds four lazily loaded views at URLs such as `#/?view=sky`: **Sky**, a WebGL night sky arranged by meaning and age; **Landscape**, retention terrain with a Now / +7 / +30 / +90-day decay preview; **River**, braided history by region with brush-to-zoom and region following; and **Pulse**, a read-only recall explanation showing ranks, graph pulls, token budget and exclusions. Recall draws the numbered route of what your AI would be told alongside the exact context. Review contradictions, near-duplicates, fading-but-important memories and possible secrets, with Redact for detected secrets. Open any memory to inspect or edit it; archive and memory-sheet contradiction actions offer a six-second Undo. Timeline groups memories by day, Insights holds Numbers and Reflections, and Settings shows connection steps and health. Welcome guides the first connection.
+The map shows every memory in one of three views, and a switch you can drag turns one into the next. **Galaxy**, which opens first: each memory is a star, each link a thread; the most linked and most used stand at the core, regions are the arms, and along an arm it gets newer. **Relief**: the ground is higher where more is known, and a taller peg is more important. **Links**: roads between regions, the net of one memory, and the shortest way between two. Lenses (New, Used, Fading, Faults, Time), search pins, regions, projects and a strip of days work on all three. Without 3D a flat map stands in. **More views** holds that flat map and four more at URLs such as `#/?view=sky`: **Sky**, **Landscape** (retention terrain with a Now / +7 / +30 / +90-day decay preview), **River** (braided history by region) and **Pulse** (a read-only recall explanation).
+
+One field searches as you type, and **Ask** shows what your AI would be told: the memories it would receive, numbered on the map and in the list, why each was taken, the exact text, and a limit you can drag to see what drops out. Review contradictions, near-duplicates, fading-but-important memories and possible secrets, with Redact for detected secrets. Open any memory to inspect or edit it; archive and memory-sheet contradiction actions offer a six-second Undo. Timeline groups memories by day, Insights holds Numbers and Reflections, and Settings shows connection steps and health. Welcome guides the first connection.
 
 Use light or dark mode (or follow the system), open commands with **⌘K / Ctrl+K**, and keep the same project scope as you move between memory views. The layout adapts to phones, with keyboard navigation and an accessible list alongside the map.
 

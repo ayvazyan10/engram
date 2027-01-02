@@ -14,6 +14,7 @@ import { MemoryRow } from '../memory/MemoryRow.js';
 import { useMapStore, type SheetPanel } from '../map/mapStore.js';
 import { DAY_MS } from '../map/lenses.js';
 import { inSpan, spanLabel, useDays } from '../days/daysStore.js';
+import ErrorBoundary from '../../components/ui/ErrorBoundary.js';
 import Cue from './Cue.js';
 import Grab, { useSnap } from './Grab.js';
 import RegionsPanel, { NodeRow } from './RegionsPanel.js';
@@ -398,9 +399,11 @@ export default function MapSheet({ loading, error, onRetry, onLoadMore, loadingM
         </div>
       </section>
       {roads && (
-        <Suspense fallback={null}>
-          <LinksPanel />
-        </Suspense>
+        <ErrorBoundary>
+          <Suspense fallback={null}>
+            <LinksPanel />
+          </Suspense>
+        </ErrorBoundary>
       )}
     </>
   );

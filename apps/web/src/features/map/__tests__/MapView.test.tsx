@@ -125,7 +125,7 @@ describe('MapView before the map can be drawn', () => {
     useMapStore.setState({ status: 'error', error: 'offline', scopeKey: '*' });
     vi.mocked(api.getMap).mockResolvedValue(payload());
     render(<View />);
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not chart the map: offline');
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not draw the map: offline');
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.getByRole('application')).toBeInTheDocument());
   });
@@ -372,9 +372,9 @@ describe('the galaxy', () => {
     const { rerender } = render(<GalaxyLegend asked={null} faults={null} truncated unlinked={null} />);
     expect(screen.getByText('How to read it').closest('details')).not.toHaveAttribute('open');
     expect(screen.getByText('Larger, more important')).toBeInTheDocument();
-    expect(screen.getByText(/Only the strongest links were returned/)).toBeInTheDocument();
+    expect(screen.getByText(/Only the strongest links were returned/)).toBeVisible();
     rerender(<GalaxyLegend asked={null} faults={null} truncated={false} unlinked="offline" />);
-    expect(screen.getByText(/The links could not be loaded: offline/)).toBeInTheDocument();
+    expect(screen.getByText(/The links could not be loaded: offline/)).toBeVisible();
     rerender(<GalaxyLegend asked="memory" faults={null} truncated={false} unlinked={null} />);
     expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Linked directly', 'One step further']);
     rerender(<GalaxyLegend asked={null} faults="2 fault lines on the map." truncated={false} unlinked={null} />);

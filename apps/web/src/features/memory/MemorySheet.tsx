@@ -3,6 +3,7 @@ import { useNeuralStore } from '../../store/neuralStore.js';
 import { useMemoryStore, type MemoryRecord } from '../../store/memoryStore.js';
 import { showToast } from '../../shell/Toasts.js';
 import { Icon } from '../../shell/icons.js';
+import ErrorBoundary from '../../components/ui/ErrorBoundary.js';
 import { api } from '../../lib/api.js';
 import { keyOf } from '../../lib/keys.js';
 import { useRouteStore } from '../../shell/routeStore.js';
@@ -220,8 +221,8 @@ function Sheet({ id, closing, dirty, setDirty, held }: {
       .map(({ node }) => node);
   }, [model, id, hiddenIds]);
   const side = useRouteStore((s) => sideOf(s.route));
-  // Until the map's links are there, and where they cannot be loaded, the memory's own are listed.
-  const haveLinks = useMapStore((state) => state.edges !== null);
+  // Until the map's links are there, and where they cannot be loaded or are not all there, the memory's own are listed.
+  const haveLinks = useMapStore((state) => state.edges !== null && !state.faultsTruncated);
   const linked = (side === 'links' || side === 'galaxy') && haveLinks && score !== undefined;
   const [chosen, setMode] = useState<'read' | 'edit'>('read');
   const mode = held ? 'edit' : chosen;
@@ -579,9 +580,11 @@ function Sheet({ id, closing, dirty, setDirty, held }: {
             )}
             <Content text={memory.content} expanded={expanded} onToggle={() => setExpanded((v) => !v)} />
             {linked && (
-              <Suspense fallback={null}>
-                <LinkedWith id={id} />
-              </Suspense>
+              <ErrorBoundary>
+                <Suspense fallback={null}>
+                  <LinkedWith id={id} />
+                </Suspense>
+              </ErrorBoundary>
             )}
 
             <section className="mm-sec" aria-label="Weight">

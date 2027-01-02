@@ -48,7 +48,7 @@ export default function RiverView({ payload }: { payload: MapPayload }) {
       <p>Every memory is a light carried from the day it was made. Each region’s band swells with the memories it gained at that time.</p>
       <ul className="flow-legend" aria-label="River legend">
         <li>● size = importance</li><li>retention: faded sink and dim (log scale)</li>
-        <li className="flow-sem">● semantic</li><li className="flow-epi">● episodic</li><li className="flow-pro">● procedural</li>
+        <li><span className="flow-sem">●</span> semantic</li><li><span className="flow-epi">●</span> episodic</li><li><span className="flow-pro">●</span> procedural</li>
         <li className="flow-fault">◎ contradictions, dated by the later memory</li>
       </ul>
       {focus && <span className="flow-chip">Following {payload.regions.find((r) => r.id === focus)?.name}<button type="button" aria-label="Clear focus" onClick={() => setFocus(null)}>×</button></span>}

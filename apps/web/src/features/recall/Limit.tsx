@@ -30,7 +30,7 @@ export default function Limit() {
   return (
     <div className="rc-limit">
       <header>
-        <h2>{given.length > 0 ? `The answer takes about ${aboutChars(used)} characters` : 'How long the answer may be'}</h2>
+        <h2>{given.length > 0 ? `The memories take about ${aboutChars(used)} characters` : 'How long the answer may be'}</h2>
         <span>limit {aboutChars(limitChars)}</span>
         <span className="rc-limit-hint">Drag the limit: what does not fit drops out</span>
       </header>
