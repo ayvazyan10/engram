@@ -364,7 +364,7 @@ describe('Shell map loading', () => {
     getMap.mockRejectedValueOnce(new Error('offline'));
 
     render(<Shell />);
-    expect(await screen.findByText('Could not chart the map: offline')).toBeInTheDocument();
+    expect(await screen.findByText('Could not draw the map: offline')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('application', { name: /Memory map/ })).toBeInTheDocument();
   });
