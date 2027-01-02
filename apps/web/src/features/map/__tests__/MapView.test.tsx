@@ -113,10 +113,10 @@ beforeEach(() => {
 });
 
 describe('MapView before the map can be drawn', () => {
-  it('says the map is being charted while the server computes it', () => {
+  it('says the map is being drawn while the server computes it', () => {
     useMapStore.setState({ status: 'pending' });
     render(<View />);
-    expect(screen.getByText(/The map is being charted/)).toBeInTheDocument();
+    expect(screen.getByText(/The map is being drawn/)).toBeInTheDocument();
     expect(screen.queryByRole('application')).not.toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Lens' })).not.toBeInTheDocument();
   });
@@ -133,7 +133,7 @@ describe('MapView before the map can be drawn', () => {
   it('invites the first memory on an empty store', () => {
     ready(payload({ nodes: [], regions: [] }));
     render(<View />);
-    expect(screen.getByText(/Nothing charted yet/)).toBeInTheDocument();
+    expect(screen.getByText(/Nothing on the map yet/)).toBeInTheDocument();
   });
 });
 

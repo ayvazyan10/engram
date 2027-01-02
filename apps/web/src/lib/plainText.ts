@@ -49,6 +49,18 @@ export function toPlainText(value: string): string {
 }
 
 /**
+ * What a memory is called where one line stands for it: its concept, or the
+ * start of its text. A mirrored note file opens with `---`, which is no name:
+ * its own description is, as on the map.
+ */
+export function nameOf({ concept, content }: { concept: string | null; content: string }): string {
+  if (concept && /[\p{L}\p{N}]/u.test(concept)) return toPlainText(concept);
+  const field = (key: string) => new RegExp(`^${key}:[ \\t]*(.+)$`, 'm').exec(content)?.[1]?.trim().replace(/^(["'])(.*)\1$/, '$2');
+  const own = /^---\r?\n/.test(content) ? (field('description') ?? field('name')) : undefined;
+  return toPlainText(own || content);
+}
+
+/**
  * A memory's text with the name it was stored under, unless the text begins
  * with it: "Port 4901" alone does not say of which server. An AI is told the
  * same way, by `memoryStatement` in core, and what it leaves out as no name of

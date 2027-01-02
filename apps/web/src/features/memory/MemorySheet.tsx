@@ -9,7 +9,7 @@ import { useRouteStore } from '../../shell/routeStore.js';
 import { showMap } from '../../shell/switch/switchStore.js';
 import { sideOf } from '../../shell/switch/sides.js';
 import { asMemoryRecord } from '../../hooks/useWebSocket.js';
-import { namedText, toPlainText, toReadableText } from '../../lib/plainText.js';
+import { nameOf, namedText, toPlainText, toReadableText } from '../../lib/plainText.js';
 import { compareTexts, formatDateTime, formatRelative, formatShortDate, textDate } from '../../lib/dates.js';
 import { useServerStats } from '../../lib/serverStats.js';
 import { projectLabel } from '../../lib/projects.js';
@@ -459,7 +459,8 @@ function Sheet({ id, closing, dirty, setDirty, held }: {
     .sort((a, b) => b.strength - a.strength);
   const showProject = known.some((ns) => ns !== null);
   const named = toPlainText(memory?.concept ?? '');
-  const title = memory ? named || shorten(toPlainText(memory.content)) : 'Memory';
+  const name = memory ? nameOf(memory) : 'Memory';
+  const title = name === named ? name : shorten(name);
   const kind = memory && [TYPE_NAME[memory.type], showProject ? projectLabel(memory.namespace, known) : null];
 
   return (

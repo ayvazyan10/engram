@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { toPlainText, toReadableText, memoryRowText, truncateLabel, CONTENT_SLICE_LENGTH } from '../plainText.js';
+import { nameOf, toPlainText, toReadableText, memoryRowText, truncateLabel, CONTENT_SLICE_LENGTH } from '../plainText.js';
 
 describe('toPlainText (H4 — raw Markdown was printed as literal text)', () => {
   it('strips the ATX heading marker every reflection body opens with', () => {
@@ -132,5 +132,17 @@ describe('toReadableText', () => {
 
   it('is total on empty input', () => {
     expect(toReadableText('')).toBe('');
+  });
+});
+
+describe('nameOf', () => {
+  const note = '---\nname: release-notes\ndescription: "How releases are written"\n---\n\nText.';
+  it('calls a mirrored note file by its description, or its name, never by its marks', () => {
+    expect(nameOf({ concept: '---', content: note })).toBe('How releases are written');
+    expect(nameOf({ concept: null, content: '---\nname: release-notes\n---\nText.' })).toBe('release-notes');
+  });
+  it('prefers the concept, and falls back to the text', () => {
+    expect(nameOf({ concept: '**Releases**', content: note })).toBe('Releases');
+    expect(nameOf({ concept: null, content: 'Plain *text*.' })).toBe('Plain text.');
   });
 });

@@ -1,6 +1,6 @@
 import type { ReviewMemory } from '../../lib/api.js';
 import { formatDayHeading, formatTimeOfDay, textDate } from '../../lib/dates.js';
-import { toPlainText, truncateLabel } from '../../lib/plainText.js';
+import { nameOf, truncateLabel } from '../../lib/plainText.js';
 import { toHash, useRouteStore } from '../../shell/routeStore.js';
 
 /** What a card's buttons can do. `dismiss` is each queue's "leave it be". */
@@ -32,7 +32,7 @@ export function percent(value: number): string {
 
 /** A row's one line: the concept, or the start of the text. */
 export function titleOf(memory: ReviewMemory): string {
-  return truncateLabel(toPlainText(memory.concept || memory.content) || 'Untitled memory', 90);
+  return truncateLabel(nameOf(memory) || 'Untitled memory', 90);
 }
 
 /** The memory opens over the current route through `?m=`. */

@@ -511,7 +511,7 @@ export default function MapView({ area }: Props) {
   );
 }
 
-/** Before the map can be drawn: being charted, failed, or nothing to chart. */
+/** Before the map can be drawn: being drawn, failed, or nothing to draw. */
 function Ground({ status, error, scoped, onRetry }: { status: string; error: string | null; scoped: boolean; onRetry: () => void }) {
   return (
     <div className="mp-ground" role={status === 'error' ? 'alert' : undefined}>
@@ -528,10 +528,10 @@ function Ground({ status, error, scoped, onRetry }: { status: string; error: str
           </button>
         </>
       ) : status === 'ready' ? (
-        <p>{scoped ? 'Nothing charted in this project yet.' : 'Nothing charted yet.'} Every memory your AI stores becomes a place on this map.</p>
+        <p>{scoped ? 'Nothing on the map in this project yet.' : 'Nothing on the map yet.'} Every memory your AI stores becomes a place on this map.</p>
       ) : (
         <p aria-live="polite">
-          {status === 'pending' ? 'The map is being charted. Until it is, every memory is in the list.' : 'Opening the map…'}
+          {status === 'pending' ? 'The map is being drawn. Until it is, every memory is in the list.' : 'Opening the map…'}
         </p>
       )}
     </div>
