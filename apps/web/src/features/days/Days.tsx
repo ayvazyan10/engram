@@ -52,6 +52,7 @@ function DayBars({ created, now, types }: { created: ArrayLike<number>; now: num
   const span = useDays((s) => s.span);
   const marked = useDays((s) => s.marked);
   const chosen = useDays((s) => s.chosen);
+  const note = useDays((s) => s.note);
   const [over, setOver] = useState<number | null>(null);
   /** The day a drag or a Shift selection started on, and the day it is at. */
   const from = useRef<number | null>(null);
@@ -117,7 +118,7 @@ function DayBars({ created, now, types }: { created: ArrayLike<number>; now: num
       <header className="dy-head">
         <h2>Stored by day</h2>
         <span className="dy-over">
-          {over !== null && !dragging ? `${format(dateOf(over), 'MMM d')}: ${counts[over]!.toLocaleString('en-US')}` : span ? shown : marks ? `In blue, when ${chosen.size === 0 || chosen.size === marked.size ? 'it was' : 'it and what belongs to it were'} stored${earlier > 0 ? `, ${earlier.toLocaleString('en-US')} earlier` : ''}` : ''}
+          {over !== null && !dragging ? `${format(dateOf(over), 'MMM d')}: ${counts[over]!.toLocaleString('en-US')}` : span ? shown : marks ? `Blue: ${note}${earlier > 0 ? `, ${earlier.toLocaleString('en-US')} earlier` : ''}` : ''}
         </span>
         {span && (
           <button type="button" aria-keyshortcuts="Escape" onClick={clear}>

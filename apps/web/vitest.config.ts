@@ -21,6 +21,8 @@ export default defineConfig({
         'src/main.tsx',
         'src/features/map/MapCanvas.tsx',
         // WebGL painting needs a real browser; sky.ts / landscape.ts maths are unit tested.
+        'src/features/map/relief/scene.ts', // Its parts that draw nothing (ground, pose, camera, labels, links) are tested.
+        'src/features/map/relief/world.ts',
         'src/features/map/views/SkyView.tsx',
         'src/features/map/views/LandscapeView.tsx',
         'src/features/map/views/threeStage.ts',

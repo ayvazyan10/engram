@@ -204,7 +204,7 @@ export default function MapView({ area }: Props) {
         nameOf: (id) => nameOf(id) ?? '',
         titleOf,
         faults: lines,
-        links: onLinks || links ? links : null,
+        links,
         road: onLinks && links?.roads.some((r) => r.key === road) ? road : null,
         overRoad,
         way: onLinks ? (way?.steps ?? null) : null,
@@ -269,9 +269,10 @@ export default function MapView({ area }: Props) {
   useEffect(() => {
     const at = selectedId && model ? model.at.get(selectedId) : undefined;
     const days = (list: readonly number[]) => list.map((i) => model!.created[i]!);
-    if (onLinks && links && way) markDays(days([way.from, way.to]), days(way.steps ?? [way.from, way.to]));
-    else if (at !== undefined) markDays(days([at]), days([at, ...(onLinks && links ? links.bonds[at]!.map((bond) => bond.to) : [])]));
-    return () => markDays([], []);
+    if (onLinks && links && way) markDays(days([way.from, way.to]), days(way.steps ?? [way.from, way.to]), 'this way');
+    else if (at !== undefined && onLinks && links) markDays(days([at]), days([at, ...links.bonds[at]!.map((bond) => bond.to)]), 'it and its links');
+    else if (at !== undefined) markDays(days([at]), days([at]), 'the open memory');
+    return () => markDays([], [], '');
   }, [onLinks, links, model, way, selectedId]);
 
   // Names that several memories share are told apart by their first words, where they will be read.

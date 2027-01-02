@@ -28,6 +28,13 @@
   color: var(--ink);
 }
 
+/* On a phone list.css leaves only the title; how many links there are, and why none came, is said here too. */
+@media (max-width: 800px) {
+  .lk .mp-head p {
+    display: block;
+  }
+}
+
 /* ─── A road: two names, how many links, and the same as a bar ───────────── */
 
 .lk-road {

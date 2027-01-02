@@ -612,11 +612,11 @@ export class ReliefScene {
     return this.camera.project(x, heightAt(this.ground!, x, z) * this.groundScale + (this.side?.plate.lift ?? 0) * Math.max(0, this.k) + above, z);
   }
 
-  /** The marks on the heads: a dot on what is protected, a hollow in a reflection. Seen from near only. */
+  /** The marks on the heads: a dot on what is protected, a hollow in a reflection. Seen on the relief and from near only. */
   private mark(): void {
     const { world, ground, model } = this;
     if (!world || !ground || !model) return;
-    world.studs.visible = this.camera.scale * ground.peg >= VERY_NEAR_PX;
+    world.studs.visible = this.k === 0 && this.camera.scale * ground.peg >= VERY_NEAR_PX;
     if (!world.studs.visible) return;
     let at = 0;
     model.nodes.forEach((node, i) => {

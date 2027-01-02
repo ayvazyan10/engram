@@ -147,7 +147,7 @@ export function ReliefLegend({ note, faults, answer }: { note: string; faults: s
     return (
       <div className="mp-legend">
         <ul aria-label="Legend">
-          <li data-swatch="asked">Given to your AI, in this order</li>
+          <li data-swatch="asked">Given to your AI, in order</li>
           <li data-swatch="earlier">Matched, left out</li>
           <li data-swatch="rest">Everything else</li>
         </ul>

@@ -14,18 +14,20 @@ interface DaysState {
   marked: ReadonlyMap<number, number>;
   /** The days, among them, of the memories picked by hand. */
   chosen: ReadonlySet<number>;
+  /** What the marked days are of, in a few words. */
+  note: string;
 }
 
-export const useDays = create<DaysState>(() => ({ span: null, marked: new Map(), chosen: new Set() }));
+export const useDays = create<DaysState>(() => ({ span: null, marked: new Map(), chosen: new Set(), note: '' }));
 
 /** Marks the days of the memories picked by hand and of all that the map brings forward with them, given by when each was stored. */
-export function markDays(picked: readonly number[], all: readonly number[]): void {
+export function markDays(picked: readonly number[], all: readonly number[], note: string): void {
   const marked = new Map<number, number>();
   for (const at of all) {
     const day = startOfDay(at).getTime();
     marked.set(day, (marked.get(day) ?? 0) + 1);
   }
-  useDays.setState({ marked, chosen: new Set(picked.map((at) => startOfDay(at).getTime())) });
+  useDays.setState({ marked, chosen: new Set(picked.map((at) => startOfDay(at).getTime())), note });
 }
 
 /** The days from one midnight to another, whichever comes first. */

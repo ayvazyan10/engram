@@ -337,7 +337,7 @@ describe('the Links view', () => {
     expect(marked()).toBe(2);
     expect(useDays.getState().chosen.size).toBe(2);
     expect(document.querySelectorAll('.dy-bars [data-mark="own"]')).toHaveLength(1);
-    expect(screen.getByText('In blue, when it was stored, 1 earlier')).toBeInTheDocument();
+    expect(screen.getByText('Blue: this way, 1 earlier')).toBeInTheDocument();
     unmount();
     expect(marked()).toBe(0);
   });
