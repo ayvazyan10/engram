@@ -132,7 +132,7 @@
   height: 34px;
   padding: 0 7px 0 10px;
   background: var(--well);
-  border: 1px solid var(--edge-well);
+  border: 1px solid var(--edge-field);
   border-radius: var(--r-float);
   box-shadow: var(--cut);
   color: var(--ink-2);

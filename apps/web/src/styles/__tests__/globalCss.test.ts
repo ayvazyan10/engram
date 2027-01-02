@@ -92,6 +92,14 @@ describe('Atlas text contrast', () => {
   });
 });
 
+describe('the edges of text fields', () => {
+  it('stand 3:1 from the field and from every ground it lies on, in both modes', () => {
+    for (const t of colourBlocks) {
+      for (const bg of ['well', 'paper', 'surface', 'raised']) expect(contrast(rgb(t['edge-field']!), rgb(t[bg]!)), bg).toBeGreaterThanOrEqual(3);
+    }
+  });
+});
+
 describe('fault graphics and text roles', () => {
   it('keeps a vivid red for graphics, and a legible one for text, in all three token blocks', () => {
     expect(colourBlocks.map((t) => t.fault)).toEqual(['#D23F31', '#FF6B5E', '#FF6B5E']);

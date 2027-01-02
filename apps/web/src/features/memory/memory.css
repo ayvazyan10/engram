@@ -434,7 +434,7 @@
 }
 
 .mm-tag-add {
-  border-style: dashed;
+  border: 1px dashed var(--edge-field);
   color: var(--ink-2);
   cursor: text;
 }
@@ -631,7 +631,7 @@
 .mm-f textarea,
 .mm-input {
   width: 100%;
-  border: 1px solid var(--edge-well);
+  border: 1px solid var(--edge-field);
   border-radius: var(--r-control);
   background: var(--well);
   box-shadow: var(--cut);
