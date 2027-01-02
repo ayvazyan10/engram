@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startOfDay, subDays } from 'date-fns';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import Days, { perDay } from '../Days.js';
 import { useMapStore } from '../../map/mapStore.js';
 import { buildModel } from '../../map/lib/model.js';
-import { NOW, payload } from '../../map/__tests__/payload.js';
+import { NOW, node, payload } from '../../map/__tests__/payload.js';
 import { useDays } from '../daysStore.js';
 
 beforeEach(() => {
@@ -84,6 +84,17 @@ describe('Days', () => {
     render(<Days />);
     expect(screen.getByRole('slider', { name: /up to this many days old/ })).toBeInTheDocument();
     expect(useDays.getState().span).toBeNull();
+  });
+
+  it('counts what is stored after midnight while the page stays open', () => {
+    render(<Days />);
+    const bars = screen.getByRole('slider');
+    expect(bars).toHaveAttribute('aria-valuetext', 'Every day, 4 memories');
+    vi.setSystemTime(NOW + 86_400_000);
+    const p = payload();
+    p.nodes.push(node('late', { createdAt: new Date(NOW + 86_400_000).toISOString() }));
+    act(() => useMapStore.setState({ payload: p, model: buildModel(p) }));
+    expect(bars).toHaveAttribute('aria-valuetext', 'Every day, 5 memories');
   });
 
   it('is nothing before the map is there', () => {

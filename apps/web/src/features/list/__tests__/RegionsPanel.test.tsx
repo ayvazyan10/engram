@@ -48,11 +48,11 @@ describe('MapSheet: Regions', () => {
     expect(onRegion).toHaveBeenCalledWith('r1');
   });
 
-  it('says the regions come with the map while it is charted', () => {
+  it('says the regions come with the map while it is being drawn', () => {
     useMapStore.setState({ model: null, status: 'pending' });
     render(<MapSheet {...props} />);
     fireEvent.click(regionsTab());
-    expect(screen.getByText(/It is being charted now/)).toBeInTheDocument();
+    expect(screen.getByText(/It is being drawn now/)).toBeInTheDocument();
   });
 
   it('shows an open region: its make-up and its memories, each opening the memory', () => {

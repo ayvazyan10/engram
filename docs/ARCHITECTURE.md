@@ -63,7 +63,7 @@ Engram is a **monorepo** composed of a core brain engine, integration interfaces
            ┌──────────────────────────┐
            │  React Dashboard :4901   │
            │  @engram-ai-memory/web                 │
-           │  Atlas: Canvas + D3      │
+           │  Map: three.js + Canvas  │
            │  Socket.io (real-time)   │
            └──────────────────────────┘
 ```
@@ -84,7 +84,7 @@ engram/
 │
 ├── apps/
 │   ├── server/             @engram-ai-memory/server    — REST API + WebSocket
-│   └── web/                @engram-ai-memory/web       — Atlas dashboard
+│   └── web/                @engram-ai-memory/web       — Dashboard
 │
 ├── adapters/
 │   └── ollama/             @engram-ai-memory/adapter-ollama
@@ -348,29 +348,29 @@ See [API.md](API.md) for full endpoint reference and [CONFIGURATION.md](CONFIGUR
 
 ---
 
-## Atlas dashboard (`@engram-ai-memory/web`)
+## Dashboard (`@engram-ai-memory/web`)
 
-Built with **React 19 + Vite 6**, **Canvas + D3** for the memory map, **three.js** loaded on demand for Sky and Landscape, and **Recharts** loaded on demand for Insights.
+Built with **React 19 + Vite 6**, **three.js** loaded on demand for the memory map in 3D, **Canvas + D3** for the flat map that stands in where the browser cannot draw in 3D, and **Recharts** loaded on demand for Insights.
 
 ### Views
 
 | View | What it shows |
 |---|---|
-| Map | Memories in named regions, Meaning / Faults / Time lenses, search pins, and Recent / Regions / Results lists |
-| Recall | A numbered route on the map and the exact context your AI would receive, with ranking and token-budget decisions |
+| Map | Memories in named regions, seen as Galaxy, Relief or Links; Meaning / Faults / Time lenses, search pins, a strip of days to pick, and Recent / Regions / Results lists |
+| Recall | The answer to a question, on the same map: the memories your AI would receive, numbered in their order, why each was taken, the exact text, and a limit to drag |
 | Code (`#/code`) | Choose an indexed project, explore areas and imports, inspect file outlines, find definitions and see callers, impact and linked memories. Rename, merge, keep apart or reset areas. |
 | Review | Contradictions, near-duplicates, fading-but-important memories and possible secrets; word diffs, keyboard triage, bulk actions and Redact |
 | Timeline | Memories grouped by local day, paginated with a stable time anchor and a jump-to-date control |
 | Insights | Numbers (charts and tables, 7/30/90 days, all projects) and Reflections (reports and cycle status) |
 | Settings | Light/dark/system colour mode, connection steps, server and database health, index and embeddings, and read-only decay and sync status |
 
-The Map switcher lazily loads **Sky** (a WebGL memory sky), **Landscape** (retention terrain with a Now / +7 / +30 / +90-day decay preview), **River** (braided history by region, with brush-to-zoom and region following) and **Pulse** (recall ranks, inferred graph threads, token budget and exclusions) at `#/?view=sky|landscape|river|pulse`.
+The map's menu **More views** lazily loads **Sky** (a WebGL memory sky), **Landscape** (retention terrain with a Now / +7 / +30 / +90-day decay preview), **River** (braided history by region, with brush-to-zoom and region following) and **Pulse** (recall ranks, inferred graph threads, token budget and exclusions) at `#/?view=sky|landscape|river|pulse`.
 
 `GET /api/map` projects embeddings into two dimensions, refines positions with similarity links and groups memories into named regions. The server caches layouts per scope and supplies retention and protection values. Region renames are saved on the device. Recall and Pulse use `POST /api/recall/explain`, which previews context without changing access counts, decay timestamps or audit rows.
 
 The memory sheet opens over any route with `?m=<id>` for inspection, editing, tags and connections. Archive and memory-sheet contradiction resolutions wait six seconds before being sent, with Undo by button or ⌘Z / Ctrl+Z. Welcome offers client setup instructions and waits for the first memory.
 
-A desktop rail and phone bottom navigation share hash routes and a persistent All / Global / project scope. The command palette opens with ⌘K / Ctrl+K. The map has keyboard navigation and an accessible list; dialogs and sheets manage focus.
+All of it stands in one window: a bar on top (project, the switch between the map's views, one field for searching and asking, Store a memory, Settings), a tree on the left (the Review queues, projects, regions, code, reflections, the Timeline), the map in the centre with its list on the right and the days under it, and a line on the state of the server at the bottom. Other screens open in the same frame, by hash routes, and the project picked holds for all of them. On a phone the switch is at the bottom, the list is a sheet that can be raised, and the tree opens from the project's name. The command palette opens with ⌘K / Ctrl+K. The map has keyboard navigation and an accessible list; dialogs and sheets manage focus.
 
 ### Real-time updates
 

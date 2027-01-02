@@ -451,7 +451,7 @@ button.at-scope:hover,
   cursor: pointer;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 800px) {
   .at-bar {
     padding: 0 var(--s-4);
   }

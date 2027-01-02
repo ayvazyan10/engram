@@ -2,7 +2,7 @@
 
 # @engram-ai-memory/web
 
-**Atlas dashboard for Engram — Map, Recall, Code, Review, Timeline, Insights and Settings**
+**The Engram dashboard — one map of your memories, with what your AI would be told, Code, Review, Timeline, Insights and Settings**
 
 </div>
 
@@ -10,13 +10,13 @@
 
 ## Overview
 
-The Atlas dashboard provides a map of memories, search and recall, a memory
+The dashboard provides a map of memories, search and recall, a memory
 sheet for inspection and editing, review queues, a timeline, insights, settings,
 and an onboarding guide for connecting an AI.
 
 Everything lives in one window: the top bar (project, switch, the one field,
 Store a memory, Settings), the tree on the left (what waits for you, projects,
-regions, code, reflections), the map in the centre with its list on the right
+regions, code, reflections, and the Timeline at its foot), the map in the centre with its list on the right
 and the days strip below, and a state line. The other screens open in the same
 frame. The switch beside the field turns the map between its sides; click
 one, drag the plate along the row, or press `V` for the next. On a phone the switch is at the bottom and the tree
@@ -106,7 +106,8 @@ outside its slot and reads the frame's measures: `--left`, `--right`, `--top`,
 The parts never import each other's components to talk. They share state:
 
 - `features/map/mapStore.ts`: `model`, `payload`, `lens`, `cutDays`, `regionId`
-  (set it anywhere and the map flies there), `panel`, `hoverId`, `focusId`,
+  (set it anywhere and the map flies there, the list shows that region and a
+  search ends), `panel`, `hoverId`, `focusId`,
   `names`, `arrivals`; for the Links view `edges`, `road`, `overRoad` and `path`,
   the two memories whose way is asked for.
 - `features/days/daysStore.ts`: `span`, the days picked on the strip (null is

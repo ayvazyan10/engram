@@ -143,7 +143,7 @@ describe('Welcome', () => {
     const onDone = vi.fn();
     render(<Welcome loading={false} onRefresh={() => {}} onDone={onDone} />);
     await settle();
-    expect(screen.getByRole('heading', { name: 'Nothing charted yet' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Nothing on the map yet' })).toBeInTheDocument();
     expect(screen.getByText(/Waiting for your first memory/)).toBeInTheDocument();
 
     vi.mocked(api.listMemories).mockResolvedValue({ count: 1, memories: [record('first', 'Prefer pnpm over npm')] });

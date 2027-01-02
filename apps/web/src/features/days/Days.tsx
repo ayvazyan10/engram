@@ -35,7 +35,8 @@ export default function Days() {
   const lens = useMapStore((s) => s.lens);
   const cutDays = useMapStore((s) => s.cutDays);
   const setCut = useMapStore((s) => s.setCut);
-  const [now] = useState(() => Date.now());
+  // Taken again with every new memory: a page left open overnight has a new today.
+  const now = useMemo(() => (model ? Date.now() : 0), [model]);
   // The scrubber has no bars to show a span on: it starts from every day.
   useEffect(() => {
     if (lens === 'time') useDays.setState({ span: null });

@@ -304,7 +304,7 @@
   height: 30px;
   padding: 0 10px;
   background: var(--well);
-  border: 1px solid var(--edge-well);
+  border: 1px solid var(--edge-field);
   border-radius: var(--r-control);
   color: var(--ink);
   font: var(--w-quiet) var(--t-base) var(--font);
@@ -888,6 +888,11 @@
 
   .rv-queues a {
     flex: 1 1 40%;
+  }
+
+  /* Two lines rather than a name cut short. */
+  .rv-queues span {
+    white-space: normal;
   }
 
   .rv-queues a::before {

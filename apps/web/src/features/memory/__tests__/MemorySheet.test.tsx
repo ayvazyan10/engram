@@ -550,12 +550,12 @@ describe('MemorySheet: in the column', () => {
     fireEvent.change(slider, { target: { value: '55' } });
     expect(api.updateMemory).not.toHaveBeenCalled();
     await waitFor(() => expect(api.updateMemory).toHaveBeenCalledTimes(1));
-    expect(api.updateMemory).toHaveBeenCalledWith('a', { importance: 0.55 });
+    expect(api.updateMemory).toHaveBeenCalledWith('a', { importance: 0.55 }, false);
     await waitFor(() => expect(useMemoryStore.getState().records[0]).toMatchObject({ importance: 0.55, tags: '["sync","cloud"]' }));
 
     fireEvent.change(slider, { target: { value: '90' } });
     act(() => useNeuralStore.getState().selectNeuron(null));
-    await waitFor(() => expect(api.updateMemory).toHaveBeenLastCalledWith('a', { importance: 0.9 }));
+    await waitFor(() => expect(api.updateMemory).toHaveBeenLastCalledWith('a', { importance: 0.9 }, false));
   });
 
   it('puts the slider back and says so when the importance could not be saved', async () => {
@@ -566,6 +566,66 @@ describe('MemorySheet: in the column', () => {
     fireEvent.change(slider, { target: { value: '10' } });
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not save the importance: offline');
     expect(slider).toHaveValue('75');
+  });
+
+  /** Moves the importance of the open memory, as the hand does. */
+  const weigh = async (value: string) => {
+    await screen.findByText(/Connected to 1/);
+    const slider = screen.getByRole('slider', { name: 'Importance' });
+    fireEvent.change(slider, { target: { value } });
+    return slider;
+  };
+  type Saved = Awaited<ReturnType<typeof api.updateMemory>>;
+  const saved = (importance: number): Saved => ({ id: 'a', content: '', importance, tags: '[]', concept: null, updatedAt: 'now' });
+
+  it('sends an importance still waiting when the page goes away, and only once', async () => {
+    vi.mocked(api.updateMemory).mockResolvedValue(saved(0.1));
+    renderSheet();
+    open();
+    await weigh('10');
+    window.dispatchEvent(new Event('pagehide'));
+    expect(api.updateMemory).toHaveBeenCalledWith('a', { importance: 0.1 }, true);
+    act(() => useNeuralStore.getState().selectNeuron(null));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.updateMemory).toHaveBeenCalledTimes(1);
+  });
+
+  it('says that the importance could not be saved after the sheet was closed', async () => {
+    vi.mocked(api.updateMemory).mockRejectedValue(new Error('offline'));
+    renderSheet();
+    open();
+    await weigh('10');
+    act(() => useNeuralStore.getState().selectNeuron(null));
+    expect(await screen.findByText('Could not save the importance: offline')).toBeInTheDocument();
+  });
+
+  it('shows what the server holds when the second of two saves fails', async () => {
+    let first = (_: Saved) => {};
+    vi.mocked(api.updateMemory)
+      .mockImplementationOnce(() => new Promise((resolve) => { first = resolve; }))
+      .mockRejectedValueOnce(new Error('offline'));
+    renderSheet();
+    open();
+    const slider = await weigh('60');
+    await waitFor(() => expect(api.updateMemory).toHaveBeenCalledTimes(1));
+    await weigh('90');
+    await act(async () => first(saved(0.6)));
+    expect(slider).toHaveValue('90');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save the importance: offline');
+    expect(slider).toHaveValue('60');
+  });
+
+  it('shows the new importance when the memory was opened again before it was saved', async () => {
+    let reply = (_: Saved) => {};
+    vi.mocked(api.updateMemory).mockImplementation(() => new Promise((resolve) => { reply = resolve; }));
+    renderSheet();
+    open();
+    await weigh('10');
+    open('b');
+    open('a');
+    await screen.findByText(/Connected to 1/);
+    await act(async () => reply(saved(0.1)));
+    expect(screen.getByRole('slider', { name: 'Importance' })).toHaveValue('10');
   });
 
   it('opens its region on the map, and the memories that lie near it', async () => {

@@ -88,7 +88,7 @@
   min-width: 0;
   min-height: 34px;
   padding: 7px 10px;
-  border: 1px solid var(--edge-well);
+  border: 1px solid var(--edge-field);
   border-radius: var(--r-control);
   /* Keep the native select's CSS caret image. */
   background-color: var(--well);

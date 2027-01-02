@@ -457,7 +457,7 @@
 .mp-rename input {
   min-height: 38px;
   padding: 0 10px;
-  border: 1px solid var(--edge-well);
+  border: 1px solid var(--edge-field);
   border-radius: var(--r-control);
   background: var(--well);
   box-shadow: var(--cut);

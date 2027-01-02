@@ -89,6 +89,7 @@ describe('foldStreams', () => {
     expect(streamOf({ source: 'consolidation', content: '[Nightly Build] DONE: 14 files' })).toBe('reports from Nightly Build');
     expect(streamOf({ source: 'claude-code', content: '[Decision] Ship on Fridays' })).toBeNull();
     expect(streamOf({ source: 'claude-code', content: '[REDACTED] is the staging key' })).toBeNull();
+    expect(streamOf({ source: 'claude-code', content: '[Billing] API keys rotate monthly' })).toBeNull();
   });
 
   it('folds reflection bursts by kind and task outcomes by result', () => {

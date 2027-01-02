@@ -13,6 +13,7 @@ import { api, ApiError } from '../../lib/api.js';
 import { refreshServerStats, resetServerStats } from '../../lib/serverStats.js';
 import { useToasts } from '../Toasts.js';
 import { useCodeStore } from '../../features/code/codeStore.js';
+import { useDays } from '../../features/days/daysStore.js';
 import { OVERVIEW, PROJECT } from '../../features/code/__tests__/fixtures.js';
 
 /** The map's canvas draws only, and jsdom cannot draw; the map's own tests
@@ -86,7 +87,7 @@ function record(overrides: Partial<MemoryRecord> = {}): MemoryRecord {
   };
 }
 
-/** Routes the way a link or the rail does. */
+/** Routes the way a link does. */
 function go(to: string) {
   useRouteStore.getState().navigate(to);
 }
@@ -113,6 +114,31 @@ function resetAll() {
   useReviewStore.setState({ scope: undefined, summary: null, summaryLoading: false, summaryFailed: false, queues: {}, cleared: 0 });
   vi.mocked(api.getReviewSummary).mockResolvedValue({ contradictions: 0, duplicates: 0, fading: 0, secrets: 0, fingerprint: 'f' });
   vi.mocked(api.getReviewQueue).mockResolvedValue({ total: 0, items: [] });
+}
+
+/** What the server says an AI would be given: the one memory there is. */
+const ANSWER: Awaited<ReturnType<typeof api.explainRecall>> = {
+  context: '## Knowledge\n• [mem-1 · 2026-01-01] hello world',
+  items: [{ id: 'mem-1', rank: 1, position: 1, offset: 13, section: 'knowledge', type: 'semantic', source: null,
+    via: 'vector', similarity: 0.9, score: 0.9, chars: 34, tokens: 9, included: true }],
+  candidates: 1, budget: { maxTokens: 2000, usedTokens: 9 }, latencyMs: 4,
+};
+
+/** Opens the answer to a question, as its link does. */
+async function openAnswer() {
+  vi.mocked(api.explainRecall).mockResolvedValue(ANSWER);
+  go('/recall?q=deploy');
+  render(<Shell />);
+  await screen.findByRole('heading', { name: 'Your AI would get 1 memory' });
+}
+
+/** Finds memories from the field, at once. */
+async function search(words: string) {
+  const field = await screen.findByLabelText(/search memories/i);
+  fireEvent.change(field, { target: { value: words } });
+  fireEvent.keyDown(field, { key: 'Enter' });
+  await screen.findByRole('heading', { name: new RegExp(`match(es)? “${words}”`) });
+  return field;
 }
 
 describe('Shell effect wiring (W12)', () => {
@@ -536,6 +562,43 @@ describe('Shell on a phone', () => {
     expect(tree).toHaveAttribute('data-open', 'false');
     expect(button).toHaveFocus();
   });
+
+  it('closes the tree when something outside it is pressed, and when another screen opens under it', async () => {
+    render(<Shell />);
+    const button = await screen.findByRole('button', { name: 'All projects' });
+    const tree = screen.getByRole('navigation', { name: 'Engram' });
+    fireEvent.click(button);
+    fireEvent.pointerDown(within(tree).getByRole('tab', { name: 'Code' }));
+    expect(tree).toHaveAttribute('data-open', 'true');
+    fireEvent.pointerDown(screen.getByLabelText(/search memories/i));
+    expect(tree).toHaveAttribute('data-open', 'false');
+    // The button itself closes it with its click, not before it.
+    fireEvent.click(button);
+    fireEvent.pointerDown(button);
+    fireEvent.click(button);
+    expect(tree).toHaveAttribute('data-open', 'false');
+    fireEvent.click(button);
+    act(() => go('/settings'));
+    expect(tree).toHaveAttribute('data-open', 'false');
+  });
+
+  it('closes only the tree with Escape: the answer and the days picked stay', async () => {
+    await openAnswer();
+    const tree = screen.getByRole('navigation', { name: 'Engram' });
+    fireEvent.click(screen.getByRole('button', { name: 'All projects' }));
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(tree).toHaveAttribute('data-open', 'false');
+    expect(useRouteStore.getState().route.name).toBe('recall');
+
+    act(() => go('/'));
+    const span = { from: 0, to: 1 };
+    act(() => useDays.setState({ span }));
+    fireEvent.click(screen.getByRole('button', { name: 'All projects' }));
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(tree).toHaveAttribute('data-open', 'false');
+    expect(useDays.getState().span).toBe(span);
+    act(() => useDays.setState({ span: null }));
+  });
 });
 
 describe('Shell Home', () => {
@@ -555,7 +618,7 @@ describe('Shell Home', () => {
     vi.mocked(api.listMemories).mockResolvedValue({ count: 0, memories: [] });
 
     render(<Shell />);
-    expect(await screen.findByRole('heading', { name: 'Nothing charted yet' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Nothing on the map yet' })).toBeInTheDocument();
     expect(useRouteStore.getState().route.name).toBe('welcome');
 
     act(() => go('/'));
@@ -617,6 +680,54 @@ describe('Shell routes', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Open memory aaaaaaaa-1111' }));
     expect(useNeuralStore.getState().selectedNeuronId).toBe('aaaaaaaa-1111');
+  });
+
+  it('runs the words already in the field again with Enter on a page, and shows what they find', async () => {
+    vi.mocked(api.search).mockResolvedValue({ count: 1, results: [record()] });
+    render(<Shell />);
+    const field = await search('sync');
+    act(() => go('/settings'));
+    expect(field).toHaveValue('sync');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(useRouteStore.getState().route.name).toBe('map');
+    expect(await screen.findByRole('heading', { name: '1 memory matches “sync”' })).toBeInTheDocument();
+  });
+
+  it('does not bring a search back that was on its way when the answer was left', async () => {
+    vi.mocked(api.search).mockResolvedValue({ count: 1, results: [record()] });
+    vi.mocked(api.explainRecall).mockResolvedValue(ANSWER);
+    render(<Shell />);
+    const field = await search('sync');
+    act(() => go('/recall?q=sync'));
+    // Another project searches it again, for the list behind the answer.
+    let reply = (_: Awaited<ReturnType<typeof api.search>>) => {};
+    vi.mocked(api.search).mockImplementation(() => new Promise((resolve) => { reply = resolve; }));
+    act(() => useMemoryStore.getState().setProjectFilter('/code/api'));
+    fireEvent.click(screen.getAllByRole('button', { name: /^Show everything/ })[0]!);
+    await act(async () => reply({ count: 3, results: [record(), record({ id: 'x' }), record({ id: 'y' })] }));
+    expect(field).toHaveValue('');
+    expect(useMemoryStore.getState()).toMatchObject({ searchQuery: '', isSearching: false });
+  });
+
+  it('shows a region picked during a search in the list, and ends the search', async () => {
+    vi.mocked(api.search).mockResolvedValue({ count: 1, results: [record()] });
+    render(<Shell />);
+    const field = await search('sync');
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Engram' })).getByRole('button', { name: /^Sync · encryption/ }));
+    expect(screen.getByRole('heading', { name: 'Sync · encryption' })).toBeInTheDocument();
+    expect(field).toHaveValue('');
+    expect(useMemoryStore.getState().searchQuery).toBe('');
+  });
+
+  it('keeps the answer in the window under a view that takes the place of the map', async () => {
+    go('/recall?q=deploy&view=river');
+    vi.mocked(api.explainRecall).mockResolvedValue(ANSWER);
+    const { container } = render(<Shell />);
+    await screen.findByRole('heading', { name: 'Your AI would get 1 memory' });
+    // What a phone hides the list by (frame.css).
+    expect(container.firstElementChild).not.toHaveAttribute('data-view');
+    act(() => go('/?view=river'));
+    expect(container.firstElementChild).toHaveAttribute('data-view', 'river');
   });
 
   it('opens Settings and the onboarding from their routes', async () => {
@@ -784,6 +895,52 @@ describe('Shell keyboard', () => {
     expect(window.location.hash).toBe('#/?view=galaxy');
     press('v');
     expect(window.location.hash).toBe('#/');
+  });
+
+  it('goes to Code with g c from an answer and copies nothing, also after the palette was open', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    vi.mocked(api.codeProjects).mockResolvedValue({ projects: [] });
+    await openAnswer();
+    press('k', { ctrlKey: true });
+    press('Escape', {}, screen.getByRole('combobox'));
+    press('g');
+    press('c');
+    expect(useRouteStore.getState().route.name).toBe('code');
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it('keeps V and g for the window after the limit of an answer was moved', async () => {
+    await openAnswer();
+    const limit = screen.getByRole('slider', { name: 'Longest answer' });
+    press('v', {}, limit);
+    expect(window.location.hash).toBe('#/recall?q=deploy&view=links');
+    press('g', {}, limit);
+    press('t', {}, limit);
+    expect(useRouteStore.getState().route.name).toBe('timeline');
+  });
+
+  it('leaves the open memory alone while another dialog lies over it', async () => {
+    vi.mocked(api.getGraph).mockResolvedValueOnce({ node: record({ id: 'a' }), connections: [], neighbors: [] } as never);
+    go('/?m=a');
+    render(<Shell />);
+    await screen.findByRole('button', { name: /^Edit/ });
+    press('k', { ctrlKey: true });
+    fireEvent.click(screen.getByText('Store a memory', { selector: '.at-pal-label' }));
+    const close = within(screen.getByRole('dialog', { name: /store/i })).getByRole('button', { name: 'Close' });
+    press('Delete', {}, close);
+    press('e', {}, close);
+    expect(useMemoryStore.getState().hiddenIds.has('a')).toBe(false);
+    expect(screen.queryByRole('form', { name: 'Edit memory' })).not.toBeInTheDocument();
+  });
+
+  it('puts the cursor in the field after Search your memories, wherever the palette was opened from', async () => {
+    render(<Shell />);
+    const commands = await screen.findByRole('button', { name: /commands/i });
+    commands.focus();
+    fireEvent.click(commands);
+    fireEvent.click(screen.getByText('Search your memories'));
+    expect(screen.getByLabelText(/search memories/i)).toHaveFocus();
   });
 
   it('opens Code on its route and g c, with its project in the bar, and / keeps to its own search', async () => {

@@ -193,7 +193,7 @@
   height: 36px;
   padding: 0 10px;
   background: var(--well);
-  border: 1px solid var(--edge-well);
+  border: 1px solid var(--edge-field);
   border-radius: var(--r-control);
   color: var(--ink);
   font: var(--w-control) var(--t-head) var(--font);

@@ -42,10 +42,6 @@ describe('global.css utilities', () => {
     expect(css).toMatch(/\.ec-wrap-anywhere\s*\{[^}]*overflow-wrap:\s*anywhere/);
   });
 
-  it('provides the line clamp the inspector content uses (H10)', () => {
-    expect(css).toMatch(/\.ec-clamp\s*\{[^}]*-webkit-line-clamp/);
-  });
-
   it('strips the native select chrome (M5)', () => {
     expect(css).toMatch(/\.ec-select\s*\{[^}]*appearance:\s*none/);
   });
@@ -92,6 +88,14 @@ describe('Atlas text contrast', () => {
       expect(contrast(rgb(t['on-accent']!), rgb(t.accent!))).toBeGreaterThanOrEqual(4.5);
       for (const bg of ['paper', 'surface', 'raised']) expect(contrast(rgb(t.keep!), rgb(t[bg]!))).toBeGreaterThanOrEqual(4.5);
       for (let n = 1; n <= 4; n++) expect(contrast(rgb(t[`heat-ink-${n}`]!), rgb(t[`heat-${n}`]!))).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
+
+describe('the edges of text fields', () => {
+  it('stand 3:1 from the field and from every ground it lies on, in both modes', () => {
+    for (const t of colourBlocks) {
+      for (const bg of ['well', 'paper', 'surface', 'raised']) expect(contrast(rgb(t['edge-field']!), rgb(t[bg]!)), bg).toBeGreaterThanOrEqual(3);
     }
   });
 });

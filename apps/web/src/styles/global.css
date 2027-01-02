@@ -84,16 +84,6 @@ html {
   overflow-wrap: anywhere;
 }
 
-/* Line-clamped body text with a "Show all" toggle beneath it (H10). The
- * clamp count is set per-element via --clamp-lines. */
-.ec-clamp {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: var(--clamp-lines, 10);
-  line-clamp: var(--clamp-lines, 10);
-  overflow: hidden;
-}
-
 /* ─── Select (M5) ────────────────────────────────────────────────────────────
  * A native select keeps the OS's own chrome — a light-grey caret well on a
  * white strip inside an otherwise dark panel. `appearance: none` plus a caret
@@ -111,28 +101,6 @@ html {
 
 /* Placeholder ink follows the muted Atlas role. */
 input::placeholder, textarea::placeholder { color: var(--ink-3); opacity: 1; }
-
-/* ─── Keycap ─────────────────────────────────────────────────────────────────
- * The search hint names two keys. A key is drawn as a key — a small raised
- * cap on the input surface — so "Enter" reads as the thing you press rather
- * than as a word in the sentence. */
-.ec-kbd {
-  display: inline-block;
-  min-width: 18px;
-  padding: 0 4px;
-  border: 1px solid var(--rule);
-  border-bottom-width: 2px;
-  border-radius: var(--r-control);
-  background: var(--raised);
-  color: var(--ink-2);
-  font-family: var(--font);
-  font-size: 10px;
-  font-weight: 500;
-  line-height: 14px;
-  text-align: center;
-  letter-spacing: 0.01em;
-  vertical-align: middle;
-}
 
 /* ─── Focus (V2) ────────────────────────────────────────────────────────────
  * One rule, applied globally, covers every native interactive element —
@@ -166,15 +134,13 @@ select:focus-visible,
  */
 .ec-hover-tint,
 .ec-hover-bright,
-.ec-primary,
-.ec-press {
+.ec-primary {
   cursor: pointer;
 }
 
 .ec-hover-tint:disabled,
 .ec-hover-bright:disabled,
-.ec-primary:disabled,
-.ec-press:disabled {
+.ec-primary:disabled {
   cursor: not-allowed;
 }
 
@@ -212,37 +178,8 @@ select:focus-visible,
   opacity: 0.5;
 }
 
-/* ─── Heat cell (F6) ────────────────────────────────────────────────────────
- * The hovered or focused mark lifts. recharts' default hover cursor — a
- * full-width pale band behind the row — was the brightest thing in the panel
- * and read as another data mark; the heatmap had no hover affordance at all
- * and 0 of its 168 cells were focusable. Scale rather than a colour change so
- * it works identically on a filled cell and on an empty one, and so the cell's
- * own colour keeps meaning exactly what the key says it means. Keyboard focus
- * gets the same lift plus the global focus ring (see the `[tabindex]` rule
- * above, which these cells match). */
-.ec-cell {
-  position: relative;
-}
-
-.ec-cell:hover,
-.ec-cell:focus-visible {
-  transform: scale(1.3);
-  z-index: 1;
-}
-
-.ec-cell:focus-visible {
-  outline-offset: 0;
-}
-
 @media (prefers-reduced-motion: no-preference) {
-  .ec-cell {
-    transition: transform var(--dur-hover) var(--ease-out);
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .ec-hover-tint, .ec-hover-bright, .ec-primary, .ec-press, .ec-row-transition {
+  .ec-hover-tint, .ec-hover-bright, .ec-primary, .ec-row-transition {
     transition:
       filter var(--dur-hover) var(--ease-out),
       box-shadow var(--dur-hover) var(--ease-out),

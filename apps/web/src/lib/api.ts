@@ -555,10 +555,10 @@ export const api = {
   // deleting them ahead of the UI that will call them.
 
   // Inline edit
-  updateMemory: (id: string, body: { content?: string; importance?: number; tags?: string[]; concept?: string }) =>
+  updateMemory: (id: string, body: { content?: string; importance?: number; tags?: string[]; concept?: string }, keepalive = false) =>
     request<{ id: string; content: string; importance: number; tags: string; concept: string | null; summary?: string | null; contentUpdatedAt?: string; updatedAt: string }>(
       `/memory/${id}`,
-      { method: 'PATCH', body: JSON.stringify(body) }
+      { method: 'PATCH', body: JSON.stringify(body), keepalive }
     ),
 
   // Bulk operations

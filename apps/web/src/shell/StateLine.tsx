@@ -85,7 +85,7 @@ export default function StateLine() {
         data-bad={!live || undefined}
         title={live ? 'New memories appear without a reload' : 'The dashboard shows what it last loaded'}
       >
-        Updates <b>{live ? 'live' : 'offline'}</b>
+        Live updates <b>{live ? 'on' : 'off'}</b>
       </span>
       {search && <Fact label="Search by meaning" bad={search !== 'ready'}>{search}</Fact>}
       {sync && <Fact label="Sync" bad={sync === 'failing'}>{sync}</Fact>}

@@ -234,11 +234,35 @@ export default function Shell() {
   /** `/` and the palette's Search: the one field. On Code, `/` keeps to
    *  Code's own field (`toCode`). */
   const focusSearch = useCallback((toCode = false) => {
+    setMenuOpen(false);
     const code = toCode && useRouteStore.getState().route.name === 'code' ? document.querySelector<HTMLInputElement>(CODE_SEARCH_INPUT) : null;
     const input = code ?? document.querySelector<HTMLInputElement>(SEARCH_INPUT);
     input?.focus();
     input?.select();
   }, []);
+
+  // The phone's tree lies over everything: it closes with a press anywhere
+  // else, and when another screen opens under it. Escape is heard here before
+  // the answer or the days hear it, so that it closes the tree and nothing more.
+  useEffect(() => setMenuOpen(false), [route]);
+  useEffect(() => {
+    if (!menuOpen || !phone) return;
+    const onDown = (event: PointerEvent) => {
+      if (!(event.target as HTMLElement).closest('#tree, [aria-controls="tree"]')) setMenuOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || document.querySelector('[aria-modal="true"]:not(.mm-sheet)')) return;
+      event.preventDefault();
+      setMenuOpen(false);
+      shellRef.current?.querySelector<HTMLElement>('[aria-controls="tree"]')?.focus();
+    };
+    addEventListener('pointerdown', onDown, true);
+    addEventListener('keydown', onKey, true);
+    return () => {
+      removeEventListener('pointerdown', onDown, true);
+      removeEventListener('keydown', onKey, true);
+    };
+  }, [menuOpen, phone]);
 
   /**
    * The keyboard, owned in one place. Escape clears the selected memory unless
@@ -252,9 +276,8 @@ export default function Shell() {
       if (event.defaultPrevented || showStoreModal || locked) return;
       const key = keyOf(event);
       const target = event.target as HTMLElement | null;
-      const typing = Boolean(
-        target && (target.isContentEditable || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')
-      );
+      // A slider takes the arrows, no letters.
+      const typing = Boolean(target && (target.isContentEditable || target.matches?.('input:not([type="range"]), textarea, select')));
       if ((event.metaKey || event.ctrlKey) && key.toLowerCase() === 'k') {
         event.preventDefault();
         setPaletteOpen((v) => !v);
@@ -262,10 +285,7 @@ export default function Shell() {
       }
       if (typing || paletteOpen || event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.key === 'Escape') {
-        if (menuOpen) {
-          setMenuOpen(false);
-          shellRef.current?.querySelector<HTMLElement>('[aria-controls="tree"]')?.focus();
-        } else useNeuralStore.getState().selectNeuron(null);
+        useNeuralStore.getState().selectNeuron(null);
       } else if (key === '/') {
         event.preventDefault();
         focusSearch(true);
@@ -280,13 +300,14 @@ export default function Shell() {
     };
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
-  }, [showStoreModal, locked, paletteOpen, menuOpen, focusSearch, navigate]);
+  }, [showStoreModal, locked, paletteOpen, focusSearch, navigate]);
 
   const openStore = useCallback(() => setShowStoreModal(true), []);
   const openPalette = useCallback(() => setPaletteOpen(true), []);
 
   return (
-    <div ref={shellRef} className="at-shell" data-page={onMap ? undefined : route.name} data-view={view ?? undefined}>
+    // On a phone a view of its own takes the list's room (frame.css), but never an answer's.
+    <div ref={shellRef} className="at-shell" data-page={onMap ? undefined : route.name} data-view={(!asking && view) || undefined}>
       <TopBar phone={phone} menuOpen={menuOpen} onMenu={() => setMenuOpen((v) => !v)} waiting={reviewCount} onStore={openStore} />
       <div className="fr-switch">
         <Switch />

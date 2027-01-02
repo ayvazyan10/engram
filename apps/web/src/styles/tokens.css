@@ -60,6 +60,8 @@
   --lift-control: none;
   --well: #FFFFFF;
   --edge-well: #C3C9D6;
+  /* A text field is known by its edge alone, so that one is 3:1 on every ground. */
+  --edge-field: #7F889A;
   --cut: none;
 
   /* The switch: a plate in a slot, with the drawing it carries. */
@@ -189,6 +191,7 @@
     --lift-control: none;
     --well: #14171B;
     --edge-well: #3A424E;
+    --edge-field: #6B7686;
     --cut: none;
     --slot: #0F1215;
     --slot-cut: inset 0 1px 3px rgba(0, 0, 0, 0.67), inset 0 0 0 1px #262C34, 0 1px 0 #2B313A;
@@ -261,6 +264,7 @@
   --lift-control: none;
   --well: #14171B;
   --edge-well: #3A424E;
+  --edge-field: #6B7686;
   --cut: none;
   --slot: #0F1215;
   --slot-cut: inset 0 1px 3px rgba(0, 0, 0, 0.67), inset 0 0 0 1px #262C34, 0 1px 0 #2B313A;

@@ -43,9 +43,9 @@ describe('StateLine', () => {
 
   it('says whether live updates are connected', () => {
     render(<StateLine />);
-    expect(screen.getByRole('status')).toHaveTextContent('Updates live');
+    expect(screen.getByRole('status')).toHaveTextContent('Live updates on');
     act(() => useNeuralStore.setState({ isConnected: false }));
-    expect(screen.getByRole('status')).toHaveTextContent('Updates offline');
+    expect(screen.getByRole('status')).toHaveTextContent('Live updates off');
   });
 
   it('asks nothing behind the unlock gate', () => {
