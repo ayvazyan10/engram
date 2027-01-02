@@ -341,6 +341,10 @@
   margin: 0;
 }
 
+.mp-legend[data-night] > details:not(:last-child) {
+  margin-bottom: 6px;
+}
+
 .mp-legend[data-night] summary + ul {
   margin-top: 9px;
 }
@@ -419,14 +423,62 @@
   color: var(--ink-2);
 }
 
-/* No room for a key beside the map's own names. */
-@media (max-width: 1180px) {
-  .mp-legend {
+/* No room for a key beside the map's own names: only what the lens or the links have to say.
+   The lenses take the whole first row, the zoom buttons the end of the second. */
+@media (min-width: 801px) and (max-width: 1180px) {
+  .mp-tools {
+    max-width: calc(100% - var(--left) - var(--right) - 24px);
+  }
+
+  .mp-zoom {
+    top: calc(var(--top) + 56px);
+  }
+
+  .mp-legend:not(:has(> p)),
+  .mp-legend > :not(p) {
+    display: none;
+  }
+
+  .mp-legend > p {
+    margin: 0;
+  }
+}
+
+@media (min-width: 801px) and (max-width: 1000px) {
+  .mp-lens small {
     display: none;
   }
 }
 
+/* Between the columns there is no more than the words of the lenses need, and the zoom buttons stand one under the other. */
+@media (min-width: 801px) and (max-width: 910px) {
+  .mp-lens {
+    flex: 0 0 100%;
+    gap: 0;
+  }
+
+  .mp-lens button {
+    flex: 1 0 auto;
+    justify-content: center;
+    padding: 0 3px;
+  }
+
+  .mp-zoom {
+    flex-direction: column;
+  }
+
+  .mp-zoom i {
+    width: auto;
+    height: 1px;
+    margin: 4px 5px;
+  }
+}
+
 @media (max-width: 800px) {
+  .mp-legend {
+    display: none;
+  }
+
   .mp-ground,
   .mp-map:focus-visible::after {
     bottom: calc(var(--bot) + var(--list, 46%));
@@ -473,8 +525,12 @@
 
   .mp-instead {
     left: 12px;
-    right: 64px;
+    right: 72px;
     bottom: calc(var(--bot) + var(--list, 0px) + 12px);
+    /* The marks of the map run on under it here. */
+    padding: 5px 9px;
+    border-radius: var(--r-control);
+    background: var(--tool);
   }
 
   /* Pinch and double-tap zoom; only the way back to the whole map stays. */
