@@ -125,7 +125,7 @@ describe('MapView before the map can be drawn', () => {
     useMapStore.setState({ status: 'error', error: 'offline', scopeKey: '*' });
     vi.mocked(api.getMap).mockResolvedValue(payload());
     render(<View />);
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not chart the map: offline');
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not draw the map: offline');
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.getByRole('application')).toBeInTheDocument());
   });

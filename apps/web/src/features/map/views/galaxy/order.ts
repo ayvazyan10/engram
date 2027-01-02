@@ -304,7 +304,7 @@ export function hull({ rim, axis, isles }: Order): [number, number, number][] {
   return points;
 }
 
-/** Where a link runs, from the first memory (0) to the second (1): inside an arm it follows the arm, between two it dives through the core. The same course as in the shader of plate.ts. */
+/** Where a link runs, from the first memory (0) to the second (1): inside an arm it follows the arm, between two it dives through the core. The same course as in the shader of picture.ts. */
 export function along({ radius, angle, height, kind, xs, ys, zs }: Order, i: number, j: number, t: number): [number, number, number] {
   if (kind[i] === KIND.island) return [xs[i]! + (xs[j]! - xs[i]!) * t, ys[i]! + (ys[j]! - ys[i]!) * t, zs[i]! + (zs[j]! - zs[i]!) * t];
   const bow = 4 * t * (1 - t);

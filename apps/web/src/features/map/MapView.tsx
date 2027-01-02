@@ -529,7 +529,7 @@ function Ground({ status, error, scoped, onRetry }: { status: string; error: str
       </svg>
       {status === 'error' ? (
         <>
-          <p>Could not chart the map: {error}</p>
+          <p>Could not draw the map: {error}</p>
           <button type="button" className="at-btn sec" onClick={onRetry}>
             Try again
           </button>

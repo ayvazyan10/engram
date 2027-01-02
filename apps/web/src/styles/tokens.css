@@ -31,7 +31,6 @@
   --accent-line: #9DBDF2;
   --on-accent: #FFFFFF;
   --keep: #0B6E4F;
-  --keep-fill: #0B6E4F;
   --keep-wash: #DFF1E8;
   --fault: #D23F31;
   --fault-text: #B02E22;
@@ -125,10 +124,7 @@
   --s-5: 20px;
   --s-6: 24px;
   --s-7: 28px;
-  --s-8: 32px;
-  --s-9: 36px;
   --s-10: 40px;
-  --s-11: 44px;
   --s-12: 48px;
 
   /* Radius grows with how far a surface floats. */
@@ -144,7 +140,6 @@
   --dur-out: calc(180ms * var(--motion));
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
-  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -166,7 +161,6 @@
     --accent-line: #3F6194;
     --on-accent: #0F1A2B;
     --keep: #5CC79A;
-    --keep-fill: #0B6E4F;
     --keep-wash: #1C3A30;
     --fault: #FF6B5E;
     --fault-text: #FF8A7E;
@@ -239,7 +233,6 @@
   --accent-line: #3F6194;
   --on-accent: #0F1A2B;
   --keep: #5CC79A;
-  --keep-fill: #0B6E4F;
   --keep-wash: #1C3A30;
   --fault: #FF6B5E;
   --fault-text: #FF8A7E;
