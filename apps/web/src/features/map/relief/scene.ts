@@ -58,7 +58,7 @@ const TURN_FRAME_MS = 30;
 /** So many frames in a row that took this long, and the computer is spared the turning. */
 const LATE_FRAME_MS = 90;
 const LATE_FRAMES = 6;
-/** What the relief needs is made when the galaxy has settled, so that the switch does not wait for it. */
+/** How long the picture rests before what the switch may ask for next is made. */
 const AHEAD_MS = 2500;
 /** How long after the last step of the switch a movement counts as over. */
 const STEP_MS = 160;
@@ -226,7 +226,7 @@ export class ReliefScene {
     const rebuilt = !this.model || this.model.xs !== model.xs;
     if (rebuilt) this.build(model);
     this.model = model;
-    if (rebuilt || before?.links !== next.links) this.buildSides(next, !rebuilt && before !== null);
+    if (rebuilt || before?.links !== next.links) this.buildSides(!rebuilt && before !== null);
     const chosen = before?.asked.selected !== next.asked.selected || before.road !== next.road || before.way !== next.way;
     if (!before || rebuilt || before.asked !== next.asked || before.links !== next.links || chosen) this.pose(!before);
     if (this.side && this.k > 0.5 && before && chosen) this.follow(before.road !== null || before.way !== null);
@@ -275,6 +275,7 @@ export class ReliefScene {
       // From one side to the other the picture passes through the relief.
       this.table?.travel(0);
       this.towards = towards;
+      this.makeSide(towards);
       this.k = -1;
       this.camera.side = 0;
       this.settleHome();
@@ -316,6 +317,7 @@ export class ReliefScene {
     const { camera } = this;
     this.blocks = blocks;
     const same = camera.width === width && camera.height === height && camera.area === area;
+    this.request();
     if (same || width === 0) return;
     camera.width = width;
     camera.height = height;
@@ -324,7 +326,6 @@ export class ReliefScene {
     for (const side of this.sides) if (side?.sky) side.resize(width, height, this.renderer.getPixelRatio());
     this.svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
     this.settleHome();
-    this.request();
   }
 
   /** The colour mode changed: the same model in other light. */
@@ -333,7 +334,7 @@ export class ReliefScene {
     this.light();
     if (this.model && this.shown) {
       this.build(this.model);
-      this.buildSides(this.shown, false);
+      this.buildSides(false);
       this.pose(true);
     }
     this.request();
@@ -505,35 +506,48 @@ export class ReliefScene {
     this.place();
   }
 
-  /** The same in advance, and its programs for the graphics card too. */
-  private raiseAhead(): void {
-    clearTimeout(this.ahead);
-    if (this.world) return;
+  /** When the picture has come to rest, what the switch may ask for next is made, and its programs for the graphics card too: so nothing holds the switch up, or the first picture. */
+  private prepare(): void {
+    const { links } = this.shown!;
+    if (this.ahead !== undefined || (this.world && (!links || (this.sides[0] && this.sides[1])))) return;
     this.ahead = setTimeout(() => {
+      this.ahead = undefined;
       this.raise();
+      this.makeSide(0);
+      this.makeSide(1);
       void this.renderer.compileAsync(this.scene, this.camera.lens);
     }, AHEAD_MS);
   }
 
-  /** Makes the views beside the relief whose data are there. */
-  private buildSides({ links }: Shown, arriving: boolean): void {
+  /** Makes the view the switch is turned to anew; the other one follows when there is time. */
+  private buildSides(arriving: boolean): void {
     const late = this.side === null && arriving;
     for (const side of this.sides) {
       if (!side) continue;
       if (!side.sky) this.scene.remove(side.root);
       side.dispose();
     }
-    if (links) {
-      const galaxy = new GalaxyView(links, this.model!, this.ground!, this.shown!.asked.lens.now, this.shown!.phone, this.renderer);
-      galaxy.resize(this.camera.width, this.camera.height, this.renderer.getPixelRatio());
-      const cords = new LinksView(links, this.model!, this.ground!, this.palette);
-      this.scene.add(cords.root);
-      this.sides = [galaxy, cords];
-    } else this.sides = [null, null];
+    this.sides = [null, null];
+    this.makeSide(this.towards);
     if (late && this.ready && !this.still) this.grownFrom = performance.now();
     this.k = -1;
     this.settleHome();
     this.lead();
+  }
+
+  /** A view beside the relief, once its data are there. */
+  private makeSide(at: 0 | 1): void {
+    const { model, ground, shown, camera, renderer } = this;
+    if (this.sides[at] || !model || !ground || !shown?.links) return;
+    if (at === 0) {
+      const galaxy = new GalaxyView(shown.links, model, ground, shown.asked.lens.now, shown.phone, renderer);
+      galaxy.resize(camera.width, camera.height, renderer.getPixelRatio());
+      this.sides[at] = galaxy;
+    } else {
+      const cords = new LinksView(shown.links, model, ground, this.palette);
+      this.scene.add(cords.root);
+      this.sides[at] = cords;
+    }
   }
 
   /** Where home is, for this store in this window. */
@@ -796,7 +810,10 @@ export class ReliefScene {
       }
       this.events.onReady();
     }
-    if (there) this.raiseAhead();
+    if (busy) {
+      clearTimeout(this.ahead);
+      this.ahead = undefined;
+    } else this.prepare();
     if (busy || this.turning) this.request();
   };
 

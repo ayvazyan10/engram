@@ -181,10 +181,10 @@ export function ReliefLegend({ note, faults, answer }: { note: string; faults: s
 export function GalaxyLegend({ asked, faults, truncated, unlinked }: { asked: 'memory' | 'way' | 'answer' | 'search' | null; faults: string | null; truncated: boolean; unlinked: string | null }) {
   const thread = (width: number) => <LinkGlyph><path d="M1 11C4 3 10 11 13 3" strokeWidth={width} /></LinkGlyph>;
   const star = (size: number, halo = 0) => <LinkGlyph><g fill="currentColor" stroke="none"><circle cx="7" cy="7" r={size} /><circle cx="7" cy="7" r={halo} fillOpacity="0.22" /></g></LinkGlyph>;
-  if (faults !== null) return <div className="mp-legend"><p>{faults}</p></div>;
+  if (faults !== null) return <div className="mp-legend" data-night><p>{faults}</p></div>;
   if (asked) {
     return (
-      <div className="mp-legend">
+      <div className="mp-legend" data-night>
         <ul aria-label="Legend">
           {asked === 'search' ? <li data-swatch="asked">Found</li> : <li data-arc="asked">{thread(2.4)}{asked === 'memory' ? 'Linked directly' : asked === 'way' ? 'The way between the two' : 'How the answer is linked'}</li>}
           {asked === 'memory' && <li>{thread(1)}One step further</li>}
@@ -193,7 +193,7 @@ export function GalaxyLegend({ asked, faults, truncated, unlinked }: { asked: 'm
     );
   }
   return (
-    <div className="mp-legend">
+    <div className="mp-legend" data-night>
       <details>
         <summary>How to read it</summary>
         <ul aria-label="Legend">

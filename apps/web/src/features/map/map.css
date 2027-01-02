@@ -331,6 +331,19 @@
   cursor: pointer;
 }
 
+/* Over the galaxy the night must not show through it in light mode. Folded it is one line. */
+.mp-legend[data-night] {
+  background: var(--tool);
+}
+
+.mp-legend[data-night] summary {
+  margin: 0;
+}
+
+.mp-legend[data-night] summary + ul {
+  margin-top: 9px;
+}
+
 .mp-legend summary:hover {
   color: var(--ink);
 }

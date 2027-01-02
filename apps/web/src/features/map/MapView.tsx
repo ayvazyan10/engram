@@ -129,7 +129,8 @@ export default function MapView({ area }: Props) {
   const wanted = isMap && !flat && ready;
   useEffect(() => {
     if (!wanted) return;
-    const late = setTimeout(() => setRelief((r) => (r === 'coming' ? 'late' : r)), PATIENCE_MS);
+    // A frame later: a picture that is ready by then is drawn in that frame, and comes first.
+    const late = setTimeout(() => requestAnimationFrame(() => setRelief((r) => (r === 'coming' ? 'late' : r))), PATIENCE_MS);
     return () => {
       clearTimeout(late);
       setRelief((r) => (r === 'none' ? r : 'coming'));
