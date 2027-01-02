@@ -1,13 +1,8 @@
-/* ─── Narrower desktops ──────────────────────────────────────────────────── */
+/* ─── Narrower desktops: the chosen file is one click away on its own page ─ */
 
 @media (max-width: 1180px) {
-  .cd-ov,
-  .cd-file {
-    grid-template-columns: minmax(0, 1fr) 320px;
-  }
-
   .cd-area {
-    grid-template-columns: 280px minmax(0, 1fr);
+    grid-template-columns: 240px minmax(0, 1fr);
   }
 
   .cd-area > .cd-insp {
@@ -15,17 +10,13 @@
   }
 
   .cd-find {
-    width: 260px;
+    width: 240px;
   }
 }
 
-/* ─── Phone ──────────────────────────────────────────────────────────────── */
+/* ─── A small window: the right column goes under the page ───────────────── */
 
-@media (max-width: 720px) {
-  .cd-barmeta {
-    display: none;
-  }
-
+@media (max-width: 1000px) {
   .cd,
   .cd-ov,
   .cd-area,
@@ -39,108 +30,101 @@
     overflow: visible;
   }
 
+  .cd-insp {
+    overflow: visible;
+    border-left: 0;
+    border-top: 1px solid var(--edge-bar);
+  }
+
+  .cd-side {
+    border-right: 0;
+  }
+
+  .cd-outline {
+    height: 60vh;
+  }
+
+  /* No room to search in place: the answer replaces the table. */
+  .cd-ov[data-searching] .cd-ov-body {
+    display: none;
+  }
+}
+
+/* ─── Phone: one thing at a time (NARROW in parts.tsx) ───────────────────── */
+
+@media (max-width: 800px) {
   .cd-head {
     grid-template-columns: minmax(0, 1fr);
-    row-gap: var(--s-3);
-    padding: var(--s-4) var(--s-4) 0;
+    gap: 4px;
+    padding: 12px;
   }
 
   .cd-find,
   .cd-file .cd-find {
     grid-column: auto;
     grid-row: auto;
-    width: 100%;
-    box-shadow: none;
+    width: auto;
+    height: 44px;
+    margin-top: 6px;
   }
 
-  .cd-row-desc {
-    max-width: 26ch;
-  }
-
+  .cd-barmeta,
   .cd-find kbd,
   .cd-foot,
   .cd-mx,
   .cd-side-foot,
   .cd-minimap,
+  .cd-back kbd,
   .cd-btns kbd {
     display: none;
   }
 
-  .cd-lede {
-    margin-top: 0;
-  }
-
   .cd-phone-only {
     display: block;
-    margin: var(--s-4) var(--s-3) 0;
+    margin: 0 12px 12px;
   }
 
-  .cd-ov > .cd-insp {
+  .cd-ov > .cd-insp,
+  .cd-file > .cd-insp {
     display: none;
   }
 
-  /* No room to search in place: the answer replaces the table. */
   .cd-ov[data-searching] > .cd-insp {
     display: block;
-    margin-top: var(--s-2);
-    border-left: 0;
-    border-top: 1px solid var(--rule);
-  }
-
-  .cd-ov[data-searching] .cd-ov-body {
-    display: none;
-  }
-
-  .cd-ov-body {
-    padding: var(--s-3) var(--s-2) var(--s-6);
   }
 
   .cd-tbl-wrap {
-    width: 100%;
-  }
-
-  .cd-tbl {
-    width: 100%;
-    border-spacing: 3px;
-  }
-
-  .cd-tbl thead .cd-c-h,
-  .cd-c {
-    width: 40px;
-  }
-
-  .cd-tbl td,
-  .cd-tbl tbody th {
-    height: 44px;
+    padding: 8px 5px;
   }
 
   .cd-n {
-    min-width: 0;
+    width: 100%;
+  }
+
+  .cd-c {
+    min-width: 36px;
+  }
+
+  .cd-tbl td,
+  .cd-tbl tbody th,
+  .cd-n button {
+    height: 44px;
   }
 
   .cd-n button {
     flex-wrap: wrap;
     align-content: center;
     gap: 0 6px;
-    height: 44px;
-    font-size: 15px;
-    font-weight: 560;
-    line-height: 1.2;
   }
 
   .cd-n small {
     display: block;
     flex-basis: 100%;
-    font-size: 12px;
-    font-weight: 400;
-    font-stretch: 87%;
-    color: var(--ink-3);
+    color: var(--ink-2);
+    font: var(--w-quiet) var(--t-small) var(--font);
   }
 
-  .cd-pair {
-    display: none;
-  }
-
+  .cd-pair,
   .cd-files {
     display: none;
   }
@@ -150,28 +134,12 @@
   }
 
   .cd-side {
-    border-right: 0;
-    padding: var(--s-1) var(--s-4) var(--s-2);
-  }
-
-  .cd-area > .cd-ground,
-  .cd-file .cd-ground {
-    padding: var(--s-2) 0 var(--s-6);
-    background: none;
-    border: 0;
-  }
-
-  .cd-files-sheet,
-  .cd-sym-sheet {
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-    background: transparent;
-    padding: var(--s-2) var(--s-4) var(--s-4);
+    padding: 8px 12px 12px;
   }
 
   .cd-ft thead,
-  .cd-ft .cd-num {
+  .cd-ft .cd-num,
+  .cd-ft .cd-bar i {
     display: none;
   }
 
@@ -180,52 +148,53 @@
     height: 48px;
   }
 
-  .cd-ft .cd-bar i {
-    display: none;
-  }
-
   .cd-file-body {
     display: flex;
     flex-direction: column-reverse;
-    margin-top: var(--s-2);
   }
 
   .cd-outline {
     display: block;
-    padding: 0 var(--s-3) var(--s-6);
+    height: auto;
+    padding: 0 12px 20px;
   }
 
   .cd-outline ol {
     overflow: visible;
   }
 
-  .cd-sym {
-    height: 44px;
-  }
-
-  .cd-file > .cd-insp {
-    display: none;
+  .cd-sym,
+  .cd-folders button,
+  .cd-callers a,
+  .cd-toplevel a {
+    min-height: 44px;
   }
 
   .cd-callers a {
-    min-height: 44px;
-    grid-template-columns: 18px minmax(0, 1fr) 70px;
+    grid-template-columns: 14px minmax(0, 1fr) 62px;
   }
 
   .cd-callers .cd-where {
     display: none;
   }
 
+  .cd-chips a {
+    padding: 11px 10px;
+  }
+
   .cd-tabs + [role="tabpanel"] .cd-ps {
-    padding-left: 0;
-    padding-right: 0;
+    padding-inline: 0;
+  }
+
+  .cd-tabs + [role="tabpanel"] .cd-ps:first-child {
+    border-top: 0;
   }
 
   .cd-tabs + [role="tabpanel"] .cd-mems {
     margin: 0;
   }
 
-  .cd-state {
-    margin-top: var(--s-10);
+  .cd-tabs + [role="tabpanel"] .cd-memrow {
+    padding-inline: 0;
   }
 }

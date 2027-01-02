@@ -4,42 +4,49 @@ import { api, type EdgeSummary } from '../../../lib/api.js';
 import { parseHash, useRouteStore } from '../../../shell/routeStore.js';
 import { useMemoryStore } from '../../../store/memoryStore.js';
 import { useNeuralStore } from '../../../store/neuralStore.js';
-import LinksColumn from '../LinksColumn.js';
-import { LinkedWith } from '../LinksPanel.js';
+import MapSheet from '../../list/MapSheet.js';
+import { useDays } from '../../days/daysStore.js';
+import LinksPanel, { LinkedWith } from '../LinksPanel.js';
 import { buildModel } from '../lib/model.js';
 import { loadTitles, useMapStore } from '../mapStore.js';
 import { payload } from './payload.js';
 
-vi.mock('../../../lib/api.js', () => ({ api: { getGraphEdges: vi.fn(), getGraph: vi.fn() }, ApiError: class extends Error {} }));
+vi.mock('../../../lib/api.js', () => ({ api: { getGraphEdges: vi.fn(), getGraph: vi.fn(), stats: vi.fn().mockResolvedValue({ total: 5, byType: {}, bySource: {} }) }, ApiError: class extends Error {} }));
 
 const edge = (sourceId: string, targetId: string, strength: number, relationship = 'relates_to'): EdgeSummary['edges'][number] => ({ id: sourceId + targetId, sourceId, targetId, strength, relationship });
 /** a and b in the first region, d and e in the second; c is linked to nothing. */
 const EDGES = [edge('a', 'b', 0.95), edge('b', 'd', 0.82), edge('d', 'e', 0.5), edge('a', 'd', 0.6, 'contradicts')];
 
-const column = () => render(<LinksColumn><p>Recent memories</p></LinksColumn>);
+const column = () => render(<LinksPanel />);
 
 beforeEach(() => {
   const p = payload();
   useRouteStore.setState({ route: parseHash('#/?view=links') });
   useMemoryStore.setState({ searchQuery: '' });
+  useDays.setState({ span: null });
   useNeuralStore.setState({ selectedNeuronId: null });
   useMapStore.setState({ status: 'ready', payload: p, model: buildModel(p), edges: EDGES, faultError: null, faultsTruncated: false, road: null, path: null, regionId: null, lens: 'meaning', names: {}, titles: new Map(), hoverId: null, overRoad: null });
 });
 
 describe('the right column of the Links view', () => {
-  it('is the usual one in every other view, and when a search, a region or a lens has the answer', async () => {
+  it('is the usual list in every other view, and when a search, a region, a lens or picked days have the answer', async () => {
     useRouteStore.setState({ route: parseHash('#/') });
-    column();
-    const usual = screen.getByText('Recent memories');
+    render(<MapSheet loading={false} error={null} onRetry={vi.fn()} onLoadMore={vi.fn()} loadingMore={false} onRegion={vi.fn()} />);
+    const usual = screen.getByRole('region', { name: 'Recent memories' });
     expect(usual).not.toHaveAttribute('inert');
     act(() => useRouteStore.setState({ route: parseHash('#/?view=links') }));
     expect(await screen.findByRole('heading', { name: 'Roads between regions' })).toBeInTheDocument();
     expect(usual).toHaveAttribute('inert');
+    const roads = () => screen.queryByRole('heading', { name: 'Roads between regions' });
     act(() => useMapStore.getState().setRegion('r1'));
-    expect(screen.queryByRole('heading')).not.toBeInTheDocument();
+    expect(roads()).not.toBeInTheDocument();
     expect(usual).not.toHaveAttribute('inert');
-    act(() => useMapStore.setState({ regionId: null, lens: 'new' }));
-    expect(screen.queryByRole('heading')).not.toBeInTheDocument();
+    act(() => useMapStore.setState({ regionId: null, lens: 'new', panel: 'recent' }));
+    expect(roads()).not.toBeInTheDocument();
+    act(() => useMapStore.setState({ lens: 'meaning' }));
+    expect(await screen.findByRole('heading', { name: 'Roads between regions' })).toBeInTheDocument();
+    act(() => useDays.setState({ span: { from: 0, to: 1 } }));
+    expect(roads()).not.toBeInTheDocument();
   });
 
   it('lists the roads, points at one on the map, and opens it with its links', async () => {
@@ -90,18 +97,18 @@ describe('the right column of the Links view', () => {
 });
 
 describe('what an open memory is linked with', () => {
-  it('lists the nearest first after a contradiction, with the words for it and how many are one step further', () => {
-    render(<LinkedWith id="a" />);
+  it('lists the nearest first, with the words for it and how many are one step further; a contradiction has a section of its own', () => {
+    render(<LinkedWith id="b" />);
     expect(screen.getByRole('heading')).toHaveTextContent('Linked with 2one step further 1 more');
     const rows = screen.getAllByRole('button');
-    expect(rows.map((r) => r.dataset.id)).toEqual(['d', 'b']);
-    expect(rows[0]).toHaveTextContent('In contradiction, Release · npm');
-    expect(rows[1]).toHaveTextContent(/Almost the same, 18 Oct/);
+    expect(rows.map((r) => r.dataset.id)).toEqual(['a', 'd']);
+    expect(rows[0]).toHaveTextContent(/Almost the same, 18 Oct/);
+    expect(rows[1]).toHaveTextContent('Very close, Release · npm');
   });
 
   it('says so when it is linked to nothing', () => {
     render(<LinkedWith id="c" />);
-    expect(screen.getByText(/not linked to any other/)).toBeInTheDocument();
+    expect(screen.getByText(/Not linked to any other/)).toBeInTheDocument();
   });
 
   it('tells memories with one label apart by their first words, and by their day until those are known', async () => {

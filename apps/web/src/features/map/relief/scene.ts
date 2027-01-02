@@ -202,7 +202,19 @@ export class ReliefScene {
     const chosen = before?.asked.selected !== next.asked.selected || before.road !== next.road || before.way !== next.way;
     if (!before || rebuilt || before.asked !== next.asked || before.links !== next.links || chosen) this.pose(!before);
     if (this.side && this.k > 0.5 && before && chosen) this.follow(before.road !== null || before.way !== null);
+    // The eye goes to what an answer gives, once for each question, and home when it is left.
+    const given = (s: Shown | null) => (s?.asked.answer ? s.asked.hits[0] : undefined);
+    if (given(before) !== given(next)) {
+      if (given(next) === undefined) this.fit();
+      else if (next.asked.selected < 0) this.seeAll(next.asked.hits.filter((i) => !next.asked.weak.has(i)));
+    }
     this.request();
+  }
+
+  /** The camera takes in some memories and the height they rise to. */
+  private seeAll(list: readonly number[]): void {
+    const points = list.flatMap((i): Point[] => [0.1, 1.6].map((y) => [this.x[i]!, y, this.z[i]!]));
+    if (points.length > 0) this.camera.glideTo(this.camera.fit(points, this.shown!.phone ? 40 : 64, 30), this.still);
   }
 
   /** The camera goes to what was chosen in the view beside the relief, and home when a road or a way is given up. */
@@ -690,8 +702,8 @@ export class ReliefScene {
       return { key: `${kind}:${nodes[i]!.id}`, kind, text, width: Math.min(limit, textWidth(text, kind === 'open' || kind === 'fault' || kind === 'end' ? 600 : 500) + 15), at, slots, index: i };
     };
 
-    const found = hits.filter((i) => !weak.has(i)).slice(0, phone ? 6 : 12);
-    const hovered = [shown.hover, shown.focus].filter((i, n, all) => i >= 0 && i !== selected && all.indexOf(i) === n);
+    const found = hits.filter((i) => !weak.has(i)).slice(0, asked.answer ? 40 : phone ? 6 : 12);
+    const hovered = [shown.hover, shown.focus].filter((i, n, all) => i >= 0 && i !== selected && all.indexOf(i) === n && !found.includes(i));
     if (this.side && this.k > 0.5) {
       const stage: Stage = { camera, placer, palette: this.palette, ground, model, area, head: (i) => this.head(i), foot: (i) => this.foot(i), name: (kind, i, limit, slots) => name(kind, i, limit, this.head(i), slots) };
       // A step of a way has its number or its name already.
@@ -722,7 +734,7 @@ export class ReliefScene {
     const openRegion = selected >= 0 ? nodes[selected]!.regionId : null;
     const regions = this.regions.filter((r) => r.members.length > 0 && (!only || only.has(r.id)))
       .sort((a, b) => Number(b.id === lens.regionId || b.id === openRegion) - Number(a.id === lens.regionId || a.id === openRegion) || b.count - a.count);
-    if (px / Math.max(1, ground.peg) < 150) {
+    if (px / Math.max(1, ground.peg) < 150 && !asked.answer) {
       const free = ((area.right - area.left) * (area.bottom - area.top)) / 68_000;
       const room = Math.min(only ? 16 : px > NEAR_PX ? 24 : 9, Math.max(1, Math.round(free * (only ? 1.8 : 1) * Math.max(1, px / 42))));
       let count = 0;
@@ -741,7 +753,7 @@ export class ReliefScene {
         if (placed) count++;
       }
     }
-    if (px >= NEAR_PX) {
+    if (px >= NEAR_PX && !asked.answer) {
       let left = px >= VERY_NEAR_PX ? 18 : 12;
       for (const i of this.byWeight) {
         if (left === 0) break;
@@ -766,7 +778,7 @@ export class ReliefScene {
       const label = name('rank', i, 176);
       const long = k < 3 && !phone;
       const width = (long ? label.width : 0) + textWidth(String(k + 1), 600) + 13;
-      placer.put({ ...label, text: long ? label.text : '', rank: k + 1, width, slots: awayFrom(points, k, width), must: long });
+      placer.put({ ...label, current: i === this.shown!.focus || i === this.shown!.hover, text: long ? label.text : '', rank: k + 1, width, slots: awayFrom(points, k, width), must: long });
     });
   }
 

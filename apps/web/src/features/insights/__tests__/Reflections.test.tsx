@@ -19,7 +19,7 @@ vi.mock('../../../lib/api.js', () => ({
   },
 }));
 
-const DB = 'The system moved from PostgreSQL to MongoDB as its primary database for Mission Control';
+const DB = 'The system moved from PostgreSQL to MongoDB as its primary database for the shop';
 
 function insight(id: string, content: string, overrides: Partial<ReflectionInsight> = {}): ReflectionInsight {
   return { id, type: 'trend', content, importance: 0.7, confidence: 0.75, tags: [], createdAt: '2026-07-21T10:00:00.000Z', ...overrides };

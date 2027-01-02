@@ -60,9 +60,9 @@ describe('CommandPalette', () => {
     render(<Host />);
     const input = open();
     await screen.findByRole('option', { name: /^Code/ });
-    fireEvent.change(input, { target: { value: 'createDevAgentServer' } });
+    fireEvent.change(input, { target: { value: 'createBillingServer' } });
     expect(await screen.findByText(/is not a symbol, file or area here/)).toBeInTheDocument();
-    expect(api.codeSearch).toHaveBeenCalledWith('/r/app', 'createDevAgentServer');
+    expect(api.codeSearch).toHaveBeenCalledWith('/r/app', 'createBillingServer');
     expect(screen.queryByText('No command matches.')).not.toBeInTheDocument();
     // The marks split the name into its parts in the accessible name ("create Server Manager").
     const option = screen.getByRole('option', { name: /create\s*Server\s*Manager/ });

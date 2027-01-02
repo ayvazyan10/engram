@@ -91,13 +91,13 @@ outside its slot and reads the frame's measures: `--left`, `--right`, `--top`,
 | Part | Folder | Stylesheet | Props |
 |------|--------|------------|-------|
 | Centre: the map, its tools, the other views | `features/map/` | `map.css`, `relief/relief.css`, `views/*.css` | `MapView({ area })` |
-| Right, while the Links view is open: roads, one road, a way | `features/map/` | `links.css` | `LinksColumn({ children })` round the list; `LinkedWith({ id })` for the open memory |
+| Right, while the Links view is open: roads, one road, a way | `features/map/LinksPanel.tsx` | `links.css` | `LinksPanel()` over the list; `LinkedWith({ id })` in the open memory |
 | Left: the tree | `features/tree/` | `tree.css` | `Tree({ onCommands, onDone })` |
 | Right: recent, results, regions | `features/list/` | `list.css` | `MapSheet({ loading, error, onRetry, onLoadMore, loadingMore, hasMore, onRegion })` |
 | Right, over it: the open memory | `features/memory/` | `memory.css` | `MemorySheet()` |
-| Under the map: days, the Time lens's slider | `features/days/` | `days.css` | `Days()` |
+| Under the map: days to pick, the Time lens's slider | `features/days/` | `days.css` | `Days()` |
 | The field | `features/ask/` | `ask.css` | `SearchBar()` |
-| The answer an AI would get | `features/recall/` | `recall.css` | `RecallView({ onStore })` |
+| The answer an AI would get (`#/recall?q=`): in the place of the list, and its limit in the place of the days | `features/recall/` | `recall.css` | `RecallView({ onStore })`, `Limit()` |
 | Review | `features/review/` | `review.css` | `ReviewView()` |
 | The other screens, each its own | `features/{timeline,insights,code,settings,onboarding}/` | same name | none, or `{ tab }` / `{ loading, onRefresh, onDone }` |
 | Palette and dialogs | `shell/CommandPalette.tsx`, `components/ui/` | `palette.css`, `ui.css` | |
@@ -107,10 +107,16 @@ The parts never import each other's components to talk. They share state:
 
 - `features/map/mapStore.ts`: `model`, `payload`, `lens`, `cutDays`, `regionId`
   (set it anywhere and the map flies there), `panel`, `hoverId`, `focusId`,
-  `names`, `arrivals`; for the Links view `edges`, `road`, `overRoad`, `path`
-  (two memories whose way is asked for), and `dayMarks`, the times the days
-  strip marks: `own` of the chosen memory or the two ends of a way, `joined` of
-  all that belong to them.
+  `names`, `arrivals`; for the Links view `edges`, `road`, `overRoad` and `path`,
+  the two memories whose way is asked for.
+- `features/days/daysStore.ts`: `span`, the days picked on the strip (null is
+  every day); `inSpan(createdAt, span)` says whether a memory is of them.
+  `marked`, the days the map wants seen there (their midnights): of the open
+  memory, and in the Links view of its links or of a way; `chosen`, those of the
+  memories picked by hand.
+- `features/recall/recallStore.ts`: `marks`, what the map marks of an answer
+  (`ids` in order, the first `cut` of them given and numbered 1, 2, …; null
+  when nothing is asked), `data`, the server's whole answer, and `limit`.
 - `store/memoryStore.ts`: `records`, `searchQuery`, `searchResults`,
   `weakerResults`, `projectFilter`, `hiddenIds`.
 - `store/neuralStore.ts`: `selectedNeuronId`, the open memory, kept in step with

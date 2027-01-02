@@ -1,6 +1,7 @@
 /**
- * The memory sheet and the memory row. Values come from tokens.css; the specs
- * are the Atlas direction's detail mockup (design/build/dir-a.html, mock 3).
+ * The open memory in the right column, and the memory row every list shares.
+ * The column's head, tabs, body and foot are list.css: the list, the memory
+ * and the answer take each other's place.
  */
 
 /* ─── Type mark: a shape per type, hollow for reflections ────────────────── */
@@ -23,37 +24,33 @@
 /* ─── Row ────────────────────────────────────────────────────────────────── */
 
 .mm-row {
-  box-sizing: border-box;
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
-  gap: 10px;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 11px;
   width: 100%;
-  padding: 12px 18px;
+  padding: 8px 16px;
   border: 0;
-  border-bottom: 1px solid var(--rule);
-  background: transparent;
-  color: inherit;
-  font: inherit;
+  background: none;
+  color: var(--ink);
+  font: var(--w-quiet) var(--t-base) var(--font);
   text-align: left;
   cursor: pointer;
-  transition: background-color var(--dur-hover) linear;
 }
 
 .mm-row:hover {
-  background: var(--wash);
+  background: var(--wash-2);
 }
 
 .mm-row[aria-current="true"] {
-  background: var(--wash);
-  box-shadow: inset 3px 0 0 var(--ink);
+  background: var(--accent-wash);
 }
 
-.mm-row:focus-visible {
+.at-shell .mm-row:focus-visible {
   outline-offset: -2px;
 }
 
 .mm-row .mm-mark {
-  margin: 4px 0 0 2px;
+  margin-top: 3px;
 }
 
 .mm-row-main {
@@ -65,57 +62,55 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  font-size: 14.5px;
-  line-height: 1.42;
-  color: var(--ink);
+  font-weight: var(--w-control);
   overflow-wrap: anywhere;
 }
 
 .mm-row-t mark {
   padding: 0 1px;
   border-radius: 2px;
-  background: color-mix(in srgb, var(--sem) 18%, transparent);
+  background: var(--accent-wash);
   color: inherit;
 }
 
 .mm-row-m {
   display: flex;
-  flex-wrap: wrap;
-  gap: 2px 12px;
-  margin-top: 5px;
-  font-size: 12.5px;
-  font-stretch: 87%;
-  color: var(--ink-3);
-}
-
-.mm-proj {
-  font-weight: 600;
+  gap: 0 10px;
   color: var(--ink-2);
+  white-space: nowrap;
 }
 
-/* ─── Sheet ──────────────────────────────────────────────────────────────── */
+.mm-row-m > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
-.mm-sheet {
-  /* In the right column, over whatever it holds. */
+/* When it was: never cut. */
+.mm-row-m > span:last-child {
+  flex: none;
+}
+
+/* ─── Its place: over the right column ───────────────────────────────────── */
+
+.mm-slot {
   position: fixed;
   top: var(--top);
   right: 0;
   bottom: var(--bot);
   z-index: 5;
   width: var(--right);
-  display: flex;
-  flex-direction: column;
+  overflow: hidden;
+}
+
+.mm-sheet {
   background: var(--surface);
-  color: var(--ink);
   border-left: 1px solid var(--edge-bar);
-  box-shadow: var(--lift-panel);
-  font-size: 14px;
-  line-height: 1.45;
   animation: mm-in var(--dur-in) var(--ease-out);
 }
 
+/* Focus rests on the sheet itself when it opens; its controls show their own. */
+.at-shell .mm-sheet.mm-sheet:focus-visible,
 .mm-sheet.mm-sheet:focus-visible {
-  /* Focus rests on the sheet itself when it opens; its controls show their own. */
   outline: none;
 }
 
@@ -137,239 +132,285 @@
   }
 }
 
-.mm-head {
-  flex: none;
-  padding: 14px 14px 12px 18px;
-  border-bottom: 1px solid var(--rule);
-}
-
 .mm-head-row {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  font-size: 13px;
-  color: var(--ink-2);
+  align-items: flex-start;
+  gap: 11px;
 }
 
-.mm-head-row > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.mm-head-row .mm-mark {
+  margin: 4px 0 0;
 }
 
-.mm-head h2 {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 640;
-  color: var(--ink);
+.mp-head.mm-head h2 {
+  -webkit-line-clamp: 3;
+  font: var(--w-name) var(--t-head) var(--font);
+  letter-spacing: 0;
+}
+
+.mp-head.mm-head p {
+  display: block;
+  padding-left: 24px;
 }
 
 .mm-icon-btn {
   flex: none;
-  margin-left: auto;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
+  margin: -5px -6px 0 auto;
   border: 0;
   border-radius: var(--r-control);
-  background: transparent;
+  background: none;
   color: var(--ink-2);
   cursor: pointer;
-  transition: background-color var(--dur-hover) linear, color var(--dur-hover) linear;
 }
 
 .mm-icon-btn:hover {
-  background: var(--wash);
+  background: var(--control-hover);
   color: var(--ink);
 }
 
-.mm-tabs {
-  display: flex;
-  gap: 2px;
-  width: max-content;
-  margin-top: 10px;
-  padding: 3px;
-  border-radius: 7px;
-  background: var(--wash);
-}
-
-.mm-tabs button {
-  padding: 5px 14px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--ink-2);
-  font: inherit;
-  font-size: 13.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: color var(--dur-hover) linear;
-}
-
-.mm-tabs button:hover {
-  color: var(--ink);
-}
-
-.mm-tabs button[aria-selected="true"] {
-  background: var(--raised);
-  color: var(--ink);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
-}
-
-.mm-body {
+.mm-mode,
+.mm-form {
   flex: 1;
+  display: flex;
+  flex-direction: column;
   min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
+
+.mm-form[hidden] {
+  display: none;
+}
+
+/* ─── Sections ───────────────────────────────────────────────────────────── */
 
 .mm-sec {
   margin: 0;
-  padding: 16px 18px;
-  border-bottom: 1px solid var(--rule);
+  padding: 12px 16px;
+}
+
+.mm-sec ~ .mm-sec {
+  border-top: 1px solid var(--rule);
 }
 
 .mm-sec h3 {
-  margin: 0 0 8px;
-  font-size: 13px;
-  font-weight: 640;
+  margin: 0 0 6px;
   color: var(--ink-2);
+  font: var(--w-control) var(--t-base) var(--font);
 }
 
 .mm-text {
   margin: 0;
-  font-size: 15px;
-  line-height: 1.6;
+  font: var(--w-quiet) var(--t-base) var(--font);
+  line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  user-select: text;
 }
 
 .mm-small {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.5;
   color: var(--ink-2);
+  font: var(--w-quiet) var(--t-base) var(--font);
 }
 
+/* Words that do something: underlined, never a box. */
+.mm-quiet,
+.mm-link,
 .mm-small a {
   color: var(--ink);
+  font: var(--w-control) var(--t-base) var(--font);
+  text-decoration: underline;
+  text-decoration-color: var(--contour);
+  text-underline-offset: 3px;
+}
+
+.mm-quiet,
+.mm-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
 }
 
 .mm-quiet {
   display: inline-flex;
   align-items: center;
-  min-height: 30px;
-  margin: 6px 0 0 -8px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--r-control);
-  background: transparent;
-  color: var(--ink-2);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color var(--dur-hover) linear, color var(--dur-hover) linear;
+  gap: 5px;
+  margin-top: 6px;
 }
 
-.mm-quiet:hover {
-  background: var(--wash);
-  color: var(--ink);
+.mm-quiet:disabled {
+  color: var(--ink-2);
+  text-decoration: none;
+  cursor: default;
+}
+
+.mm-quiet:not(:disabled):hover,
+.mm-link:hover,
+.mm-small a:hover {
+  text-decoration-color: currentColor;
 }
 
 .mm-error {
-  margin: 12px 18px 0;
-  padding: 8px 10px;
+  margin: 12px 16px 0;
+  padding: 7px 10px;
   border-left: 3px solid var(--fault);
   border-radius: 4px;
   background: var(--raised);
-  font-size: 13px;
-  line-height: 1.45;
+  font: var(--w-quiet) var(--t-base) var(--font);
   overflow-wrap: anywhere;
 }
 
-/* Importance against retention, with the archive threshold marked. */
-.mm-meter {
+/* ─── Importance, moved by hand, and what is left of it ──────────────────── */
+
+.mm-weigh {
   display: grid;
-  grid-template-columns: 86px minmax(0, 1fr) 42px;
-  align-items: center;
-  gap: 10px;
-  margin: 0 0 8px;
-  font-size: 13px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
   color: var(--ink-2);
+  font: var(--w-quiet) var(--t-base) var(--font);
+}
+
+.mm-weigh + .mm-weigh {
+  margin-top: 8px;
+}
+
+.mm-weigh > b {
+  color: var(--ink);
+  font-weight: var(--w-control);
+  font-variant-numeric: tabular-nums;
+}
+
+.mm-weigh > :is(input, .mm-bar, p) {
+  grid-column: 1 / -1;
+}
+
+.mm-weigh p {
+  margin: 0;
+  font: var(--w-quiet) var(--t-small) var(--font);
+}
+
+.mm-range {
+  appearance: none;
+  width: 100%;
+  height: 18px;
+  margin: 0;
+  background: none;
+  cursor: ew-resize;
+}
+
+.mm-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--ink) var(--v), var(--contour) var(--v));
+}
+
+.mm-range::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--ink) var(--v), var(--contour) var(--v));
+}
+
+.mm-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 18px;
+  margin-top: -7px;
+  border: 3px solid var(--surface);
+  border-radius: 3px;
+  background: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink-2);
+}
+
+.mm-range::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 12px;
+  height: 18px;
+  border: 3px solid var(--surface);
+  border-radius: 3px;
+  background: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink-2);
 }
 
 .mm-bar {
   position: relative;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--wash-2);
+  height: 4px;
+  margin: 5px 0 6px;
+  border-radius: 2px;
+  background: var(--contour);
 }
 
 .mm-bar i {
   position: absolute;
   inset: 0 auto 0 0;
-  border-radius: 3px;
-  background: var(--ink);
-}
-
-.mm-bar i[data-kind="retention"] {
+  border-radius: 2px;
   background: var(--ink-2);
 }
 
+/* The line under which it is archived. */
 .mm-bar b {
   position: absolute;
   top: -3px;
   bottom: -3px;
-  width: 1.5px;
+  width: 2px;
   background: var(--fault);
 }
 
-.mm-meter strong {
-  font-weight: 600;
-  font-stretch: 75%;
+/* ─── Facts and tags ─────────────────────────────────────────────────────── */
+
+.mm-kv {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 12px;
+  margin: 0;
+  font: var(--w-quiet) var(--t-base) var(--font);
+}
+
+.mm-kv dt {
+  color: var(--ink-2);
+}
+
+.mm-kv dd {
+  min-width: 0;
+  margin: 0;
+  font-weight: var(--w-control);
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
   text-align: right;
-  color: var(--ink);
 }
 
-.mm-note {
-  margin: 2px 0 0;
-  font-size: 12.5px;
-  line-height: 1.4;
-  color: var(--ink-3);
+.mm-kv .mm-link {
+  text-align: right;
 }
 
-/* Tags. */
 .mm-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .mm-tag {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   max-width: 100%;
-  min-width: 0;
-  height: 26px;
-  padding: 0 4px 0 10px;
-  border: 1px solid transparent;
-  border-radius: 13px;
-  background: var(--wash);
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
+  min-height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--edge-control);
+  border-radius: 4px;
+  color: var(--ink);
+  font: var(--w-quiet) var(--t-small) var(--font);
+  overflow-wrap: anywhere;
 }
 
 .mm-tag > span {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .mm-tag button {
@@ -378,40 +419,40 @@
   place-items: center;
   width: 18px;
   height: 18px;
+  margin-right: -5px;
   padding: 0;
   border: 0;
-  border-radius: 9px;
-  background: transparent;
+  border-radius: 3px;
+  background: none;
   color: var(--ink-2);
-  font: inherit;
-  font-size: 14px;
-  line-height: 1;
   cursor: pointer;
 }
 
 .mm-tag button:hover {
-  background: var(--rule);
+  background: var(--wash-2);
   color: var(--ink);
 }
 
 .mm-tag-add {
-  padding: 0 8px 0 10px;
-  border-color: var(--rule);
-  background: transparent;
+  border-style: dashed;
   color: var(--ink-2);
   cursor: text;
 }
 
 .mm-tag-add:focus-within {
-  border-color: var(--ink);
+  border: 1px solid var(--focus);
 }
 
 .mm-tag-add input {
-  width: 84px;
+  width: 64px;
   border: 0;
-  background: transparent;
+  background: none;
   color: var(--ink);
   font: inherit;
+}
+
+.at-shell .mm-tag-add input:focus-visible,
+.mm-tag-add input:focus-visible {
   outline: none;
 }
 
@@ -419,122 +460,101 @@
   color: var(--ink-2);
 }
 
-/* Facts. */
-.mm-kv {
-  display: grid;
-  grid-template-columns: 96px minmax(0, 1fr);
-  gap: 6px 10px;
-  margin: 0;
-  font-size: 13.5px;
-}
+/* ─── Contradictions ─────────────────────────────────────────────────────── */
 
-.mm-kv dt {
-  color: var(--ink-3);
-}
-
-.mm-kv dd {
-  margin: 0;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-/* Contradictions, drawn as the map draws faults. */
 .mm-fault {
   margin: 0 0 10px;
-  padding: 10px 12px;
+  padding: 9px 11px 11px;
   border: 1px solid color-mix(in srgb, var(--fault) 40%, var(--rule));
-  border-left: 3px solid var(--fault);
-  border-radius: 4px;
-  background: var(--raised);
+  border-radius: 7px;
 }
 
 .mm-fault[data-done="true"] {
-  border-color: var(--rule);
-  border-left-color: var(--keep);
+  border-color: var(--keep);
 }
 
 .mm-fault-t {
-  overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
   padding: 0;
   border: 0;
-  background: transparent;
+  background: none;
   color: var(--ink);
-  font: inherit;
-  font-size: 13.5px;
-  line-height: 1.45;
+  font: var(--w-control) var(--t-base) var(--font);
+  overflow-wrap: anywhere;
   text-align: left;
   cursor: pointer;
 }
 
 .mm-fault-t:hover {
   text-decoration: underline;
-  text-underline-offset: 2px;
+  text-underline-offset: 3px;
 }
 
 .mm-fault-m {
-  margin: 4px 0 8px;
-  font-size: 12px;
-  font-stretch: 87%;
-  color: var(--ink-3);
+  margin: 2px 0 8px;
+  color: var(--ink-2);
+  font: var(--w-quiet) var(--t-small) var(--font);
 }
 
 .mm-fault-done {
   margin: 0;
-  font-size: 13px;
-  font-weight: 600;
+  font: var(--w-control) var(--t-base) var(--font);
 }
 
 .mm-res {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 6px;
 }
 
 .mm-res button {
   min-height: 28px;
-  padding: 0 9px;
-  border: 1px solid var(--rule);
+  padding: 0 6px;
+  border: 1px solid var(--edge-control);
   border-radius: 5px;
-  background: transparent;
+  background: var(--control);
   color: var(--ink);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 600;
+  font: var(--w-control) var(--t-base) var(--font);
   cursor: pointer;
-  transition: background-color var(--dur-hover) linear;
 }
 
 .mm-res button:hover {
-  background: var(--wash);
+  background: var(--control-hover);
 }
 
-/* Connections: the memory at the other end, and how strongly. */
+/* ─── The memories it is linked to, and the ones near it ─────────────────── */
+
 .mm-conns {
-  list-style: none;
-  margin: 0;
+  margin: 0 -16px;
   padding: 0;
+  list-style: none;
 }
 
 .mm-conn {
-  box-sizing: border-box;
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) 54px;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
+  gap: 11px;
   width: 100%;
-  min-height: 32px;
-  padding: 4px 0;
+  min-height: 28px;
+  padding: 0 16px;
   border: 0;
-  background: transparent;
+  background: none;
   color: var(--ink);
-  font: inherit;
-  font-size: 13.5px;
+  font: var(--w-quiet) var(--t-base) var(--font);
   text-align: left;
   cursor: pointer;
+}
+
+.mm-conn:hover {
+  background: var(--wash-2);
+}
+
+.at-shell .mm-conn:focus-visible {
+  outline-offset: -2px;
 }
 
 .mm-conn-t {
@@ -543,19 +563,20 @@
   white-space: nowrap;
 }
 
-.mm-conn:hover .mm-conn-t {
-  text-decoration: underline;
-  text-underline-offset: 2px;
+.mm-conn time {
+  color: var(--ink-2);
 }
 
-.mm-conn i {
-  display: block;
+/* How strong the link is. */
+.mm-conn > i {
+  width: 40px;
   height: 4px;
   border-radius: 2px;
-  background: var(--ink-2);
+  background: linear-gradient(90deg, var(--ink-2) var(--v), var(--contour) var(--v));
 }
 
-/* Loading. */
+/* ─── Loading ────────────────────────────────────────────────────────────── */
+
 .mm-skel {
   display: block;
   height: 10px;
@@ -575,136 +596,102 @@
   }
 }
 
-/* The fixed foot: what Archive means, and the two actions. */
-.mm-foot {
-  flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 18px;
-  border-top: 1px solid var(--rule);
-  background: var(--surface);
-}
-
-.mm-foot p {
-  flex: 1 0 100%;
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.35;
-  color: var(--ink-3);
-}
-
-.mm-foot .at-btn {
-  flex: 1;
-  justify-content: center;
-}
-
-.mm-foot p[data-tone="fault"] {
-  color: var(--fault-text);
-}
-
-/* Edit. */
-.mm-form {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.mm-form[hidden] {
-  display: none;
-}
+/* ─── Edit ───────────────────────────────────────────────────────────────── */
 
 .mm-fields {
   min-width: 0;
   margin: 0;
-  padding: 16px 18px;
+  padding: 14px 16px;
   border: 0;
 }
 
 .mm-f {
-  margin: 0 0 16px;
+  margin: 0 0 14px;
 }
 
 .mm-f label {
   display: block;
-  margin: 0 0 6px;
-  font-size: 13px;
-  font-weight: 600;
+  margin: 0 0 5px;
   color: var(--ink-2);
+  font: var(--w-control) var(--t-base) var(--font);
 }
 
-.mm-f-row {
-  display: flex !important;
+.mm-f .mm-f-row {
+  display: flex;
   justify-content: space-between;
+  margin-bottom: 2px;
 }
 
 .mm-f-row b {
-  font-weight: 600;
-  font-stretch: 75%;
-  font-variant-numeric: tabular-nums;
   color: var(--ink);
+  font-weight: var(--w-control);
+  font-variant-numeric: tabular-nums;
 }
 
 .mm-f textarea,
 .mm-input {
-  box-sizing: border-box;
   width: 100%;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--edge-well);
   border-radius: var(--r-control);
-  background: var(--raised);
+  background: var(--well);
+  box-shadow: var(--cut);
   color: var(--ink);
-  font: inherit;
+  font: var(--w-quiet) var(--t-control) var(--font);
 }
 
 .mm-f textarea {
-  min-height: 150px;
-  padding: 10px 12px;
-  font-size: 14.5px;
-  line-height: 1.55;
+  display: block;
+  min-height: 220px;
+  padding: 9px 11px;
+  line-height: 1.5;
   resize: vertical;
 }
 
 .mm-input {
-  min-height: 40px;
-  padding: 0 12px;
-  font-size: 15px;
+  min-height: 34px;
+  padding: 0 11px;
 }
 
-.mm-f textarea:focus-visible,
-.mm-input:focus-visible {
+.at-shell :is(.mm-f textarea, .mm-input):focus-visible {
   outline: none;
-  border-color: var(--ink);
-  box-shadow: 0 0 0 3px var(--wash-2);
-}
-
-.mm-f input[type="range"] {
-  width: 100%;
-  margin: 0;
-  accent-color: var(--ink);
+  border-color: var(--accent);
+  box-shadow: var(--cut), 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
 .mm-hint {
   margin: 5px 0 0;
-  font-size: 12.5px;
-  color: var(--ink-3);
+  color: var(--ink-2);
+  font: var(--w-quiet) var(--t-small) var(--font);
+}
+
+.mp-foot p[data-tone="fault"] {
+  color: var(--fault-text);
 }
 
 @media (max-width: 800px) {
-  .mm-head { padding-top: calc(14px + env(safe-area-inset-top)); }
-
-  /* A phone gets the whole screen for one memory. */
-  .mm-sheet {
-    inset: 0;
-    z-index: 25;
+  /* In the place of the list, at its height; over a page, which has none, the whole room. */
+  .mm-slot {
+    left: 0;
     width: auto;
+    pointer-events: none;
+  }
+
+  .mm-sheet {
     border-left: 0;
     animation-name: mm-up;
   }
 
   .mm-sheet[data-state="closing"] {
     animation-name: mm-down;
+  }
+
+  .at-shell[data-page] .mm-sheet {
+    height: 100%;
+    border-radius: 0;
+  }
+
+  .at-shell[data-page] .mm-sheet .mp-grab {
+    display: none;
   }
 
   @keyframes mm-up {
@@ -719,31 +706,31 @@
     }
   }
 
-  .mm-foot {
-    padding-bottom: calc(12px + env(safe-area-inset-bottom));
+  .mp-head.mm-head {
+    padding-top: 6px;
   }
 
-  .mm-foot .mm-foot-note {
-    display: none;
+  .mp-head.mm-head h2 {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+
+  .mm-tag {
+    gap: 0;
+  }
+
+  .mm-tag button {
+    margin: 0 -7px 0 0;
+  }
+
+  .mm-tag input {
+    width: 90px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .mm-skel {
     animation: none;
-  }
-}
-
-.mm-mode {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-}
-
-@media (max-width: 800px) {
-  .mm-tag {
-    height: auto;
-    min-height: 46px;
   }
 }

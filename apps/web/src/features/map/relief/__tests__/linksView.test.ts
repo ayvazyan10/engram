@@ -20,7 +20,7 @@ const ground = buildGround(model);
 
 const meaning: LensState = { lens: 'meaning', cutDays: 30, now: NOW, hits: null, regionId: null };
 const shown = (more: Partial<Shown> = {}, lens: Partial<LensState> = {}, asked: Partial<Shown['asked']> = {}): Shown => ({
-  asked: { model, lens: { ...meaning, ...lens }, threshold: 0.05, selected: -1, hits: [], weak: new Set(), ...asked },
+  asked: { model, lens: { ...meaning, ...lens }, threshold: 0.05, selected: -1, hits: [], weak: new Set(), answer: false, ...asked },
   focus: -1, hover: -1, nameOf: (id) => (id === 'r1' ? 'Sync' : 'Release'), titleOf: (i) => nodes[i]!.label, faults: null, arrivals: new Map(), links, road: null, overRoad: null, way: null, still: true, phone: false, ...more,
 });
 
@@ -109,7 +109,12 @@ describe('the links of a map', () => {
     expect(found).toBe('r1 r2');
     expect(view.roadAt(camera, -500, -500)).toBeNull();
     expect(view.look(camera, shown())).toBeNull();
-    for (const s of [shown({ way: [1, 0, 2] }), shown({}, {}, { selected: 0 })]) expect(view.look(camera, s)!.distance).toBeLessThan(camera.look.distance);
+    for (const s of [shown({ way: [1, 0, 2] }), shown({}, {}, { selected: 0 })]) {
+      const look = view.look(camera, s)!;
+      for (const [x, y] of camera.seenFrom(look, [0, 1, 2].map((i) => [view.xs[i]!, 0.1, view.zs[i]!]))) {
+        expect(x > 0 && x < 1400 && y > 0 && y < 900).toBe(true);
+      }
+    }
     // A road is not looked at from nearer than its two ends need.
     expect(view.look(camera, shown({ road: 'r1 r2' }))!.distance).toBe(24);
   });

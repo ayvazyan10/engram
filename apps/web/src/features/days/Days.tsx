@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { addDays, format, startOfDay } from 'date-fns';
-import { useRouteStore } from '../../shell/routeStore.js';
 import { useMapStore } from '../map/mapStore.js';
 import { DAY_MS, dayCounts, spanDays } from '../map/lenses.js';
 import { TYPE_NAME, TypeMark } from '../memory/MemoryRow.js';
+import { daysFrom, inSpan, spanLabel, useDays } from './daysStore.js';
 import './days.css';
 
 /** The days shown, today last. */
@@ -26,7 +26,8 @@ export function perDay(created: ArrayLike<number>, now: number, days: number): n
 
 /**
  * The strip under the map: what was stored day by day, and how much of each
- * type. A day opens the Timeline there. Under the Time lens the strip is the
+ * type. A day, or a span dragged over several, leaves only what was stored
+ * then on the map and in the list. Under the Time lens the strip is the
  * lens's scrubber.
  */
 export default function Days() {
@@ -35,6 +36,10 @@ export default function Days() {
   const cutDays = useMapStore((s) => s.cutDays);
   const setCut = useMapStore((s) => s.setCut);
   const [now] = useState(() => Date.now());
+  // The scrubber has no bars to show a span on: it starts from every day.
+  useEffect(() => {
+    if (lens === 'time') useDays.setState({ span: null });
+  }, [lens]);
   if (!model) return null;
   return lens === 'time' ? (
     <TimeScrubber created={model.created} now={now} span={spanDays(model.created, now)} cut={cutDays} onCut={setCut} />
@@ -44,59 +49,162 @@ export default function Days() {
 }
 
 function DayBars({ created, now, types }: { created: ArrayLike<number>; now: number; types: readonly { type: (typeof TYPES)[number] }[] }) {
-  const navigate = useRouteStore((s) => s.navigate);
+  const span = useDays((s) => s.span);
+  const marked = useDays((s) => s.marked);
+  const chosen = useDays((s) => s.chosen);
   const [over, setOver] = useState<number | null>(null);
+  /** The day a drag or a Shift selection started on, and the day it is at. */
+  const from = useRef<number | null>(null);
+  const [at, setAt] = useState(DAYS - 1);
+  const [dragging, setDragging] = useState(false);
   const counts = useMemo(() => perDay(created, now, DAYS), [created, now]);
   const byType = useMemo(() => TYPES.map((type) => [type, types.filter((n) => n.type === type).length] as const), [types]);
   const top = Math.max(1, ...counts);
+  const total = (list: number[]) => list.reduce((a, b) => a + b, 0).toLocaleString('en-US');
   const dateOf = (i: number) => addDays(startOfDay(now), i - DAYS + 1);
+  const picked = (i: number) => inSpan(dateOf(i).getTime(), span);
+  const pick = (a: number, b: number) => useDays.setState({ span: daysFrom(dateOf(a), dateOf(b)) });
+  const clear = () => useDays.setState({ span: null });
   const dayAt = (event: { clientX: number; currentTarget: Element }) => {
     const box = event.currentTarget.getBoundingClientRect();
     return Math.min(DAYS - 1, Math.max(0, Math.floor(((event.clientX - box.left) / (box.width || 1)) * DAYS)));
   };
+
+  // Escape gives every day back from anywhere, once nothing nearer took it.
+  useEffect(() => {
+    if (!span) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      const typing = (event.target as HTMLElement).closest?.('input, textarea, select, [contenteditable="true"]');
+      if (event.key !== 'Escape' || event.defaultPrevented || typing || document.querySelector('[aria-modal="true"]')) return;
+      event.preventDefault();
+      clear();
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  }, [span]);
+
+  const onKey = (event: KeyboardEvent) => {
+    const last = DAYS - 1;
+    const next = { ArrowLeft: at - 1, ArrowRight: at + 1, PageUp: at + WEEK, PageDown: at - WEEK, Home: 0, End: last }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    // The first step lands on today, the day the strip ends with.
+    const day = span ? Math.min(last, Math.max(0, next)) : at;
+    if (!event.shiftKey || from.current === null) from.current = day;
+    setAt(day);
+    pick(from.current, day);
+  };
+
   // A date under the first of a month and each week after it, where there is room.
   const ticks = counts.flatMap((_, i) => {
     const day = dateOf(i).getDate();
     return [1, 8, 15, 22].includes(day) && i < DAYS - 5 ? [i] : [];
   });
+  // The map's own days step back while others are picked here.
+  const marks = !span && marked.size > 0;
+  const earlier = [...marked].reduce((sum, [day, n]) => (day < dateOf(0).getTime() ? sum + n : sum), 0);
+  const markOf = (i: number) => {
+    const day = dateOf(i).getTime();
+    if (!marks || !marked.has(day)) return null;
+    const own = chosen.has(day);
+    const h = Math.max(1.5, (48 * counts[i]!) / top);
+    // As high as its share of the day, never too low to be seen; the day of the one picked by hand is marked whole.
+    return { own, height: own ? Math.max(h, 6) : Math.min(Math.max(h, 4), Math.max(4, (48 * marked.get(day)!) / top)) };
+  };
+  const shown = span ? `${spanLabel(span)}: ${total(counts.filter((_, i) => picked(i)))} memories` : `Every day, ${total(counts)} memories`;
   return (
     <>
       <header className="dy-head">
         <h2>Stored by day</h2>
-        <span className="dy-over">{over !== null && `${format(dateOf(over), 'd MMM')}: ${counts[over]!.toLocaleString('en-US')}`}</span>
-        <ul aria-label="Memories by type">
-          {byType.map(([type, n]) => (
-            <li key={type}>
-              <TypeMark type={type} size={12} />
-              {TYPE_NAME[type]} {n.toLocaleString('en-US')}
-            </li>
-          ))}
-        </ul>
+        <span className="dy-over">
+          {over !== null && !dragging ? `${format(dateOf(over), 'MMM d')}: ${counts[over]!.toLocaleString('en-US')}` : span ? shown : marks ? `In blue, when ${chosen.size === 0 || chosen.size === marked.size ? 'it was' : 'it and what belongs to it were'} stored${earlier > 0 ? `, ${earlier.toLocaleString('en-US')} earlier` : ''}` : ''}
+        </span>
+        {span && (
+          <button type="button" aria-keyshortcuts="Escape" onClick={clear}>
+            Every day
+            <kbd aria-hidden="true">Esc</kbd>
+          </button>
+        )}
+        {/* Of every day: beside a span they would seem to be its own. */}
+        {!span && (
+          <ul aria-label="Memories by type">
+            {byType.map(([type, n]) => (
+              <li key={type}>
+                <TypeMark type={type} size={12} />
+                {TYPE_NAME[type]} {n.toLocaleString('en-US')}
+              </li>
+            ))}
+          </ul>
+        )}
         <nav aria-label="Time and numbers">
           <a href="#/timeline">Timeline</a>
           <a href="#/insights">Numbers</a>
         </nav>
       </header>
-      {/* The Timeline link is the keyboard's way to a date; the bars are a short cut for the pointer. */}
       <svg
         className="dy-bars"
         viewBox={`0 0 ${DAYS} 50`}
         preserveAspectRatio="none"
-        role="img"
-        aria-label={`Memories stored per day over the last ${DAYS} days, ${counts.reduce((a, b) => a + b, 0).toLocaleString('en-US')} in all`}
-        onPointerMove={(event) => setOver(dayAt(event))}
+        role="slider"
+        tabIndex={0}
+        aria-label={`Memories stored per day over the last ${DAYS} days. Arrow keys pick a day, with Shift several`}
+        aria-valuemin={0}
+        aria-valuemax={DAYS - 1}
+        aria-valuenow={at}
+        aria-valuetext={shown}
+        onKeyDown={onKey}
+        onPointerDown={(event) => {
+          const day = dayAt(event);
+          event.currentTarget.setPointerCapture?.(event.pointerId);
+          setDragging(true);
+          // The one day already picked, pressed again, gives every day back.
+          const again = span && picked(day) && !(day > 0 && picked(day - 1)) && !(day < DAYS - 1 && picked(day + 1));
+          from.current = again ? null : day;
+          setAt(day);
+          if (again) clear();
+          else pick(day, day);
+        }}
+        onPointerMove={(event) => {
+          const day = dayAt(event);
+          setOver(day);
+          if (!dragging || from.current === null || day === at) return;
+          setAt(day);
+          pick(from.current, day);
+        }}
+        onPointerUp={() => setDragging(false)}
+        onPointerCancel={() => setDragging(false)}
         onPointerLeave={() => setOver(null)}
-        onClick={(event) => navigate(`/timeline?before=${format(dateOf(dayAt(event)), 'yyyy-MM-dd')}`)}
       >
+        {/* The whole height answers, not only the bars. */}
+        <rect className="dy-hit" width={DAYS} height={50} />
         {counts.map((n, i) => {
           const h = n > 0 ? Math.max(1.5, (48 * n) / top) : 1;
-          return <rect key={i} x={i + 0.08} width={0.84} y={50 - h} height={h} data-new={i >= DAYS - WEEK || undefined} data-over={i === over || undefined} />;
+          const mark = markOf(i);
+          return (
+            <g key={i}>
+              <rect
+                x={i + 0.08}
+                width={0.84}
+                y={50 - h}
+                height={h}
+                data-new={i >= DAYS - WEEK || undefined}
+                data-over={i === over || undefined}
+                data-picked={span ? picked(i) : undefined}
+                data-back={marks || undefined}
+              />
+              {mark && <rect x={i + 0.08} width={0.84} y={50 - mark.height} height={mark.height} data-mark={mark.own ? 'own' : 'joined'} />}
+            </g>
+          );
         })}
       </svg>
       <div className="dy-ticks" aria-hidden="true">
+        {counts.map((_, i) => {
+          const mark = markOf(i);
+          return mark?.own && <i key={i} style={{ left: `${(100 * (i + 0.5)) / DAYS}%`, bottom: `calc(100% + ${2 * mark.height}%)` }} />;
+        })}
         {ticks.map((i) => (
           <span key={i} style={{ left: `${(100 * i) / DAYS}%` }}>
-            {format(dateOf(i), 'd MMM')}
+            {format(dateOf(i), 'MMM d')}
           </span>
         ))}
         <b>today</b>

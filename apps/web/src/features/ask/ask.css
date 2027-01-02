@@ -29,6 +29,10 @@
   box-shadow: var(--cut), 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
+.as-field[data-asking] .as-box {
+  border-color: var(--accent);
+}
+
 .as-box > svg {
   flex: none;
 }
@@ -71,6 +75,11 @@
 
 .as-ask {
   padding: 0 8px;
+}
+
+/* The words on a wide screen, the cross on a phone. */
+.as-leave svg {
+  display: none;
 }
 
 .as-clear {
@@ -120,11 +129,15 @@
 @media (max-width: 800px) {
   .as-box {
     height: 42px;
-    border-radius: 8px;
   }
 
-  .as-field .as-box kbd {
+  .as-field .as-box :is(kbd, .as-leave span) {
     display: none;
+  }
+
+  .as-leave svg {
+    display: block;
+    margin: 0 auto;
   }
 }
 

@@ -10,7 +10,7 @@ it('says that it cannot draw where the browser has no WebGL, and goes without a 
   vi.spyOn(console, 'error').mockImplementation(() => {});
   const model = buildModel(payload());
   const shown: Shown = {
-    asked: { model, lens: { lens: 'meaning', cutDays: 30, now: NOW, hits: null, regionId: null }, threshold: 0.05, selected: -1, hits: [], weak: new Set() },
+    asked: { model, lens: { lens: 'meaning', cutDays: 30, now: NOW, hits: null, regionId: null }, threshold: 0.05, selected: -1, hits: [], weak: new Set(), answer: false },
     focus: -1, hover: -1, nameOf: () => '', titleOf: () => '', faults: null, arrivals: new Map(), links: null, road: null, overRoad: null, way: null, still: true, phone: false,
   };
   const onLost = vi.fn();

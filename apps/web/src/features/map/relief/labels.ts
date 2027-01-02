@@ -24,6 +24,8 @@ export interface Label {
   region?: string;
   index?: number;
   pressed?: boolean;
+  /** The one of its kind the keyboard or the column is on. */
+  current?: boolean;
 }
 
 /** An offset from the named point: to its side or over it, or, `centred`, of the label's middle. */
@@ -218,6 +220,7 @@ export class LabelElements {
         if (label.count !== undefined) el.append(Object.assign(document.createElement('small'), { textContent: label.count }));
       }
       if (label.region !== undefined) el.setAttribute('aria-pressed', String(label.pressed ?? false));
+      el.toggleAttribute('data-current', label.current ?? false);
       this.shown.set(el, label);
       el.style.width = `${Math.ceil(box[2] - box[0])}px`;
       el.style.transform = `translate(${Math.round(box[0])}px, ${Math.round(box[1])}px)`;

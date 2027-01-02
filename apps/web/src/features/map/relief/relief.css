@@ -112,6 +112,10 @@
   padding: 0 6px;
 }
 
+.rl-rank[data-current] {
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
 .rl-rank b + span:not(:empty) {
   margin-left: 6px;
 }

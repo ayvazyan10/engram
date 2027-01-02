@@ -9,7 +9,7 @@ import { TYPE_NAME } from '../memory/MemoryRow.js';
 export const SOURCE_CHART_LIMIT = 8;
 
 /** The source axis is wide enough that recharts never clips a label from the
- *  LEFT ('autopilot-learning' once read 'utopilot-learning'). */
+ *  left, where the word it is known by starts. */
 export const SOURCE_AXIS_WIDTH = 150;
 
 /** 20 characters measure about 120px at 12px, inside the axis with room. */

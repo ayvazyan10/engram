@@ -1,35 +1,10 @@
-/** What the Links view says in the right column. Its place in the window is frame.css; on a phone it covers the list, whatever its height. */
+/** What the Links view says in the right column. The column itself is list.css, the open memory's memory.css. */
 
 .lk {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
   background: var(--surface);
-  pointer-events: auto;
 }
 
-.lk > header {
-  position: relative;
-  flex: none;
-  padding: 14px 16px 12px;
-  border-bottom: 1px solid var(--rule);
-}
-
-.lk h2 {
-  margin: 0;
-  overflow-wrap: anywhere;
-  font: var(--w-name) var(--t-place) var(--font);
-  letter-spacing: var(--track-title);
-}
-
-.lk > header p {
-  margin: 3px 0 0;
-  color: var(--ink-2);
-  font: var(--w-quiet) var(--t-base) var(--font);
-}
-
-.lk > header .at-btn {
+.lk .mp-head .at-btn {
   margin-top: 10px;
 }
 
@@ -51,25 +26,6 @@
 .lk-close:hover {
   background: var(--control-hover);
   color: var(--ink);
-}
-
-.lk > footer .at-btn {
-  justify-content: center;
-}
-
-.lk-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.lk > footer {
-  flex: none;
-  display: grid;
-  justify-items: stretch;
-  padding: 10px 16px;
-  border-top: 1px solid var(--rule);
 }
 
 /* ─── A road: two names, how many links, and the same as a bar ───────────── */
@@ -206,36 +162,25 @@
 
 /* ─── In the column of an open memory ────────────────────────────────────── */
 
-.lk-with {
-  padding: 12px 0 8px;
-}
-
 .lk-with h3 {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  margin: 0;
-  padding: 0 16px;
-  font: var(--w-name) var(--t-base) var(--font);
 }
 
 .lk-with > p {
-  margin: 2px 16px 6px;
+  margin: -4px 0 4px;
   color: var(--ink-2);
   font: var(--w-quiet) var(--t-base) var(--font);
 }
 
-.lk-with .lk-title {
-  -webkit-line-clamp: 1;
+/* The rows reach to the column's edges, as those of a list do. */
+.lk-with .lk-row {
+  width: calc(100% + 32px);
+  margin: 0 -16px;
 }
 
-@media (max-width: 800px) {
-  .lk {
-    top: auto;
-    height: var(--list, 46%);
-    border-top: 1px solid var(--edge-control);
-    border-radius: 14px 14px 0 0;
-    box-shadow: var(--shadow);
-  }
+.lk-with .lk-title {
+  -webkit-line-clamp: 1;
 }

@@ -1,4 +1,4 @@
-import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, BarChart, Bar, LabelList } from 'recharts';
+import { XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, BarChart, Bar, LabelList } from 'recharts';
 import { format } from 'date-fns';
 import type { AnalyticsData, WindowedAnalytics } from '../../store/analyticsStore.js';
 import { safeParseISO } from '../../lib/dates.js';
@@ -15,10 +15,10 @@ import {
  * The Numbers panels. Everything here is windowed except the figures' "of"
  * lines, which say all-time; the tab prints the window once, above all of it.
  * Colours are tokens: counts of memories take `--series`, a type takes its own
- * hue and shape, text is always ink.
+ * brightness and shape, text is always ink.
  */
 
-const AXIS_TICK = { fill: 'var(--ink-3)', fontSize: 11 };
+const AXIS_TICK = { fill: 'var(--ink-2)', fontSize: 12 };
 
 export function shortDay(value: string): string {
   const parsed = safeParseISO(value);
@@ -64,9 +64,8 @@ export function GrowthTip({ active, payload, label }: { active?: boolean; payloa
 }
 
 /**
- * Memories created per day: a rate, so it has a real zero and an area is
- * honest. `linear`: one point per calendar day, no spline between days that
- * do not exist. The running total is a column in the table.
+ * Memories created per day, as the days strip under the map draws them: a bar
+ * per calendar day from a real zero. The running total is a column in the table.
  */
 export function GrowthPanel({ w, days }: { w: WindowedAnalytics; days: number }) {
   return (
@@ -85,30 +84,28 @@ export function GrowthPanel({ w, days }: { w: WindowedAnalytics; days: number })
     >
       <div className="in-chart">
         <ResponsiveContainer width="100%" height={220}>
-          <AreaChart data={w.dailyGrowth} margin={{ top: 8, right: 8, bottom: 0, left: -8 }}>
-            <CartesianGrid vertical={false} stroke="var(--rule)" strokeOpacity={0.6} />
+          <BarChart data={w.dailyGrowth} margin={{ top: 4, right: 10, bottom: 0, left: -8 }} barCategoryGap="12%">
+            <CartesianGrid vertical={false} stroke="var(--rule)" />
             <XAxis
               dataKey="date"
               tick={AXIS_TICK}
-              axisLine={{ stroke: 'var(--rule)' }}
+              axisLine={{ stroke: 'var(--contour)' }}
               tickLine={false}
               tickFormatter={shortDay}
               minTickGap={24}
             />
             <YAxis tick={AXIS_TICK} axisLine={false} tickLine={false} width={40} allowDecimals={false} />
-            <Tooltip cursor={{ stroke: 'var(--ink-3)', strokeWidth: 1 }} content={<GrowthTip />} />
-            <Area
-              type="linear"
+            <Tooltip cursor={{ fill: 'var(--wash-2)' }} content={<GrowthTip />} />
+            <Bar
               dataKey="count"
               name="Stored"
-              stroke="var(--series)"
-              strokeWidth={2}
               fill="var(--series)"
-              fillOpacity={0.1}
-              activeDot={{ r: 4, fill: 'var(--series)', stroke: 'var(--raised)', strokeWidth: 2 }}
+              activeBar={{ fill: 'var(--accent)' }}
+              maxBarSize={32}
+              radius={[2, 2, 0, 0]}
               isAnimationActive={false}
             />
-          </AreaChart>
+          </BarChart>
         </ResponsiveContainer>
       </div>
     </ChartPanel>
@@ -122,7 +119,7 @@ export function typeRows(w: WindowedAnalytics): { type: (typeof TYPE_ORDER)[numb
 
 /**
  * The type split as one stacked bar, part to whole, with a 2px gap between
- * segments. Each type is a shape and a word beside its hue, never colour alone.
+ * segments. Each type is a shape and a word beside its brightness, never shade alone.
  */
 export function TypePanel({ w }: { w: WindowedAnalytics }) {
   const rows = typeRows(w);
@@ -189,14 +186,21 @@ export function SourcePanel({ w }: { w: WindowedAnalytics }) {
             <YAxis
               type="category"
               dataKey="name"
-              tick={{ fill: 'var(--ink-2)', fontSize: 12.5 }}
+              tick={{ fill: 'var(--ink-2)', fontSize: 12 }}
               axisLine={false}
               tickLine={false}
               width={SOURCE_AXIS_WIDTH}
               tickFormatter={truncateSourceLabel}
             />
             <Bar dataKey="value" name="Memories" fill="var(--series)" barSize={BAR_SIZE} radius={[0, 4, 4, 0]} isAnimationActive={false}>
-              <LabelList dataKey="value" position="right" fill="var(--ink)" fontSize={12.5} fontWeight={600} />
+              <LabelList
+                dataKey="value"
+                position="right"
+                fill="var(--ink)"
+                fontSize={12}
+                fontWeight={600}
+                formatter={(n: unknown) => Number(n).toLocaleString('en-US')}
+              />
             </Bar>
           </BarChart>
         </ResponsiveContainer>

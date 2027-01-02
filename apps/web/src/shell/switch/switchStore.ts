@@ -1,6 +1,6 @@
 import { create } from 'zustand';
-import { parseHash, toHash, useRouteStore } from '../routeStore.js';
-import { DEFAULT_SIDE, SIDES, placeOf, sideOf, type Side } from './sides.js';
+import { parseHash, toHash, useRouteStore, type Route } from '../routeStore.js';
+import { DEFAULT_SIDE, SIDES, mapView, onMap, placeOf, sideOf, type Side } from './sides.js';
 
 const LAST = SIDES.length - 1;
 /** From one side to the next; a longer or a shorter way takes the square root of its length. */
@@ -97,28 +97,50 @@ function head(to: number, v = speed()): void {
 
 /* ─── The address holds the side, so links and Back work ─── */
 
-/** To a side, with the open memory; from a page, to the map as it was left. */
+/** The same route on a side. */
+function onSide(route: Route, side: Side): Route {
+  const { view: _view, ...params } = route.params;
+  return { ...route, params: side === DEFAULT_SIDE ? params : { ...params, view: side } };
+}
+
+/** To a side, with the open memory or the answer; from a page, to the map as it was left. */
 export function goTo(side: Side): void {
   const { route, navigate } = useRouteStore.getState();
   if (sideOf(route) === side) {
     head(placeOf(side));
     return;
   }
-  const { params } = parseHash(useSwitch.getState().place);
-  delete params.view;
-  navigate(toHash({ name: 'map', sub: null, params: side === DEFAULT_SIDE ? params : { ...params, view: side } }));
+  navigate(toHash(onSide(onMap(route) ? route : parseHash(useSwitch.getState().place), side)));
+}
+
+/** Makes sure the map is there to show something on. Every side can, and the flat map, so the reader stays there; from a page, or a view in the map's place, the default side opens. An answer is left. */
+export function showMap(): void {
+  const { route, navigate } = useRouteStore.getState();
+  if (route.name === 'map' && !mapView(route)) return;
+  const side = mapView(route) ? null : sideOf(route);
+  navigate(toHash(onSide({ name: 'map', sub: null, params: {} }, side ?? DEFAULT_SIDE)));
 }
 
 /** V: the next side, from the last one the first; or from a page back to the map as it was left. */
 export function toggleSide(): void {
   const { route, navigate } = useRouteStore.getState();
   const { to, place } = useSwitch.getState();
-  if (route.name !== 'map') navigate(place);
+  if (!onMap(route)) navigate(place);
   else goTo(SIDES[sideOf(route) === null ? to : (to + 1) % SIDES.length]!.side);
 }
 
-useRouteStore.subscribe(({ route }, { route: before }) => {
+useRouteStore.subscribe(({ route, setParam }, { route: before }) => {
+  if (route.name === 'recall' && before.name === 'map' && !route.params.view) {
+    // A question is answered on the side it was asked from, if that is drawn by the map.
+    const from = mapView(before) ? null : sideOf(before);
+    if (from && from !== DEFAULT_SIDE) {
+      setParam('view', from);
+      return;
+    }
+  }
   if (route.name === 'map') useSwitch.setState({ place: toHash(route) });
+  // Turned inside an answer, the map is found on that side when the answer is left.
+  else if (route.name === 'recall' && sideOf(route)) useSwitch.setState((s) => ({ place: toHash(onSide(parseHash(s.place), sideOf(route)!)) }));
   const side = sideOf(route);
   const was = sideOf(before);
   if (side === was) return;

@@ -22,12 +22,17 @@ const OTHER_VIEWS = ['galaxy', 'sky', 'landscape', 'river', 'pulse'];
 /** The view a route asks for in the map's place, or null for the map itself and for pages. */
 export function mapView(route: Route): string | null {
   const view = sideOf(route) ?? route.params.view;
-  return route.name === 'map' ? (OTHER_VIEWS.find((v) => v === view) ?? null) : null;
+  return onMap(route) ? (OTHER_VIEWS.find((v) => v === view) ?? null) : null;
+}
+
+/** The answer to a question is a state of the map: it has the same sides. */
+export function onMap({ name }: Pick<Route, 'name'>): boolean {
+  return name === 'map' || name === 'recall';
 }
 
 /** The side a route shows, or null on a page, another view or the flat map. An unknown view is the default. */
 export function sideOf({ name, params }: Route): Side | null {
-  if (name !== 'map') return null;
+  if (!onMap({ name })) return null;
   const side = SIDES.find((s) => s.side === params.view);
   if (side) return side.side;
   return params.view === 'flat' || OTHER_VIEWS.includes(params.view ?? '') ? null : DEFAULT_SIDE;

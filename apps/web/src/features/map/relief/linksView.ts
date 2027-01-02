@@ -242,13 +242,13 @@ export class LinksView implements SideView {
       return hide({ up, sink: true });
     }
     if (lens.hits) {
-      hits.forEach((i, rank) => up.set(i, weak.has(i) ? { height: 0.5, tone: 'lit' } : { height: Math.max(0.6, 1.5 - rank * 0.045), tone: 'asked', delay: Math.min(rank * 45, 600) }));
+      hits.forEach((i, rank) => up.set(i, weak.has(i) ? (asked.answer ? { height: 0.3, tone: 'rest' } : { height: 0.5, tone: 'lit' }) : { height: Math.max(0.6, 1.5 - rank * 0.045), tone: 'asked', delay: Math.min(rank * 45, 600) }));
       return hide({ up, sink: true });
     }
     const sink = isFiltered(asked);
     if (sink) {
       model.nodes.forEach((node, i) => {
-        if (isAsked(node, model.created[i]!, lens)) up.set(i, lens.lens === 'time' && !lens.regionId ? { height: this.rest(i), tone: 'rest' } : { height: this.rest(i) * 1.25 + 0.06, tone: 'lit' });
+        if (isAsked(node, model.created[i]!, lens)) up.set(i, lens.lens === 'time' && !lens.regionId && !lens.span ? { height: this.rest(i), tone: 'rest' } : { height: this.rest(i) * 1.25 + 0.06, tone: 'lit' });
       });
     }
     if (this.showsFaults({ asked, way, road: chosen })) faults(0.62);

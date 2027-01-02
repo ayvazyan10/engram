@@ -142,7 +142,18 @@ export function FlatLegend({ note, faults }: { note: string; faults: string | nu
 }
 
 /** What the relief's pegs say. */
-export function ReliefLegend({ note, faults }: { note: string; faults: string | null }) {
+export function ReliefLegend({ note, faults, answer }: { note: string; faults: string | null; answer: boolean }) {
+  if (answer) {
+    return (
+      <div className="mp-legend">
+        <ul aria-label="Legend">
+          <li data-swatch="asked">Given to your AI, in this order</li>
+          <li data-swatch="earlier">Matched, left out</li>
+          <li data-swatch="rest">Everything else</li>
+        </ul>
+      </div>
+    );
+  }
   return (
     <div className="mp-legend">
       <ul aria-label="Legend">
@@ -164,14 +175,14 @@ export function ReliefLegend({ note, faults }: { note: string; faults: string | 
 }
 
 /** What the links say, or what the chosen memory, way or search has lit among them. */
-export function LinksLegend({ asked, faults }: { asked: 'memory' | 'way' | 'search' | null; faults: string | null }) {
+export function LinksLegend({ asked, faults }: { asked: 'memory' | 'way' | 'answer' | 'search' | null; faults: string | null }) {
   const arc = (width: number) => <path d="M1 12C2 3 12 3 13 12" strokeWidth={width} />;
   return (
     <div className="mp-legend">
       <ul aria-label="Legend">
         {asked ? (
           <>
-            <li data-swatch="asked">{asked === 'way' ? 'The two and the steps between' : asked === 'memory' ? 'The open memory' : 'Found'}</li>
+            <li data-swatch="asked">{asked === 'way' ? 'The two and the steps between' : asked === 'memory' ? 'The open memory' : asked === 'answer' ? 'Given to your AI' : 'Found'}</li>
             <li data-arc="asked"><LinkGlyph>{arc(2.6)}</LinkGlyph>Linked directly</li>
             {asked === 'memory' && (
               <>

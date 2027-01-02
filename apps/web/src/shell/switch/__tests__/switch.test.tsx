@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import Switch from '../Switch.js';
 import { drawingAt } from '../drawing.js';
 import { mapView, sideOf } from '../sides.js';
-import { dragTo, goTo, grab, release, toggleSide, useSwitch } from '../switchStore.js';
+import { dragTo, goTo, grab, release, showMap, toggleSide, useSwitch } from '../switchStore.js';
 import { parseHash, useRouteStore } from '../../routeStore.js';
 
 /** Frames by hand: the movement is asked for its place at exact moments. */
@@ -126,6 +126,35 @@ describe('the movement', () => {
     expect(hash()).toBe('#/?m=a&view=galaxy');
     act(() => toggleSide());
     expect(hash()).toBe('#/?m=a');
+  });
+});
+
+describe('what every side can show', () => {
+  const go = (to: string) => act(() => useRouteStore.getState().navigate(to));
+
+  it('opens on the side the reader is on, and on the default from a page or a view in the map’s place', () => {
+    for (const [from, to] of [['#/?view=links', '#/?view=links'], ['#/?view=flat', '#/?view=flat'], ['#/?view=river', '#/'], ['/settings', '#/'], ['#/', '#/']] as const) {
+      go(from);
+      act(() => showMap());
+      expect([from, hash()]).toEqual([from, to]);
+    }
+  });
+
+  it('answers a question on the side it was asked from, turns with the answer, and is found there when it is left', () => {
+    go('#/?view=links');
+    go('/recall?q=releases');
+    expect(hash()).toBe('#/recall?q=releases&view=links');
+    expect(sideOf(useRouteStore.getState().route)).toBe('links');
+    act(() => goTo('relief'));
+    expect(hash()).toBe('#/recall?q=releases');
+    expect(useSwitch.getState().place).toBe('#/');
+    act(() => goTo('links'));
+    expect(useSwitch.getState().place).toBe('#/?view=links');
+    act(() => showMap());
+    expect(hash()).toBe('#/?view=links');
+    go('/settings');
+    go('/recall');
+    expect(hash()).toBe('#/recall');
   });
 });
 

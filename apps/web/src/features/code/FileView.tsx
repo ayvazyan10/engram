@@ -7,10 +7,9 @@ import { useMediaQuery } from '../../hooks/useMediaQuery.js';
 import { messageOf, useCodeStore } from './codeStore.js';
 import { MemoryList, RankKey, groupMemories } from './Memories.js';
 import { Callers, Impact, SymbolHead } from './SymbolPanel.js';
-import { CodeState, Hint, areaHref, baseName, dirName, fmt, ignoreKey, kindMark, plural } from './parts.js';
+import { CodeState, NARROW, Hint, areaHref, baseName, dirName, fmt, ignoreKey, kindMark, plural } from './parts.js';
 
 export const JUMP_LABEL = 'Jump to symbol';
-const PHONE = '(max-width: 720px)';
 
 export interface FlatSymbol {
   node: CodeOutlineNode;
@@ -68,7 +67,7 @@ function useLoad<T>(load: (() => Promise<T>) | null, key: string): { data: T | n
 export default function FileView({ ns, path, sym }: { ns: string; path: string; sym: string | null }) {
   const setParam = useRouteStore((s) => s.setParam);
   const overview = useCodeStore((s) => (s.ns === ns ? s.overview : null));
-  const phone = useMediaQuery(PHONE);
+  const phone = useMediaQuery(NARROW);
   const [filter, setFilter] = useState('');
   const [cited, setCited] = useState<CodeMemoryRef | null>(null);
   const [tab, setTab] = useState<'callers' | 'impact' | 'why'>('callers');
@@ -327,7 +326,7 @@ export default function FileView({ ns, path, sym }: { ns: string; path: string; 
         </footer>
       </div>
 
-      <aside className="cd-insp cd-why" aria-label="Why it is like this">
+      <aside className="cd-insp" aria-label="Why it is like this">
         <div className="cd-insp-h">
           <h2>Why it is like this</h2>
           <p>Memories linked to this file, best link first.</p>

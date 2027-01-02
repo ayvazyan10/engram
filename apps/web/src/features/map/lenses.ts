@@ -1,4 +1,5 @@
 import type { MapNode, MapPayload, MapRegion } from '../../lib/api.js';
+import { inSpan, type Span } from '../days/daysStore.js';
 import { TYPE_NAME } from '../memory/MemoryRow.js';
 
 /**
@@ -62,6 +63,8 @@ export interface LensState {
   regionId: string | null;
   /** The archive threshold, for the Fading lens; the server's default until its policy is known. */
   threshold?: number;
+  /** The days picked on the strip: what was stored on others steps back. */
+  span?: Span | null;
   /** Archived a moment ago and waiting out the undo: not drawn at all. */
   hidden?: ReadonlySet<string>;
 }
@@ -86,7 +89,7 @@ export function inLens(node: MapNode, createdMs: number, s: LensState): boolean 
 
 /** Whether a memory is part of all that is asked for: the lens, the open region, the search. */
 export function isAsked(node: MapNode, createdMs: number, s: LensState): boolean {
-  return !s.hidden?.has(node.id) && inLens(node, createdMs, s) && (!s.regionId || node.regionId === s.regionId) && (!s.hits || s.hits.has(node.id));
+  return !s.hidden?.has(node.id) && inLens(node, createdMs, s) && inSpan(createdMs, s.span ?? null) && (!s.regionId || node.regionId === s.regionId) && (!s.hits || s.hits.has(node.id));
 }
 
 /** What a memory looks like when the Time lens has cut it: a trace, not a mark. */
@@ -99,6 +102,7 @@ export function lensAlpha(node: MapNode, createdMs: number, s: LensState): numbe
   const within = inLens(node, createdMs, s);
   if (s.lens === 'time' && !within) return CUT_ALPHA;
   let a = within ? 1 : 0.3;
+  if (!inSpan(createdMs, s.span ?? null)) a *= 0.15;
   if (s.hits && !s.hits.has(node.id)) a *= 0.22;
   if (s.regionId && node.regionId !== s.regionId) a *= 0.25;
   return a;

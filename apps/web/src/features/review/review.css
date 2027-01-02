@@ -1,77 +1,58 @@
 /**
- * Review, in Atlas's language with Desk's highlighter: the queues and their
- * countdown on the left, one item at a time on survey paper to the right.
- * Every value is a token from styles/tokens.css except the highlighter,
- * which only this screen uses.
+ * Review: the queues in a bar over the page, one item at a time on a light
+ * sheet in the centre, and the queue's list in the right column.
  */
 
 .rv {
-  --marker: #FFE45C;
-  --marker-edge: transparent;
-  --marker-ink: #0F2A26;
+  /* Red waits because it is disputed or dangerous; the rest is only a count. */
   --q-contradictions: var(--fault);
-  --q-duplicates: var(--ink-2);
-  --q-fading: repeating-linear-gradient(135deg, var(--contour) 0 3px, color-mix(in srgb, var(--contour) 45%, transparent) 3px 6px);
-  --q-secrets: var(--ink);
+  --q-duplicates: var(--series);
+  --q-fading: var(--series);
+  --q-secrets: var(--fault);
 
   flex: 1;
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) var(--right);
   grid-template-rows: auto minmax(0, 1fr);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .rv {
-    --marker: rgba(232, 207, 58, 0.28);
-    --marker-edge: rgba(255, 228, 92, 0.7);
-    --marker-ink: #F7F3D6;
-  }
-}
-
-:root[data-theme="dark"] .rv {
-  --marker: rgba(232, 207, 58, 0.28);
-  --marker-edge: rgba(255, 228, 92, 0.7);
-  --marker-ink: #F7F3D6;
-}
-
 .rv-num {
-  font-stretch: 75%;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.01em;
 }
 
-/* ─── Queues and the countdown ───────────────────────────────────────────── */
+/* ─── Queues ─────────────────────────────────────────────────────────────── */
 
 .rv-head {
   grid-area: 1 / 1;
-  padding: var(--s-5) var(--s-6) var(--s-4);
+  display: flex;
+  min-width: 0;
+  margin: 12px 12px 0;
+  padding: 3px;
+  background: var(--tool);
+  border: 1px solid var(--edge-tool);
+  border-radius: var(--r-float);
+  box-shadow: var(--lift-tool);
 }
 
 .rv-title-row {
+  flex: none;
   display: flex;
-  align-items: baseline;
-  gap: var(--s-3);
-  margin-bottom: var(--s-4);
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 16px 0 12px;
 }
 
 .rv-title {
   margin: 0;
-  font: var(--w-name) var(--t-display) var(--font);
-  letter-spacing: var(--track-title);
+  font: var(--w-name) var(--t-control) var(--font);
 }
 
 .rv-count {
   margin: 0;
-  font-size: 14px;
   color: var(--ink-2);
-}
-
-.rv-count .rv-num {
-  font-size: 16px;
-  font-weight: 650;
-  color: var(--ink);
+  font: var(--w-quiet) var(--t-small) var(--font);
 }
 
 .rv-tick {
@@ -79,120 +60,131 @@
   animation: rv-tick calc(240ms * var(--motion)) var(--ease-out);
 }
 
-.rv-bar {
-  display: flex;
-  gap: 2px;
-  height: 10px;
-  margin-bottom: var(--s-3);
-  border-radius: 3px;
-  overflow: hidden;
-  background: var(--wash-2);
-}
-
-.rv-bar i {
-  flex-basis: 0;
-  min-width: 3px;
-}
-
-.rv-bar i[data-q="contradictions"],
-.rv-queues a[data-q="contradictions"] i { background: var(--q-contradictions); }
-.rv-bar i[data-q="duplicates"],
-.rv-queues a[data-q="duplicates"] i { background: var(--q-duplicates); }
-.rv-bar i[data-q="fading"],
-.rv-queues a[data-q="fading"] i { background: var(--q-fading); }
-.rv-bar i[data-q="secrets"],
-.rv-queues a[data-q="secrets"] i { background: var(--q-secrets); }
-
 .rv-queues {
+  flex: 1;
   display: flex;
-  flex-direction: column;
-  gap: 1px;
-  margin: 0 calc(-1 * var(--s-2));
+  min-width: 0;
 }
 
 .rv-queues a {
+  position: relative;
+  flex: 1 1 auto;
   display: grid;
-  grid-template-columns: 10px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--s-3);
-  min-height: 34px;
-  padding: 0 var(--s-2);
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: center;
+  gap: 6px 5px;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0 13px;
   border-radius: var(--r-control);
   color: var(--ink-2);
-  font-size: 14px;
-  font-weight: 520;
+  font: var(--w-quiet) var(--t-base) var(--font);
   text-decoration: none;
-  transition: background-color var(--dur-hover) linear, color var(--dur-hover) linear;
+  transition: color var(--dur-hover) linear;
+}
+
+.rv-queues a::before {
+  content: "";
+  position: absolute;
+  inset: 11px auto 11px 0;
+  width: 1px;
+  background: var(--rule);
 }
 
 .rv-queues a:hover {
-  background: var(--wash);
   color: var(--ink);
 }
 
 .rv-queues a[aria-current="page"] {
-  background: var(--wash-2);
+  background: var(--plate);
+  box-shadow: var(--lift-plate);
   color: var(--ink);
-  font-weight: 650;
+  font-weight: var(--w-control);
 }
 
-.rv-queues i {
-  width: 10px;
-  height: 10px;
-  border-radius: var(--r-mark);
+.rv-queues a[aria-current="page"]::before,
+.rv-queues a[aria-current="page"] + a::before {
+  display: none;
 }
 
 .rv-queues b {
-  font-size: 14px;
-  font-weight: 650;
+  order: -1;
   color: var(--ink);
+  font-weight: var(--w-name);
 }
+
+.rv-queues :is([data-q="contradictions"], [data-q="secrets"]):not([data-none]) b {
+  color: var(--fault-text);
+}
+
+.rv-queues span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* All four bars are on one scale, so a long queue looks long. */
+.rv-queues i {
+  order: 1;
+  grid-column: 1 / -1;
+  width: max(5px, calc(var(--share) * 100px));
+  max-width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--q);
+}
+
+.rv-queues [data-q="contradictions"] { --q: var(--q-contradictions); }
+.rv-queues [data-q="duplicates"] { --q: var(--q-duplicates); }
+.rv-queues [data-q="fading"] { --q: var(--q-fading); }
+.rv-queues [data-q="secrets"] { --q: var(--q-secrets); }
+.rv-queues [data-none] { --q: transparent; }
 
 /* ─── The list ───────────────────────────────────────────────────────────── */
 
 .rv-listpane {
-  grid-area: 2 / 1;
+  grid-area: 1 / 2 / 3 / 3;
   min-height: 0;
   overflow-y: auto;
-  padding: 0 var(--s-3) var(--s-8) var(--s-4);
-  border-top: 1px solid var(--rule);
+  overscroll-behavior: contain;
+  padding-bottom: var(--s-4);
+  background: var(--surface);
+  border-left: 1px solid var(--edge-bar);
+  box-shadow: var(--lift-panel);
 }
 
 .rv-list-h {
   display: flex;
   justify-content: space-between;
-  margin: var(--s-4) var(--s-2) var(--s-2);
-  font-size: 13px;
-  font-weight: 650;
+  margin: 0;
+  padding: 11px 16px 6px 14px;
   color: var(--ink-2);
+  font: var(--w-control) var(--t-base) var(--font);
 }
 
 .rv-list {
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 0 6px;
 }
 
 .rv-item {
-  position: relative;
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
+  grid-template-columns: 30px minmax(0, 1fr);
   align-items: start;
 }
 
 .rv-check {
   appearance: none;
-  justify-self: center;
-  width: 16px;
-  height: 16px;
-  margin: 13px 0 0;
   display: grid;
   place-content: center;
-  border: 1.5px solid var(--contour);
+  width: 16px;
+  height: 16px;
+  margin: 9px 0 0 7px;
+  background: var(--well);
+  border: 1px solid var(--edge-well);
   border-radius: 4px;
-  background: var(--raised);
   cursor: pointer;
-  transition: background-color var(--dur-hover) linear, border-color var(--dur-hover) linear;
 }
 
 .rv-check:hover {
@@ -200,8 +192,8 @@
 }
 
 .rv-check:checked {
-  background: var(--ink);
-  border-color: var(--ink);
+  background: var(--accent);
+  border-color: var(--accent);
 }
 
 .rv-check:checked::after {
@@ -209,107 +201,90 @@
   width: 8px;
   height: 4px;
   margin-top: -2px;
-  border: 2px solid var(--on-ink);
+  border: 2px solid var(--on-accent);
   border-top: 0;
   border-right: 0;
   transform: rotate(-45deg);
 }
 
 .rv-row {
-  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 2px;
   min-width: 0;
-  padding: 9px var(--s-3) 10px;
-  border: 0;
+  padding: 7px 9px 8px;
+  background: none;
+  border: 1px solid transparent;
   border-radius: var(--r-control);
-  background: transparent;
   color: var(--ink);
-  font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background-color var(--dur-hover) linear;
 }
 
 .rv-row:hover {
-  background: var(--wash);
+  background: var(--wash-2);
 }
 
 .rv-row[aria-current="true"] {
-  background: var(--raised);
-  box-shadow: 0 1px 2px rgba(15, 42, 38, 0.08);
-}
-
-.rv-row[aria-current="true"]::before {
-  content: "";
-  position: absolute;
-  left: -2px;
-  top: 9px;
-  bottom: 9px;
-  width: 3px;
-  border-radius: 2px;
-  background: var(--ink);
+  background: var(--accent-wash);
+  border-color: var(--accent-line);
 }
 
 .rv-row-t {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
-  font-weight: 620;
+  font: var(--w-control) var(--t-base) var(--font);
 }
 
 .rv-row-m {
-  font-size: 12.5px;
-  color: var(--ink-3);
+  color: var(--ink-2);
+  font: var(--w-quiet) var(--t-small) var(--font);
 }
 
 .rv-more {
-  width: 100%;
-  min-height: 40px;
-  margin-top: var(--s-2);
-  border: 1px dashed var(--rule);
+  display: block;
+  margin: 6px 8px 0 38px;
+  padding: 6px 8px;
+  background: none;
+  border: 0;
   border-radius: var(--r-control);
-  background: transparent;
   color: var(--ink-2);
-  font: inherit;
-  font-weight: 600;
+  font: var(--w-control) var(--t-base) var(--font);
   cursor: pointer;
 }
 
 .rv-more:hover {
-  background: var(--wash);
+  background: var(--wash-2);
+  color: var(--ink);
 }
 
-/* ─── Bulk bar ───────────────────────────────────────────────────────────── */
+/* ─── What can be done to the selected ───────────────────────────────────── */
 
 .rv-bulk {
   position: sticky;
-  top: var(--s-2);
+  top: 8px;
   z-index: 2;
   display: flex;
   flex-direction: column;
-  gap: var(--s-2);
-  margin: var(--s-3) 0 var(--s-1);
-  padding: var(--s-3);
-  border: 1px solid var(--rule);
+  gap: 10px;
+  margin: 8px 8px 2px;
+  padding: 10px 12px 12px;
+  background: var(--tool);
+  border: 1px solid var(--edge-control);
   border-radius: var(--r-float);
-  background: var(--raised);
-  box-shadow: var(--shadow);
+  box-shadow: var(--lift-tool);
   animation: rv-in var(--dur-in) var(--ease-out) both;
 }
 
 .rv-bulk-head {
   display: flex;
   align-items: baseline;
-  gap: var(--s-3);
-  font-size: 13px;
+  gap: 12px;
 }
 
 .rv-bulk-head strong {
   margin-right: auto;
-  font-size: 15px;
+  font: var(--w-name) var(--t-control) var(--font);
 }
 
 .rv-bulk-row,
@@ -320,166 +295,198 @@
 }
 
 .rv-bulk .rv-btn {
-  min-height: 32px;
-  padding: 0 11px;
-  font-size: 13.5px;
+  padding: 0 10px;
 }
 
 .rv-bulk-tag input {
   flex: 1 1 120px;
   min-width: 0;
-  min-height: 34px;
+  height: 30px;
   padding: 0 10px;
-  border: 1px solid var(--rule);
+  background: var(--well);
+  border: 1px solid var(--edge-well);
   border-radius: var(--r-control);
-  background: var(--surface);
   color: var(--ink);
-  font: inherit;
+  font: var(--w-quiet) var(--t-base) var(--font);
 }
 
 .rv-link {
   padding: 2px 0;
-  border: 0;
   background: none;
+  border: 0;
   color: var(--ink-2);
-  font: inherit;
-  font-weight: 600;
+  font: var(--w-control) var(--t-base) var(--font);
   text-decoration: underline;
+  text-decoration-color: var(--contour);
   text-underline-offset: 3px;
-  text-decoration-color: var(--rule);
   cursor: pointer;
 }
 
 .rv-link:hover {
   color: var(--ink);
-  text-decoration-color: currentColor;
 }
 
-/* ─── The reader: survey paper with one card on it ───────────────────────── */
+/* ─── The sheet: one item on light paper ─────────────────────────────────── */
 
 .rv-reader {
-  grid-area: 1 / 2 / 3 / 3;
+  grid-area: 2 / 1;
   min-width: 0;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
-  padding: var(--s-5) var(--s-8) var(--s-10);
-  background-image:
-    linear-gradient(var(--wash) 1px, transparent 1px),
-    linear-gradient(90deg, var(--wash) 1px, transparent 1px);
-  background-size: 56px 56px;
-  background-position: -1px -1px;
+  padding: 12px 12px 14px;
 }
 
+/* Paper is light in both modes: the colours on it are the light ones of tokens.css. */
 .rv-card {
-  max-width: 1040px;
-  padding: var(--s-7) var(--s-8) var(--s-6);
-  border: 1px solid color-mix(in srgb, var(--rule) 60%, transparent);
+  --surface: #F8F9FB;
+  --ink: #14171F;
+  --ink-2: #4A5263;
+  --ink-3: #5D6575;
+  --rule: #D5D9E2;
+  --contour: #A9B0C0;
+  --sem: #2B313C;
+  --epi: #7B8494;
+  --pro: #56606F;
+  --keep: #0B6E4F;
+  --keep-wash: #DFF1E8;
+  --fault: #D23F31;
+  --fault-text: #B02E22;
+  --on-fault: #FFFFFF;
+  --focus: #1F5DC4;
+  --wash-2: rgba(20, 23, 31, 0.055);
+  --on-ink: #F8F9FB;
+  --control: #FFFFFF;
+  --control-hover: #F1F3F7;
+  --edge-control: #C3C9D6;
+
+  color-scheme: light;
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 18px 24px 16px;
+  background: var(--surface);
   border-radius: var(--r-sheet);
-  background: var(--raised);
   box-shadow: var(--shadow);
+  color: var(--ink);
   animation: rv-in var(--dur-in) var(--ease-out) both;
+}
+
+.rv-card > * {
+  flex: none;
 }
 
 .rv-card:focus {
   outline: none;
 }
 
-.rv-card:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 3px;
+/* On the ground, not on the paper: the ring is the page's. */
+.at-shell .rv-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .rv-card[data-leaving] {
-  /* A softer accelerate than --ease-in: in 200 ms the expo curve would hold
-     the card still and then drop it in the last few frames. */
+  /* Softer than --ease-in, which would hold the card still and then drop it
+     in the last few frames. */
   animation: rv-out calc(200ms * var(--motion)) cubic-bezier(0.4, 0, 1, 1) calc(60ms * var(--motion)) both;
 }
 
-/* Keep one: the other side leaves first, then the card follows. */
+/* Keep one: what stays turns green and the other side leaves first. */
 .rv-card[data-leaving="keepA"] .rv-col[data-side="b"],
 .rv-card[data-leaving="keepB"] .rv-col[data-side="a"] {
   animation: rv-lose calc(160ms * var(--motion)) cubic-bezier(0.4, 0, 1, 1) both;
 }
 
+.rv-card[data-leaving="keepA"] .rv-col[data-side="a"] .rv-body,
+.rv-card[data-leaving="keepB"] .rv-col[data-side="b"] .rv-body {
+  background: var(--keep-wash);
+}
+
+.rv-card[data-leaving="keepA"] .rv-col[data-side="b"] .rv-body,
+.rv-card[data-leaving="keepB"] .rv-col[data-side="a"] .rv-body {
+  text-decoration: line-through;
+  text-decoration-color: var(--ink-3);
+}
+
 .rv-card-head {
   display: flex;
   align-items: baseline;
-  flex-wrap: wrap;
-  gap: var(--s-1) var(--s-4);
-  margin-bottom: var(--s-2);
+  justify-content: space-between;
+  gap: var(--s-4);
+  margin-bottom: 4px;
 }
 
 .rv-h {
   margin: 0;
-  font-size: 23px;
-  line-height: 1.2;
-  font-weight: 680;
-  letter-spacing: -0.018em;
-}
-
-.rv-display {
-  margin: 0 0 var(--s-3);
-  font-size: 34px;
-  line-height: 1;
-  font-weight: 300;
-  font-style: italic;
-  font-stretch: 125%;
-  letter-spacing: -0.03em;
+  font: var(--w-name) var(--t-title) var(--font);
+  letter-spacing: var(--track-title);
 }
 
 .rv-pos {
-  font-size: 13.5px;
-  font-weight: 560;
-  font-stretch: 75%;
-  font-variant-numeric: tabular-nums;
+  flex: none;
   color: var(--ink-3);
+  font: var(--w-quiet) var(--t-base) var(--font);
+  font-variant-numeric: tabular-nums;
 }
 
 .rv-why {
-  max-width: 66ch;
-  margin: 0 0 var(--s-5);
-  font-size: 14.5px;
-  line-height: 1.5;
+  max-width: 78ch;
+  margin: 0 0 14px;
   color: var(--ink-2);
+  font: var(--w-quiet) var(--t-base) var(--font);
 }
 
-.rv-pair {
+/* Both texts scroll in their own column, so the buttons under them stay in reach. */
+.rv-card > .rv-pair {
+  flex: 0 1 auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
   border-top: 1px solid var(--rule);
 }
 
 .rv-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   min-width: 0;
-  padding: var(--s-4) var(--s-6) var(--s-5) 0;
+  min-height: 0;
+  padding: 12px 20px 16px 0;
 }
 
 .rv-col + .rv-col {
-  padding: var(--s-4) 0 var(--s-5) var(--s-6);
+  padding: 12px 0 16px 20px;
   border-left: 1px solid var(--rule);
 }
 
-.rv-col.rv-single {
-  padding: var(--s-4) 0 var(--s-2);
+.rv-card > .rv-single {
+  flex: 0 1 auto;
+  padding: 12px 0 14px;
   border-top: 1px solid var(--rule);
 }
 
 .rv-meta {
+  flex: none;
+  align-self: stretch;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--s-1) var(--s-4);
-  margin-bottom: var(--s-3);
-  font-size: 12.5px;
+  gap: 2px 14px;
+  margin-bottom: 6px;
   color: var(--ink-3);
+  font: var(--w-quiet) var(--t-small) var(--font);
 }
 
 .rv-type {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   color: var(--ink);
-  font-weight: 650;
+  font: var(--w-name) var(--t-base) var(--font);
 }
 
 .rv-type svg { fill: currentColor; }
@@ -489,59 +496,57 @@
 
 .rv-open {
   margin-left: auto;
-  color: var(--ink-2);
-  font-weight: 650;
+  color: var(--ink);
+  font: var(--w-control) var(--t-base) var(--font);
   text-decoration: underline;
+  text-decoration-color: var(--contour);
   text-underline-offset: 3px;
-  text-decoration-color: var(--rule);
 }
 
 .rv-open:hover {
-  color: var(--ink);
   text-decoration-color: currentColor;
 }
 
 .rv-body {
-  max-height: 360px;
-  margin: 0 0 var(--s-4);
-  overflow-y: auto;
+  flex: 0 1 auto;
+  align-self: stretch;
+  min-height: 0;
+  margin: 0 -10px 12px;
+  padding: 2px 10px 4px;
+  overflow: hidden auto;
   overflow-wrap: anywhere;
-  font-size: 16px;
-  line-height: 1.62;
+  border-radius: 7px;
+  font: var(--w-quiet) var(--t-read) var(--font);
+  transition: background-color var(--dur-hover) linear;
 }
 
 .rv-single .rv-body,
-.rv-single .rv-findings,
-.rv-confirm .rv-findings {
-  max-width: 72ch;
+.rv-single .rv-concept {
+  max-width: 82ch;
 }
 
 .rv-concept {
-  margin: 0 0 var(--s-2);
-  font-size: 15px;
-  font-weight: 650;
+  flex: none;
+  margin: 0 0 4px;
+  font: var(--w-name) var(--t-head) var(--font);
 }
 
-/* Desk's highlighter, laid down stroke by stroke as the card arrives. */
+/* The words that differ: disputed between contradictions, only different between near-duplicates. */
 .rv-hl {
-  padding: 0 0.14em;
-  margin: 0 -0.06em;
-  border-radius: 0.18em 0.55em 0.3em 0.5em / 0.5em 0.25em 0.55em 0.3em;
-  background-color: transparent;
-  background-image: linear-gradient(100deg, transparent 0.06em, var(--marker) 0.2em, var(--marker) calc(100% - 0.28em), transparent calc(100% - 0.06em));
-  background-repeat: no-repeat;
-  background-size: 100% 100%;
-  box-shadow: inset 0 -0.12em 0 var(--marker-edge);
-  color: var(--marker-ink);
+  padding: 1px 3px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--fault) 13%, transparent);
+  color: var(--ink);
+  font-weight: var(--w-control);
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
-  animation: rv-stroke calc(420ms * var(--motion)) var(--ease-out) calc((140ms + var(--d, 0ms)) * var(--motion)) both;
 }
 
-.rv-card[data-leaving="keepA"] .rv-col[data-side="b"] .rv-body,
-.rv-card[data-leaving="keepB"] .rv-col[data-side="a"] .rv-body {
-  text-decoration: line-through;
-  text-decoration-color: var(--ink-3);
+.rv[data-queue="duplicates"] .rv-hl {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: inset 0 -2px 0 var(--contour);
 }
 
 .rv-mask {
@@ -550,85 +555,92 @@
   height: 1em;
   margin: 0 0.1em;
   vertical-align: -0.12em;
-  border-radius: 2px;
+  overflow: hidden;
+  border-radius: 3px;
   background: var(--ink);
   color: transparent;
-  font-size: inherit;
-  overflow: hidden;
   user-select: none;
 }
 
 .rv-findings {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-1);
-  margin: 0 0 var(--s-2);
+  flex: none;
+  align-self: stretch;
+  max-width: 560px;
+  margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 13.5px;
   color: var(--ink-2);
+  font: var(--w-quiet) var(--t-base) var(--font);
 }
 
 .rv-findings li {
   display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
   justify-content: space-between;
-  gap: var(--s-4);
-  padding: 6px 0;
-  border-top: 1px dashed var(--rule);
+  gap: 2px var(--s-4);
+  padding: 7px 0;
+  border-top: 1px solid var(--rule);
 }
 
-.rv-findings code,
-.rv-confirm code {
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  padding: 1px 6px;
+.rv-findings code {
+  padding: 1px 5px;
   border-radius: 4px;
+  background: color-mix(in srgb, var(--fault) 10%, transparent);
+  color: var(--fault-text);
+  font: var(--w-control) var(--t-small) var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+/* What is there afterwards is not the secret any more. */
+.rv-findings span > code + code {
   background: var(--wash-2);
   color: var(--ink);
-  white-space: nowrap;
 }
 
 .rv-meters {
+  flex: none;
+  align-self: stretch;
   display: grid;
-  gap: var(--s-2);
-  max-width: 520px;
-  margin-bottom: var(--s-2);
+  gap: 6px;
+  max-width: 460px;
 }
 
 .rv-meter {
   display: grid;
-  grid-template-columns: 88px minmax(0, 1fr) 44px;
+  grid-template-columns: 84px minmax(0, 1fr) 40px;
   align-items: center;
-  gap: var(--s-3);
-  font-size: 13px;
+  gap: 12px;
   color: var(--ink-2);
+  font: var(--w-quiet) var(--t-base) var(--font);
 }
 
 .rv-meter .rv-num {
-  text-align: right;
-  font-weight: 650;
   color: var(--ink);
+  font-weight: var(--w-name);
+  text-align: right;
 }
 
 .rv-meter-track {
   position: relative;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--wash-2);
+  height: 4px;
+  border-radius: 2px;
+  background: var(--rule);
 }
 
 .rv-meter-track i {
   position: absolute;
   inset: 0 auto 0 0;
-  border-radius: 3px;
+  border-radius: 2px;
   background: var(--ink);
 }
 
+/* Where the sweep archives it. */
 .rv-meter-track b {
   position: absolute;
   top: -4px;
   width: 2px;
-  height: 14px;
+  height: 12px;
   margin-left: -1px;
   border-radius: 1px;
   background: var(--fault);
@@ -638,52 +650,50 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--s-2) 10px;
-  padding-top: var(--s-4);
+  gap: 8px;
+  padding-top: 14px;
   border-top: 1px solid var(--rule);
 }
 
 .rv-keys {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--s-1) var(--s-3);
+  gap: 4px 14px;
   margin: 0 0 0 auto;
-  font-size: 12.5px;
   color: var(--ink-3);
-}
-
-.rv-keys span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+  font: var(--w-quiet) var(--t-base) var(--font);
 }
 
 /* ─── Buttons ────────────────────────────────────────────────────────────── */
 
 .rv-btn {
+  flex: none;
   display: inline-flex;
   align-items: center;
-  gap: var(--s-2);
-  min-height: 36px;
-  padding: 0 14px;
+  gap: 8px;
+  min-height: 30px;
+  padding: 0 12px;
+  background: none;
   border: 1px solid transparent;
   border-radius: var(--r-control);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 620;
-  white-space: nowrap;
+  color: var(--ink-2);
+  font: var(--w-control) var(--t-base) var(--font);
   text-decoration: none;
+  white-space: nowrap;
   cursor: pointer;
-  transition: background-color var(--dur-hover) linear, transform calc(100ms * var(--motion)) var(--ease-out);
 }
 
 .rv-btn:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: translateY(1px);
 }
 
 .rv-btn:disabled {
-  opacity: 0.55;
+  opacity: 0.5;
   cursor: default;
+}
+
+.rv-card .rv-btn {
+  min-height: 34px;
 }
 
 .rv-btn.pri {
@@ -691,23 +701,30 @@
   color: var(--on-ink);
 }
 
+.rv-btn.pri:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 88%, var(--on-ink));
+}
+
 .rv-btn.sec {
-  background: var(--raised);
-  border-color: var(--rule);
+  background: var(--control);
+  border-color: var(--edge-control);
+  box-shadow: var(--lift-control);
   color: var(--ink);
 }
 
 .rv-btn.sec:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--ink) 5%, var(--raised));
+  background: var(--control-hover);
 }
 
-.rv-btn.quiet {
-  background: transparent;
-  color: var(--ink-2);
+/* Green stays: the button says what its press does to the text over it. */
+.rv-pair .rv-btn.sec:hover:not(:disabled) {
+  background: var(--keep-wash);
+  border-color: var(--keep);
+  color: var(--keep);
 }
 
 .rv-btn.quiet:hover:not(:disabled) {
-  background: var(--wash);
+  background: var(--wash-2);
   color: var(--ink);
 }
 
@@ -716,56 +733,50 @@
   color: var(--on-fault);
 }
 
-.rv-col .rv-btn {
-  margin-top: var(--s-1);
-}
-
-.rv .rv-btn kbd {
-  height: 18px;
-  min-width: 18px;
-  font-size: 11.5px;
-}
-
-.rv .rv-btn.pri kbd {
-  border-color: color-mix(in srgb, var(--on-ink) 35%, transparent);
-  background: transparent;
+.rv-btn.pri kbd {
+  border-color: color-mix(in srgb, var(--on-ink) 40%, transparent);
   color: var(--on-ink);
 }
 
 /* ─── Redact confirmation, loading, error, empty ─────────────────────────── */
 
 .rv-confirm {
-  padding: var(--s-4);
+  padding: 14px 16px 16px;
   border: 1px solid color-mix(in srgb, var(--fault) 45%, var(--rule));
   border-radius: var(--r-float);
-  background: color-mix(in srgb, var(--fault) 6%, var(--raised));
+  background: color-mix(in srgb, var(--fault) 5%, var(--surface));
   animation: rv-in var(--dur-in) var(--ease-out) both;
 }
 
 .rv-confirm p {
-  max-width: 64ch;
-  margin: 0 0 var(--s-3);
-  font-size: 14.5px;
-  line-height: 1.5;
+  max-width: 78ch;
+  margin: 0 0 10px;
   color: var(--ink-2);
+  font: var(--w-quiet) var(--t-base) var(--font);
 }
 
 .rv-confirm strong {
   color: var(--ink);
+  font-weight: var(--w-name);
 }
 
 .rv-confirm-row {
   display: flex;
-  gap: var(--s-2);
+  gap: 8px;
+  margin-top: 12px;
 }
 
-.rv-state.is-error {
-  padding-left: var(--s-5);
-  border-left: 3px solid var(--fault);
+.rv-state {
+  padding: 4px 0 6px;
+}
+
+.rv-state .rv-why {
+  margin: 4px 0 14px;
+  font: var(--w-quiet) var(--t-control) var(--font);
 }
 
 .rv-state.is-error .rv-h {
-  margin-bottom: var(--s-2);
+  color: var(--fault-text);
 }
 
 .rv-state.is-loading i {
@@ -784,7 +795,7 @@
 @keyframes rv-in {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(8px);
   }
 }
 
@@ -802,12 +813,6 @@
   }
 }
 
-@keyframes rv-stroke {
-  from {
-    background-size: 0% 100%;
-  }
-}
-
 @keyframes rv-tick {
   from {
     opacity: 0.3;
@@ -815,91 +820,44 @@
   }
 }
 
-/* ─── Phone: one column, the card first and the list after it ────────────── */
-
-@media (max-width: 720px) {
-  .rv {
-    display: flex;
-    flex-direction: column;
-    overflow-y: auto;
-  }
-
-  /* The page scrolls as a whole; no part may shrink under its content. */
-  .rv > * {
-    flex: none;
-  }
-
-  .rv-head {
-    padding: var(--s-2) var(--s-4) var(--s-3);
-  }
-
-  .rv-title {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-
-  .rv-title-row {
-    margin-bottom: var(--s-2);
-  }
-
-  .rv-queues {
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: var(--s-2);
-    margin: 0 calc(-1 * var(--s-4));
-    padding: 2px var(--s-4) 4px;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
+/* Less room for the bar: a queue's name under its count, and the whole name. */
+@media (min-width: 801px) and (max-width: 1400px) {
   .rv-queues a {
-    flex: none;
-    grid-template-columns: 10px auto auto;
-    gap: var(--s-2);
-    border: 1px solid var(--rule);
-    border-radius: 999px;
-    padding: 0 12px;
-    font-size: 13.5px;
+    gap: 0 8px;
+    padding: 0 10px;
   }
 
-  .rv-queues a[aria-current="page"] {
-    border-color: var(--ink);
+  .rv-queues span {
+    order: 1;
+    grid-column: 1 / -1;
+    font: var(--w-quiet) var(--t-small) var(--font);
   }
 
-  .rv-reader {
-    order: 2;
-    overflow: visible;
-    padding: var(--s-1) var(--s-3) var(--s-4);
+  .rv-queues i {
+    order: 0;
+    grid-column: auto;
+    align-self: center;
+    width: max(5px, calc(var(--share) * 60px));
   }
+}
 
-  .rv-listpane {
-    order: 3;
-    overflow: visible;
-    padding: 0 var(--s-3) var(--s-6);
-  }
-
+/* A low window: the card keeps its length and the page scrolls. */
+@media (max-height: 620px) {
   .rv-card {
-    padding: var(--s-5) var(--s-4) var(--s-4);
+    flex: none;
   }
+}
 
-  .rv-h {
-    font-size: 20px;
-  }
-
-  .rv-meta {
-    gap: var(--s-1) 10px;
-  }
-
-  .rv-pair {
-    grid-template-columns: minmax(0, 1fr);
+/* The centre is too narrow for two texts side by side: one under the other, scrolled together. */
+@media (max-width: 1100px) {
+  .rv-card > .rv-pair {
+    display: block;
+    overflow-y: auto;
   }
 
   .rv-col,
   .rv-col + .rv-col {
-    padding: var(--s-4) 0 var(--s-4);
+    padding: 12px 0 14px;
     border-left: 0;
   }
 
@@ -907,9 +865,127 @@
     border-top: 1px solid var(--rule);
   }
 
-  .rv-body {
-    max-height: 240px;
-    font-size: 15.5px;
+  .rv-pair .rv-body {
+    flex: none;
+    margin-inline: 0;
+    padding-inline: 0;
+  }
+
+  .rv-head {
+    flex-direction: column;
+  }
+
+  .rv-title-row {
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 7px 10px 5px;
+  }
+
+  .rv-queues {
+    flex-wrap: wrap;
+  }
+
+  .rv-queues a {
+    flex: 1 1 40%;
+  }
+
+  .rv-queues a::before {
+    display: none;
+  }
+}
+
+/* ─── Phone: one column, the card first and the list after it ────────────── */
+
+@media (max-width: 800px) {
+  .rv {
+    display: block;
+    overflow-y: auto;
+  }
+
+  .rv-head {
+    margin-top: 8px;
+  }
+
+  .rv-count {
+    font: var(--w-quiet) var(--t-base) var(--font);
+  }
+
+  .rv-queues a {
+    gap: 5px;
+    padding: 0 10px;
+  }
+
+  .rv-queues i {
+    display: none;
+  }
+
+  .rv-reader {
+    overflow: visible;
+    padding: 8px 12px 14px;
+  }
+
+  .rv-card {
+    padding: 14px 16px 16px;
+  }
+
+  .rv-card > .rv-pair,
+  .rv-card > .rv-single {
+    overflow: visible;
+  }
+
+  .rv-pair .rv-body,
+  .rv-single .rv-body {
+    flex: none;
+    max-height: 264px;
+  }
+
+  .rv-listpane {
+    overflow: visible;
+    border: 0;
+    border-top: 1px solid var(--edge-bar);
+  }
+
+  .rv-item {
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
+
+  /* The box is as large as a finger, its frame as small as on a desk. */
+  .rv-check,
+  .rv-check:checked {
+    width: 44px;
+    height: 44px;
+    margin: 2px 0 0 -2px;
+    background: none;
+    border: 0;
+  }
+
+  .rv-check::before {
+    content: "";
+    grid-area: 1 / 1;
+    width: 20px;
+    height: 20px;
+    background: var(--well);
+    border: 1px solid var(--edge-well);
+    border-radius: 4px;
+  }
+
+  .rv-check:checked::before {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+
+  .rv-check:checked::after {
+    grid-area: 1 / 1;
+    place-self: center;
+  }
+
+  .rv-listpane:empty {
+    display: none;
+  }
+
+  .rv-more {
+    margin-left: 42px;
   }
 
   /* No keyboard to press them with. */
@@ -919,12 +995,6 @@
   }
 
   .rv-bulk {
-    top: auto;
-    bottom: var(--s-2);
+    top: 8px;
   }
-}
-
-@media (max-width: 720px) {
-  .rv-item { grid-template-columns: 48px minmax(0, 1fr); }
-  .rv-check { width: 44px; height: 44px; margin-top: 4px; }
 }

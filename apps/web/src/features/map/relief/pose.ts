@@ -26,9 +26,11 @@ export interface Asked {
   lens: LensState;
   threshold: number;
   selected: number;
-  /** Search results on the map in rank order. */
+  /** Search results on the map in rank order, the weaker ones of them apart. */
   hits: readonly number[];
   weak: ReadonlySet<number>;
+  /** The hits are what an AI would be told, numbered in that order; the weak ones matched and were left out. */
+  answer: boolean;
 }
 
 /** More contradictions than this would be a fence: each stays red, at its own height. */
@@ -45,11 +47,11 @@ export function restHeight(model: MapModel, i: number, threshold: number): numbe
 }
 
 export function isFiltered({ lens }: Pick<Asked, 'lens'>): boolean {
-  return lens.hits !== null || lens.regionId !== null || lens.lens !== 'meaning';
+  return lens.hits !== null || lens.regionId !== null || lens.lens !== 'meaning' || Boolean(lens.span);
 }
 
 /** The relief's answer: what is asked for rises, everything else steps back. */
-export function reliefPose({ model, lens, threshold, selected, hits, weak }: Asked): Pose {
+export function reliefPose({ model, lens, threshold, selected, hits, weak, answer }: Asked): Pose {
   const up = new Map<number, Peg>();
   const sink = isFiltered({ lens });
   const rest = (i: number) => restHeight(model, i, threshold);
@@ -58,11 +60,11 @@ export function reliefPose({ model, lens, threshold, selected, hits, weak }: Ask
   model.nodes.forEach((node, i) => {
     if (lens.hidden?.has(node.id)) up.set(i, { height: GONE, tone: 'rest' });
     else if (sink && !isAsked(node, model.created[i]!, lens)) return;
-    else if (node.contradictCount > 0) faulty.push(i);
     else if (lens.hits) return;
+    else if (node.contradictCount > 0) faulty.push(i);
     else if (sink) {
       // Under Time everything left in stays as it is; the other questions light their answer.
-      up.set(i, lens.lens === 'time' && !lens.regionId ? { height: rest(i), tone: 'rest' } : { height: 0.16 + 0.62 * node.importance ** 1.5, tone: 'lit' });
+      up.set(i, lens.lens === 'time' && !lens.regionId && !lens.span ? { height: rest(i), tone: 'rest' } : { height: 0.16 + 0.62 * node.importance ** 1.5, tone: 'lit' });
     }
   });
   const few = faulty.length <= FEW_FAULTS || lens.lens === 'faults';
@@ -72,11 +74,13 @@ export function reliefPose({ model, lens, threshold, selected, hits, weak }: Ask
     if (up.get(i)?.height === GONE) continue;
     if (!isAsked(model.nodes[i]!, model.created[i]!, lens)) continue;
     const order = rank++;
-    up.set(i, weak.has(i) ? { height: 0.5, tone: 'lit', delay: Math.min(order * 45, 600) } : { height: Math.max(0.7, 1.55 - order * 0.045), tone: 'asked', delay: Math.min(order * 45, 600) });
+    // Left out of an answer: still to be found, and no more.
+    if (answer && weak.has(i)) up.set(i, { height: 0.34, tone: 'rest' });
+    else up.set(i, weak.has(i) ? { height: 0.5, tone: 'lit', delay: Math.min(order * 45, 600) } : { height: Math.max(0.7, 1.55 - order * 0.045), tone: 'asked', delay: Math.min(order * 45, 600) });
   }
   if (selected >= 0) {
     up.set(selected, { height: sink ? rest(selected) * 1.35 + (lens.hits ? 1.3 : 0.9) : rest(selected) + 1.25, tone: 'asked' });
     if (!sink) for (const j of nearestTo(model, selected, NEAR)) if (!up.has(j)) up.set(j, { height: rest(j) + 0.16, tone: 'asked' });
   }
-  return { up, sink, land: lens.hits ? 0.6 : 1 };
+  return { up, sink, land: answer ? 0.34 : lens.hits ? 0.6 : 1 };
 }

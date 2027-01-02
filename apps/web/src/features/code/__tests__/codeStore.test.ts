@@ -82,8 +82,8 @@ describe('useCodeStore', () => {
     vi.mocked(api.codeOverview).mockResolvedValue(OVERVIEW);
     vi.mocked(api.changeCodeAreas).mockResolvedValue(MERGED);
     await useCodeStore.getState().loadOverview('/r/app');
-    await useCodeStore.getState().changeAreas('/r/app', { action: 'merge', a: 'dev-chat', b: 'dev-agent' });
-    expect(api.changeCodeAreas).toHaveBeenCalledWith('/r/app', { action: 'merge', a: 'dev-chat', b: 'dev-agent' });
+    await useCodeStore.getState().changeAreas('/r/app', { action: 'merge', a: 'checkout', b: 'billing' });
+    expect(api.changeCodeAreas).toHaveBeenCalledWith('/r/app', { action: 'merge', a: 'checkout', b: 'billing' });
     expect(useCodeStore.getState().overview).toBe(MERGED);
   });
 });

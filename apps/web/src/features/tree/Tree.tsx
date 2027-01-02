@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { useMemoryStore } from '../../store/memoryStore.js';
 import { useRouteStore, type RouteName } from '../../shell/routeStore.js';
-import { goTo } from '../../shell/switch/switchStore.js';
+import { showMap } from '../../shell/switch/switchStore.js';
 import { useScopeChoices } from '../../shell/ScopeSwitch.js';
 import { Icon, type IconName } from '../../shell/icons.js';
 import { QUEUES, summaryTotal, useReviewStore } from '../review/queues.js';
+import Cue from '../list/Cue.js';
 import { useMapStore } from '../map/mapStore.js';
 import { namesFor, regionName } from '../map/lenses.js';
 import { useCodeProject, useCodeStore } from '../code/codeStore.js';
@@ -96,6 +97,7 @@ export default function Tree({ onCommands, onDone }: Props) {
             </Row>
           </section>
         )}
+        <Cue />
       </div>
       <div className="tr-foot">
         {/* The days strip leads to these on a wide screen; a phone has no room for it. */}
@@ -203,7 +205,7 @@ function Projects({ onDone }: { onDone: () => void }) {
   const pick = (value: typeof filter) => {
     useMapStore.getState().setRegion(null);
     setFilter(value);
-    if (UNSCOPED.includes(useRouteStore.getState().route.name)) goTo('relief');
+    if (UNSCOPED.includes(useRouteStore.getState().route.name)) showMap();
     onDone();
   };
   return (
@@ -252,11 +254,12 @@ function Regions({ onDone }: { onDone: () => void }) {
           key={r.id}
           type="button"
           className="tr-row"
+          title={r.topTags.join(', ') || undefined}
           aria-pressed={r.id === regionId}
           style={{ '--share': `${(100 * r.newThisWeek) / top}%` } as CSSProperties}
           onClick={() => {
             useMapStore.getState().setRegion(r.id === regionId ? null : r.id);
-            if (useRouteStore.getState().route.name !== 'map') goTo('relief');
+            showMap();
             onDone();
           }}
         >

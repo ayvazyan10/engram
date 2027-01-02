@@ -19,6 +19,9 @@ import { step, type Direction } from './lib/hitTest.js';
 import { toLayoutPoint, type Rect, type View } from './lib/project.js';
 import { PHONE_QUERY } from '../../shell/frame.js';
 import { mapView, sideOf } from '../../shell/switch/sides.js';
+import { markDays, useDays } from '../days/daysStore.js';
+import { useRecall } from '../recall/recallStore.js';
+import { routeLayout } from '../recall/routeLayout.js';
 import './map.css';
 
 interface Props {
@@ -52,6 +55,7 @@ function NoRelief({ onLost }: { onLost: () => void }) {
 /** The flat map steps in when the relief takes longer than this; a shorter wait would only flicker. */
 const PATIENCE_MS = 500;
 
+const NO_PINS: readonly string[] = [];
 const ARROWS: Record<string, Direction> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 /** How much nearer a memory opened from elsewhere is brought. */
 const CLOSE_UP = 2.5;
@@ -73,7 +77,15 @@ export default function MapView({ area }: Props) {
   const isMap = !active;
   const flat = route.params.view === 'flat';
   const onLinks = sideOf(route) === 'links';
-  const changeView = (view: string) => useRouteStore.getState().navigate(toHash({ ...route, params: { ...route.params, view } }));
+  const asking = route.name === 'recall';
+  const marks = useRecall((s) => s.marks);
+  const answer = useRecall((s) => s.data);
+  const span = useDays((s) => s.span);
+  const changeView = (view: string) => {
+    // The flat map shows an answer as the relief does; the views with a part of their own do not.
+    const { q: _q, ...params } = route.params;
+    useRouteStore.getState().navigate(toHash(view === 'flat' ? { ...route, params: { ...route.params, view } } : { name: 'map', sub: null, params: { ...params, view } }));
+  };
   const { status, error, model, payload, lens, cutDays, regionId, focusId, hoverId, names: given, arrivals, faults, faultError, faultsTruncated, road, overRoad, path } = useMapStore();
   const { setLens, setRegion, setFocus, setHover, setRoad, setPath } = useMapStore.getState();
   const links = useLinks();
@@ -127,16 +139,24 @@ export default function MapView({ area }: Props) {
   }, [lens, onLinks, faults, model]);
 
   const scopedSearch = searchQuery && searchScope === projectFilter;
+  // An answer takes the search's place: what is given first, then what was left out.
   const hits = useMemo(
-    () => (scopedSearch ? new Set([...searchResults, ...weakerResults].map((r) => r.id)) : null),
-    [scopedSearch, searchResults, weakerResults]
+    () => (marks ? new Set(marks.ids) : scopedSearch ? new Set([...searchResults, ...weakerResults].map((r) => r.id)) : null),
+    [marks, scopedSearch, searchResults, weakerResults]
   );
   const pins = useMemo(() => (hits && model ? [...hits].filter((id) => model.at.has(id)) : []), [hits, model]);
-  const weak = useMemo(() => new Set(scopedSearch ? weakerResults.map((r) => r.id) : []), [scopedSearch, weakerResults]);
-  const lensState = useMemo<LensState>(
-    () => ({ lens, cutDays, now, hits, regionId, threshold, hidden: hiddenIds }),
-    [lens, cutDays, now, hits, regionId, threshold, hiddenIds]
+  const weak = useMemo(
+    () => new Set(marks ? marks.ids.slice(marks.cut) : scopedSearch ? weakerResults.map((r) => r.id) : []),
+    [marks, scopedSearch, weakerResults]
   );
+  const lensState = useMemo<LensState>(
+    () =>
+      marks
+        ? { lens: 'meaning', cutDays, now, hits, regionId: null, threshold, hidden: hiddenIds }
+        : { lens, cutDays, now, hits, regionId, threshold, span, hidden: hiddenIds },
+    [lens, cutDays, now, hits, regionId, threshold, span, hiddenIds, marks]
+  );
+  const stops = useMemo(() => (answer ? routeLayout(answer.items, model) : undefined), [answer, model]);
   const counts = useMemo<Partial<Record<Lens, number>>>(() => {
     const of = (l: Lens) => model?.nodes.filter((node, i) => inLens(node, model.created[i]!, { lens: l, cutDays: 0, now, hits: null, regionId: null })).length;
     return { new: of('new'), used: of('used') };
@@ -169,8 +189,9 @@ export default function MapView({ area }: Props) {
         selected: selectedId === null ? -1 : (model.at.get(selectedId) ?? -1),
         hits: pins.map((id) => model.at.get(id)!),
         weak: new Set(pins.filter((id) => weak.has(id)).map((id) => model.at.get(id)!)),
+        answer: marks !== null,
       },
-    [model, lensState, threshold, selectedId, pins, weak]
+    [model, lensState, threshold, selectedId, pins, weak, marks]
   );
   // The memory under the pointer has its summary beside it; one a row of the list points at gets its name on the map.
   const pointed = hoverId !== null && hoverId !== tip?.id ? hoverId : null;
@@ -230,8 +251,8 @@ export default function MapView({ area }: Props) {
 
   // What is chosen in the Links view gives way to a memory, a search, and another view.
   useEffect(() => {
-    if (selectedId || scopedSearch || !onLinks) setRoad(null);
-  }, [selectedId, scopedSearch, onLinks, setRoad]);
+    if (selectedId || hits || span || !onLinks) setRoad(null);
+  }, [selectedId, hits, span, onLinks, setRoad]);
 
   // Escape gives up a road or a way, wherever the focus is.
   const chosen = road !== null || path !== null;
@@ -244,15 +265,13 @@ export default function MapView({ area }: Props) {
     return () => removeEventListener('keydown', onEscape);
   }, [chosen, setRoad]);
 
-  // The days strip marks when the chosen memory and those linked to it were stored, or those of a way.
+  // The days strip marks when the open memory was stored, and in the Links view what belongs to it, or to a way.
   useEffect(() => {
     const at = selectedId && model ? model.at.get(selectedId) : undefined;
     const days = (list: readonly number[]) => list.map((i) => model!.created[i]!);
-    const marks = !onLinks || !links || !model ? null
-      : way ? { kind: 'way' as const, own: days([way.from, way.to]), joined: days(way.steps ?? []) }
-        : at !== undefined ? { kind: 'memory' as const, own: days([at]), joined: days(links.bonds[at]!.map((bond) => bond.to)) } : null;
-    useMapStore.setState({ dayMarks: marks });
-    return () => useMapStore.setState({ dayMarks: null });
+    if (onLinks && links && way) markDays(days([way.from, way.to]), days(way.steps ?? [way.from, way.to]));
+    else if (at !== undefined) markDays(days([at]), days([at, ...(onLinks && links ? links.bonds[at]!.map((bond) => bond.to) : [])]));
+    return () => markDays([], []);
   }, [onLinks, links, model, way, selectedId]);
 
   // Names that several memories share are told apart by their first words, where they will be read.
@@ -274,6 +293,8 @@ export default function MapView({ area }: Props) {
     setFocus(id);
     selectNeuron(id);
   };
+  /** A click: in an answer a memory says first why it is there, in the column. */
+  const pick = (id: string) => (marks?.ids.includes(id) ? setFocus(id) : open(id));
   const toggleRegion = (id: string) => setRegion(regionId === id ? null : id);
   const fit = () => {
     setAbove(false);
@@ -339,7 +360,7 @@ export default function MapView({ area }: Props) {
 
   const tipNode = tip && model ? model.nodes[model.at.get(tip.id) ?? -1] : undefined;
   const faultNote =
-    lens !== 'faults'
+    lens !== 'faults' || marks
       ? null
       : faultError
         ? `Could not load the fault lines: ${faultError}`
@@ -355,7 +376,7 @@ export default function MapView({ area }: Props) {
     <div className="mp-view" data-lens={lens} data-view={active?.id ?? (inRelief ? 'relief' : 'map')}>
       <h1 className="at-sr">Memory map</h1>
       <div className="mp-tools">
-        {isMap && ready && <LensBar lens={lens} counts={counts} onLens={setLens} />}
+        {isMap && ready && !asking && <LensBar lens={lens} counts={counts} onLens={setLens} />}
         <ViewMenu views={MORE_VIEWS} active={MORE_VIEWS.find((v) => v.id === route.params.view)?.id ?? null} onView={changeView} />
       </div>
       {active && named ? (
@@ -381,7 +402,9 @@ export default function MapView({ area }: Props) {
               focusId={focusId}
               hoverId={hoverId}
               faults={lines}
-              pins={pins}
+              // The answer's own badges stand on its memories.
+              pins={stops ? NO_PINS : pins}
+              {...(stops ? { route: stops } : {})}
               weak={weak}
               arrivals={arrivals}
               reduced={reduced}
@@ -392,7 +415,7 @@ export default function MapView({ area }: Props) {
                 setTip(id && at ? { id, at } : null);
               }}
               onPick={(id) => {
-                if (id) open(id);
+                if (id) pick(id);
               }}
               onView={(view) => {
                 lastView.current = view;
@@ -412,7 +435,7 @@ export default function MapView({ area }: Props) {
                 }}
                 onPick={(i) => {
                   const id = model.nodes[i]?.id;
-                  if (id) open(id);
+                  if (id) pick(id);
                   else {
                     selectNeuron(null);
                     setRoad(null);
@@ -458,9 +481,9 @@ export default function MapView({ area }: Props) {
             </p>
           )}
           {lens === 'time' ? null : inRelief && onLinks ? (
-            <LinksLegend asked={way ? 'way' : selectedId && model.at.has(selectedId) ? 'memory' : hits ? 'search' : null} faults={faultNote} />
+            <LinksLegend asked={way ? 'way' : selectedId && model.at.has(selectedId) ? 'memory' : marks ? 'answer' : hits ? 'search' : null} faults={faultNote} />
           ) : inRelief ? (
-            <ReliefLegend note={honesty(payload)} faults={faultNote} />
+            <ReliefLegend note={honesty(payload)} faults={faultNote} answer={marks !== null} />
           ) : (
             <FlatLegend note={honesty(payload)} faults={faultNote} />
           )}

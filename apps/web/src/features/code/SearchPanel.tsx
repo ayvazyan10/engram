@@ -38,9 +38,9 @@ export default function SearchPanel({ result, nameOf }: Props) {
 
   if (!best) {
     return (
-      <div className="cd-search-panel">
+      <div>
         <div className="cd-insp-h">
-          <h2 className="cd-miss-h">Nothing named {q}</h2>
+          <h2>Nothing named {q}</h2>
           <p>It is not a symbol, file or area in this project. It may have been renamed, or never written.</p>
         </div>
         {suggestions.length > 0 && (
@@ -67,7 +67,7 @@ export default function SearchPanel({ result, nameOf }: Props) {
   // A folder has no page of its own; its area is the one place to go.
   const openable = best.kind === 'symbol' || best.kind === 'file';
   return (
-    <div className="cd-search-panel">
+    <div>
       <div className="cd-insp-h">
         <p className="cd-quiet">Best match</p>
         <h2>{best.name}</h2>

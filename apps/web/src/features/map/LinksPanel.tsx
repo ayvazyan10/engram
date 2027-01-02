@@ -1,7 +1,9 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { format } from 'date-fns';
 import { Icon } from '../../shell/icons.js';
 import { useNeuralStore } from '../../store/neuralStore.js';
+import Cue from '../list/Cue.js';
+import Grab, { useSnap } from '../list/Grab.js';
 import { TypeMark } from '../memory/MemoryRow.js';
 import { nearness, oneFurther, type Link, type Links, type Road } from './lib/links.js';
 import type { MapModel } from './lib/model.js';
@@ -55,17 +57,19 @@ export function LinkedWith({ id }: { id: string }) {
   const nameOf = useRegionNames();
   const i = model?.at.get(id);
   if (!model || !links || i === undefined) return null;
-  const bonds = links.bonds[i]!;
-  if (bonds.length === 0) {
+  // What contradicts it has a section of its own in the column, with the way to settle it.
+  const bonds = links.bonds[i]!.filter((bond) => !links.links[bond.link]!.clash);
+  if (links.bonds[i]!.length === 0) {
     return (
-      <section className="lk-with">
+      <section className="mm-sec lk-with">
         <h3>Links</h3>
-        <p>This memory is not linked to any other. It stands on the tray beside the map.</p>
+        <p>Not linked to any other memory. It stands on the tray beside the map.</p>
       </section>
     );
   }
+  if (bonds.length === 0) return null;
   return (
-    <section className="lk-with" onPointerOver={pointAt} onPointerLeave={pointAway}>
+    <section className="mm-sec lk-with" onPointerOver={pointAt} onPointerLeave={pointAway}>
       <h3>
         Linked with {number(bonds.length)}
         <small>one step further {number(oneFurther(links, i).size)} more</small>
@@ -76,7 +80,7 @@ export function LinkedWith({ id }: { id: string }) {
         const { regionId } = model.nodes[to]!;
         return (
           <LinkedRow key={to} i={to} model={model} title={titleOf(to)}>
-            <small data-clash={near.clash || undefined}>
+            <small>
               {nearness(near)}, {regionId === model.nodes[i]!.regionId ? format(model.created[to]!, 'd MMM') : nameOf(regionId)}
             </small>
           </LinkedRow>
@@ -93,17 +97,13 @@ export default function LinksPanel() {
   const way = useWay(links);
   const road = links?.roads.find((r) => r.key === key);
   const root = useRef<HTMLElement>(null);
-  useEffect(() => {
-    // What lies under this is neither seen nor reached.
-    const under = root.current?.previousElementSibling;
-    under?.setAttribute('inert', '');
-    return () => under?.removeAttribute('inert');
-  }, []);
+  const snap = useSnap((s) => s.snap);
   if (!model) return null;
   return (
-    <section ref={root} className="lk" aria-label={way ? 'Way between two memories' : road ? 'Links of a road' : 'Roads between regions'}>
+    <section ref={root} className="mp-sheet lk" data-snap={snap} aria-label={way ? 'Way between two memories' : road ? 'Links of a road' : 'Roads between regions'}>
+      <Grab sheet={root} label="Raise or lower the links" />
       {!links ? (
-        <header>
+        <header className="mp-head">
           <h2>Roads between regions</h2>
           {faultError ? (
             <>
@@ -133,7 +133,7 @@ function Roads({ links, truncated }: { links: Links; truncated: boolean }) {
   const point = (key: string | null) => useMapStore.setState({ overRoad: key });
   return (
     <>
-      <header>
+      <header className="mp-head">
         <h2>Roads between regions</h2>
         <p>
           {links.links.length === 0
@@ -142,7 +142,7 @@ function Roads({ links, truncated }: { links: Links; truncated: boolean }) {
           {truncated && ' Only the strongest links were returned, so some may be missing.'}
         </p>
       </header>
-      <div className="lk-body" onPointerLeave={() => point(null)}>
+      <div className="mp-body" onPointerLeave={() => point(null)}>
         {links.roads.slice(0, LISTED).map((road) => (
           <button
             key={road.key}
@@ -162,6 +162,7 @@ function Roads({ links, truncated }: { links: Links; truncated: boolean }) {
             <i style={{ width: `${(100 * road.links.length) / links.roads[0]!.links.length}%` }} />
           </button>
         ))}
+        <Cue />
       </div>
     </>
   );
@@ -172,7 +173,7 @@ function OneRoad({ road, links, model }: { road: Road; links: Links; model: MapM
   const titleOf = useTitles();
   return (
     <>
-      <header>
+      <header className="mp-head">
         <button type="button" className="lk-close" aria-label="Close the road" onClick={() => useMapStore.getState().setRoad(null)}>
           <Icon name="close" size={16} />
         </button>
@@ -183,7 +184,7 @@ function OneRoad({ road, links, model }: { road: Road; links: Links; model: MapM
         </h2>
         <p>{links_(road.links.length)}, the closest first</p>
       </header>
-      <div className="lk-body" onPointerOver={pointAt} onPointerLeave={pointAway}>
+      <div className="mp-body" onPointerOver={pointAt} onPointerLeave={pointAway}>
         {road.links.slice(0, LISTED).map((l) => {
           const link = links.links[l]!;
           return (
@@ -194,6 +195,7 @@ function OneRoad({ road, links, model }: { road: Road; links: Links; model: MapM
             </div>
           );
         })}
+        <Cue />
       </div>
     </>
   );
@@ -205,11 +207,11 @@ function Way({ way: { from, to, steps }, links, model }: { way: { from: number; 
   const joint = (a: number, b: number): Link => links.links[links.bonds[a]!.find((bond) => bond.to === b)!.link]!;
   return (
     <>
-      <header>
+      <header className="mp-head">
         <h2>{!steps ? 'No way' : steps.length > 2 ? `A way of ${steps.length} memories` : 'Linked directly'}</h2>
         <p>{steps ? 'The shortest chain of links between the two.' : 'No chain of links joins these two memories.'}</p>
       </header>
-      <div className="lk-body" onPointerOver={pointAt} onPointerLeave={pointAway}>
+      <div className="mp-body" onPointerOver={pointAt} onPointerLeave={pointAway}>
         {(steps ?? [from, to]).map((i, k, all) => (
           <div key={i}>
             {steps && k > 0 && <p className="lk-step" data-clash={joint(all[k - 1]!, i).clash || undefined}>{nearness(joint(all[k - 1]!, i))}</p>}
@@ -220,8 +222,9 @@ function Way({ way: { from, to, steps }, links, model }: { way: { from: number; 
             </LinkedRow>
           </div>
         ))}
+        <Cue />
       </div>
-      <footer>
+      <footer className="mp-foot">
         <button type="button" className="at-btn sec" onClick={() => useMapStore.getState().setPath(null)}>
           Clear the way
         </button>

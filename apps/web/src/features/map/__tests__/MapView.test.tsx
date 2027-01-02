@@ -12,6 +12,8 @@ import { useNeuralStore } from '../../../store/neuralStore.js';
 import { resetServerStats } from '../../../lib/serverStats.js';
 import { resetPolicyCache } from '../../memory/MemorySheet.js';
 import { api } from '../../../lib/api.js';
+import { useDays } from '../../days/daysStore.js';
+import { forgetAnswer, useRecall } from '../../recall/recallStore.js';
 import { NOW, node, payload } from './payload.js';
 
 /** The canvas is drawing only (and jsdom cannot draw): a stand-in records
@@ -324,18 +326,51 @@ describe('the Links view', () => {
     ready();
     useNeuralStore.setState({ selectedNeuronId: 'b' });
     const { unmount } = render(<View />);
-    await waitFor(() => expect(useMapStore.getState().dayMarks).toMatchObject({ kind: 'memory' }));
-    expect(useMapStore.getState().dayMarks!.own).toHaveLength(1);
-    expect(useMapStore.getState().dayMarks!.joined).toHaveLength(2);
+    const marked = () => [...useDays.getState().marked.values()].reduce((a, b) => a + b, 0);
+    await waitFor(() => expect(marked()).toBe(3));
+    expect(useDays.getState().chosen.size).toBe(1);
     act(() => {
       useNeuralStore.getState().selectNeuron(null);
-      useMapStore.getState().setPath({ from: 'a', to: 'd' });
+      useMapStore.getState().setPath({ from: 'c', to: 'd' });
     });
-    expect(useMapStore.getState().dayMarks).toMatchObject({ kind: 'way' });
-    expect(useMapStore.getState().dayMarks!.own).toHaveLength(2);
-    expect(useMapStore.getState().dayMarks!.joined).toHaveLength(3);
+    // Nothing joins the two: only their own days are left.
+    expect(marked()).toBe(2);
+    expect(useDays.getState().chosen.size).toBe(2);
+    expect(document.querySelectorAll('.dy-bars [data-mark="own"]')).toHaveLength(1);
+    expect(screen.getByText('In blue, when it was stored, 1 earlier')).toBeInTheDocument();
     unmount();
-    expect(useMapStore.getState().dayMarks).toBeNull();
+    expect(marked()).toBe(0);
+  });
+});
+
+describe('an answer on the map', () => {
+  beforeEach(() => {
+    useRouteStore.setState({ route: { name: 'recall', sub: null, params: { q: 'releases' } } });
+    useRecall.setState({ marks: { ids: ['d', 'a', 'b'], cut: 2 } });
+  });
+  afterEach(() => forgetAnswer());
+
+  it('takes the place of the lenses, and a click on one of its memories says why it is there before it opens', () => {
+    ready();
+    useMapStore.setState({ lens: 'faults', faults: [] });
+    render(<MapView area={area} />);
+    expect(screen.queryByRole('group', { name: 'Lens' })).not.toBeInTheDocument();
+    expect(drawn.lens).toMatchObject({ lens: 'meaning', hits: new Set(['d', 'a', 'b']) });
+    act(() => (drawn.onPick as (id: string) => void)('d'));
+    expect(useMapStore.getState().focusId).toBe('d');
+    expect(useNeuralStore.getState().selectedNeuronId).toBeNull();
+    fireEvent.keyDown(map(), { key: 'Enter' });
+    expect(useNeuralStore.getState().selectedNeuronId).toBe('d');
+  });
+
+  it('is left for a view that cannot show it, and kept on the flat map', () => {
+    ready();
+    render(<MapView area={area} />);
+    fireEvent.click(screen.getByText('More views'));
+    fireEvent.click(screen.getByRole('button', { name: 'Flat map' }));
+    expect(window.location.hash).toBe('#/recall?q=releases&view=flat');
+    fireEvent.click(screen.getByRole('button', { name: 'Sky' }));
+    expect(window.location.hash).toBe('#/?view=sky');
   });
 });
 

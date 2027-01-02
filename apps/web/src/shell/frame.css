@@ -370,6 +370,18 @@
     height: auto;
   }
 
+  /* So does the limit of an answer: across the whole width, on top of the answer. */
+  .fr-dock[data-lens="ask"] {
+    display: block;
+    left: 0;
+    right: 0;
+    bottom: calc(var(--bot) + var(--list, 0px));
+    height: auto;
+    border-width: 1px 0 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
   /* The 3D view needs its height on a phone. */
   .at-shell[data-view] .fr-right {
     display: none;

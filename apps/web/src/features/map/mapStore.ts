@@ -54,8 +54,6 @@ interface MapState {
   overRoad: string | null;
   /** The two memories whose way is shown in the Links view. */
   path: { from: string; to: string } | null;
-  /** When the memories that the Links view brings forward were stored (epoch ms), for the days strip to mark: the chosen one or the two ends of a way, and all that belong to them. */
-  dayMarks: { kind: 'memory' | 'way'; own: number[]; joined: number[] } | null;
   /** First words of memories whose label other memories carry too, by id. */
   titles: ReadonlyMap<string, string>;
   /** Why the links could not be loaded, said in the Faults legend and by the Links view. */
@@ -100,7 +98,6 @@ export const useMapStore = create<MapState>((set) => ({
   road: null,
   overRoad: null,
   path: null,
-  dayMarks: null,
   titles: new Map(),
   lens: 'meaning',
   cutDays: DEFAULT_CUT_DAYS,
