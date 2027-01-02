@@ -304,6 +304,8 @@ function Sheet({ id, closing, dirty, setDirty, held }: {
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       if ((event.target as HTMLElement).closest?.('textarea, select, [contenteditable="true"], input:not([type="range"])')) return;
+      // Under the palette, the store dialog or the unlock gate the keys are theirs.
+      if (document.querySelector('[aria-modal="true"]:not(.mm-sheet)')) return;
       const run = keys.current[keyOf(event).toLowerCase()];
       if (!run) return;
       event.preventDefault();
@@ -319,11 +321,16 @@ function Sheet({ id, closing, dirty, setDirty, held }: {
     editTabRef.current?.focus();
   };
 
-  /** A changed memory, in the list it came from and in this sheet. */
-  const keep = (next: MemoryRecord) => {
-    useMemoryStore.getState().updateRecord(next);
-    setDetail((d) => (d.node ? { ...d, node: { ...d.node, ...next } } : d));
-  };
+  /** A changed memory, in the list it came from and, by the effect below, in this sheet. */
+  const keep = useMemoryStore.getState().updateRecord;
+  // Also what an earlier sheet of this memory saved, whose answer came after this one was opened.
+  useEffect(
+    () =>
+      useMemoryStore.subscribe(({ edited }, before) => {
+        if (edited?.id === id && edited !== before.edited) setDetail((d) => (d.node ? { ...d, node: { ...d.node, ...edited } } : d));
+      }),
+    [id]
+  );
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key === 'Escape') {
@@ -609,6 +616,8 @@ function Sheet({ id, closing, dirty, setDirty, held }: {
                         className="mm-link"
                         onClick={() => {
                           close();
+                          // Closed first, so that one already open under a search comes forward too.
+                          useMapStore.getState().setRegion(null);
                           useMapStore.getState().setRegion(region.id);
                           showMap();
                         }}
@@ -764,43 +773,56 @@ function Importance({ memory, onSaved, onError }: { memory: MemoryRecord; onSave
   const id = useId();
   /** What the hand chose and the server has not confirmed yet. */
   const [moved, setMoved] = useState<number | null>(null);
-  const waiting = useRef<{ timer: ReturnType<typeof setTimeout>; send: () => void } | null>(null);
+  const waiting = useRef<{ timer: ReturnType<typeof setTimeout>; send: (keepalive: boolean) => void } | null>(null);
   const latest = useRef(0);
+  const confirmed = useRef(0);
+  /** The sheet is closed or shows another memory: what it says is not read any more. */
+  const gone = useRef(false);
   /** As it is when the reply comes: a tag may have been added meanwhile. */
   const now = useRef(memory);
   now.current = memory;
-  // Closed or changed for another memory before the pause was over: saved all the same.
-  useEffect(
-    () => () => {
+  // Closed, changed for another memory, or the page left before the pause was over: saved all the same.
+  useEffect(() => {
+    gone.current = false;
+    const flush = (keepalive: boolean) => {
       if (!waiting.current) return;
       clearTimeout(waiting.current.timer);
-      waiting.current.send();
-    },
-    []
-  );
+      waiting.current.send(keepalive);
+    };
+    const onLeave = () => flush(true);
+    addEventListener('pagehide', onLeave);
+    return () => {
+      removeEventListener('pagehide', onLeave);
+      gone.current = true;
+      flush(false);
+    };
+  }, []);
   const value = moved ?? Math.round(memory.importance * 100);
 
   const choose = (next: number) => {
     setMoved(next);
     if (waiting.current) clearTimeout(waiting.current.timer);
     const mine = ++latest.current;
-    const send = () => {
+    const send = (keepalive: boolean) => {
       waiting.current = null;
-      api.updateMemory(memory.id, { importance: next / 100 }).then(
+      api.updateMemory(memory.id, { importance: next / 100 }, keepalive).then(
         (saved) => {
-          if (mine !== latest.current) return;
+          // Overtaken by the answer to a later move.
+          if (mine < confirmed.current) return;
+          confirmed.current = mine;
           onSaved({ ...now.current, importance: saved.importance });
+          if (mine !== latest.current) return;
           onError(null);
           setMoved(null);
         },
         (err: unknown) => {
           if (mine !== latest.current) return;
-          onError(`Could not save the importance${reason(err)}`);
+          (gone.current ? showToast : onError)(`Could not save the importance${reason(err)}`);
           setMoved(null);
         }
       );
     };
-    waiting.current = { timer: setTimeout(send, WEIGH_PAUSE_MS), send };
+    waiting.current = { timer: setTimeout(() => send(false), WEIGH_PAUSE_MS), send };
   };
 
   return (

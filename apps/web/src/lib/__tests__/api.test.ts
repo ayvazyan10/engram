@@ -238,13 +238,15 @@ describe('lib/api endpoint coverage', () => {
     expect(JSON.parse(init?.body as string)).toEqual({ query: 'hello', topK: 10, threshold: 0.15 });
   });
 
-  it('deleteMemory and resolveContradiction can outlive the page with keepalive', async () => {
+  it('deleteMemory, resolveContradiction and updateMemory can outlive the page with keepalive', async () => {
     vi.mocked(fetch)
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
-      .mockResolvedValueOnce(jsonResponse(200, { resolved: true }));
+      .mockResolvedValueOnce(jsonResponse(200, { resolved: true }))
+      .mockResolvedValueOnce(jsonResponse(200, { importance: 0.5 }));
     await api.deleteMemory('mem-1', true);
     await api.resolveContradiction('a', 'b', 'keep_both', true);
-    expect(vi.mocked(fetch).mock.calls.map(([, init]) => init?.keepalive)).toEqual([true, true]);
+    await api.updateMemory('mem-1', { importance: 0.5 }, true);
+    expect(vi.mocked(fetch).mock.calls.map(([, init]) => init?.keepalive)).toEqual([true, true, true]);
   });
 
   it('getGraph() defaults depth to 1', async () => {
