@@ -14,6 +14,11 @@
   flex-direction: column;
 }
 
+/* Over the list's own cue too, which stands out of the list. */
+.fr-right > .ui-error-boundary {
+  z-index: 1;
+}
+
 .mp-head {
   flex: none;
   padding: 14px 16px 12px;
