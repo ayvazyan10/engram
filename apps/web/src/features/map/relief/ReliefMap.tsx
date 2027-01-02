@@ -72,8 +72,11 @@ export default function ReliefMap({ shown, area, ref, ...events }: Props) {
   useEffect(() => {
     const el = host.current!;
     const place = () => {
+      // Taken out of the page it is measured once more before the observer goes.
+      const view = el.closest('.mp-view');
+      if (!view) return;
       const root = el.getBoundingClientRect();
-      const floats = el.closest('.mp-view')!.querySelectorAll('.mp-tools > *, .mp-zoom, .mp-legend');
+      const floats = view.querySelectorAll('.mp-tools > *, .mp-zoom, .mp-legend');
       const blocks = [...floats].map((f) => f.getBoundingClientRect()).filter((b) => b.width > 0)
         .map((b): Box => [b.left - root.left, b.top - root.top, b.right - root.left, b.bottom - root.top]);
       scene.current?.resize(area, blocks);

@@ -160,7 +160,7 @@ export class ReliefScene {
   private overRoad: string | null = null;
   private raf = 0;
   private moveShadow = true;
-  /** Without a graphics card the shadows wait until the movement has come to rest. */
+  /** Without a graphics card the shadows are coarser, and wait until the movement has come to rest. */
   private slow: boolean;
   private lastBusy = 0;
   private lost: ReturnType<typeof setTimeout> | undefined;
@@ -303,7 +303,8 @@ export class ReliefScene {
     this.world?.dispose();
     this.sun.shadow.map?.dispose();
     this.renderer.dispose();
-    this.renderer.forceContextLoss();
+    // Gives the graphics memory back at once. Without a card that would wait for every frame still to be drawn.
+    if (!this.slow) this.renderer.forceContextLoss();
     this.canvas.remove();
   }
 
@@ -434,7 +435,7 @@ export class ReliefScene {
     // The shadow covers the ground and no more, so that its edges stay fine.
     const { sun } = this;
     sun.castShadow = true;
-    const side = this.shown?.phone ? 2048 : 4096;
+    const side = this.slow ? 1024 : this.shown?.phone ? 2048 : 4096;
     if (sun.shadow.mapSize.x !== side) {
       sun.shadow.mapSize.set(side, side);
       sun.shadow.map?.dispose();
@@ -472,13 +473,15 @@ export class ReliefScene {
     const { ground, model } = this;
     if (!ground || !model) return;
     const points = model.nodes.map((_, i) => this.standing(i));
+    const side = this.side?.home ?? null;
+    const small = model.nodes.length < 600;
     // The hills of a small store reach well beyond its few pegs.
-    if (model.nodes.length < 600) {
-      const room = ground.half - Math.max(...points.map(([x, , z]) => Math.max(Math.abs(x), Math.abs(z))));
-      for (const [x, , z] of [...points]) points.push([x - room * 0.8, 0, z], [x + room * 0.8, 0, z], [x, 0, z - room * 0.8], [x, 0, z + room * 0.8]);
+    const rim: Point[] = [];
+    if (small) {
+      const room = 0.8 * (ground.half - Math.max(...points.map(([x, , z]) => Math.max(Math.abs(x), Math.abs(z)))));
+      for (const [x, , z] of points) rim.push([x - room, 0, z], [x + room, 0, z], [x, 0, z - room], [x, 0, z + room]);
     }
-    const pad = this.shown?.phone ? 12 : 26;
-    this.camera.setHomes(points, this.side?.home ?? null, ground.half, pad, model.nodes.length < 600 ? 26 : 12);
+    this.camera.setHomes([...points, ...rim], side && { ...side, points: [...side.points, ...rim] }, ground.half, this.shown?.phone ? 12 : 26, small ? 26 : 12);
   }
 
   private standing(i: number): Point {
