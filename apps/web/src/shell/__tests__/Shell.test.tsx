@@ -912,7 +912,7 @@ describe('Shell keyboard', () => {
     await openAnswer();
     const limit = screen.getByRole('slider', { name: 'Longest answer' });
     press('v', {}, limit);
-    expect(window.location.hash).toBe('#/recall?q=deploy&view=links');
+    expect(window.location.hash).toBe('#/recall?q=deploy&view=relief');
     press('g', {}, limit);
     press('t', {}, limit);
     expect(useRouteStore.getState().route.name).toBe('timeline');
