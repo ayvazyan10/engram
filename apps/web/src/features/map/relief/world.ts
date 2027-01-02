@@ -63,7 +63,8 @@ function shade(ground: Ground, dark: boolean): CanvasTexture {
   return texture;
 }
 
-function blurred(from: Float32Array, size: number, radius: number): Float32Array {
+/** A running mean along the rows of a square, then along its columns. */
+export function blurred(from: Float32Array, size: number, radius: number): Float32Array {
   const pass = (read: Float32Array, step: number, line: number): Float32Array => {
     const out = new Float32Array(size * size);
     for (let l = 0; l < size; l++) {
@@ -104,6 +105,7 @@ export interface World {
   root: Group;
   /** The ground alone: a search lowers it by its scale. */
   land: Group;
+  table: Mesh<PlaneGeometry, MeshStandardMaterial>;
   sheets: Sheet[];
   /** How far the shade at the foot of the steps has given way, 1 on a flat plate where only fine lines stay. */
   flat: { value: number };
@@ -187,7 +189,7 @@ export function buildWorld(ground: Ground, nodes: readonly MapNode[], palette: P
   studs.visible = false;
 
   return {
-    root, land, sheets, flat, pegs, hot, studs, slots,
+    root, land, table, sheets, flat, pegs, hot, studs, slots,
     dispose: () => {
       shaded.dispose();
       release(root);

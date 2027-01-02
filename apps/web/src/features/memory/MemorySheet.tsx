@@ -219,7 +219,8 @@ function Sheet({ id, closing, dirty, setDirty, held }: {
       .slice(0, SHOWN_NEAR)
       .map(({ node }) => node);
   }, [model, id, hiddenIds]);
-  const linked = useRouteStore((s) => sideOf(s.route)) === 'links' && score !== undefined;
+  const side = useRouteStore((s) => sideOf(s.route));
+  const linked = (side === 'links' || side === 'galaxy') && score !== undefined;
   const [chosen, setMode] = useState<'read' | 'edit'>('read');
   const mode = held ? 'edit' : chosen;
   const [expanded, setExpanded] = useState(false);

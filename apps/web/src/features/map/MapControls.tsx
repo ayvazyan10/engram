@@ -174,6 +174,44 @@ export function ReliefLegend({ note, faults, answer }: { note: string; faults: s
   );
 }
 
+/**
+ * How to read the galaxy, folded so that it covers none of it; or what is lit
+ * there. The Faults lens says its count instead.
+ */
+export function GalaxyLegend({ asked, faults, truncated, unlinked }: { asked: 'memory' | 'way' | 'answer' | 'search' | null; faults: string | null; truncated: boolean; unlinked: string | null }) {
+  const thread = (width: number) => <LinkGlyph><path d="M1 11C4 3 10 11 13 3" strokeWidth={width} /></LinkGlyph>;
+  const star = (size: number, halo = 0) => <LinkGlyph><g fill="currentColor" stroke="none"><circle cx="7" cy="7" r={size} /><circle cx="7" cy="7" r={halo} fillOpacity="0.22" /></g></LinkGlyph>;
+  if (faults !== null) return <div className="mp-legend"><p>{faults}</p></div>;
+  if (asked) {
+    return (
+      <div className="mp-legend">
+        <ul aria-label="Legend">
+          {asked === 'search' ? <li data-swatch="asked">Found</li> : <li data-arc="asked">{thread(2.4)}{asked === 'memory' ? 'Linked directly' : asked === 'way' ? 'The way between the two' : 'How the answer is linked'}</li>}
+          {asked === 'memory' && <li>{thread(1)}One step further</li>}
+        </ul>
+      </div>
+    );
+  }
+  return (
+    <div className="mp-legend">
+      <details>
+        <summary>How to read it</summary>
+        <ul aria-label="Legend">
+          <li><LinkGlyph><path d="M7 1v12" /><ellipse cx="7" cy="7" rx="6" ry="2.4" /></LinkGlyph>Nearer the axis, used more</li>
+          <li>{thread(1.3)}Outwards, newer</li>
+          <li>{star(3.8)}Larger, more important</li>
+          <li>{star(2.2, 6)}Brighter, retained better</li>
+          <li><LinkGlyph><ellipse cx="5.4" cy="9.6" rx="5" ry="2.2" /><circle cx="11" cy="3" r="2" fill="currentColor" stroke="none" /></LinkGlyph>Off the disc, not linked to it</li>
+        </ul>
+        <p>
+          Each arm is a region. White stars are semantic, soft blue ones episodic, warm ones procedural.
+          {unlinked ? ` The links could not be loaded: ${unlinked}` : truncated ? ' Only the strongest links were returned, so some may be missing.' : ''}
+        </p>
+      </details>
+    </div>
+  );
+}
+
 /** What the links say, or what the chosen memory, way or search has lit among them. */
 export function LinksLegend({ asked, faults }: { asked: 'memory' | 'way' | 'answer' | 'search' | null; faults: string | null }) {
   const arc = (width: number) => <path d="M1 12C2 3 12 3 13 12" strokeWidth={width} />;

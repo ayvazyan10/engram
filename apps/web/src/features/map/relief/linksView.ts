@@ -8,7 +8,7 @@ import { AROUND, ring, textWidth, type Box, type Label } from './labels.js';
 import { EASE, RING_HEIGHT, THREAD, alongCord, layOutLinks, type Cord, type Hub, type LinkLayout } from './linkLayout.js';
 import type { Palette } from './palette.js';
 import { isFiltered, type Tone } from './pose.js';
-import type { Shown, SidePeg, SidePose, SideView, Stage } from './side.js';
+import type { Shown, SidePeg, SidePose, Stage, TableView } from './side.js';
 import { makeThreads, threadUniforms, type Threads } from './threads.js';
 import { put, release } from './world.js';
 
@@ -38,14 +38,14 @@ const clamp = (v: number, low = 0, high = 1) => Math.max(low, Math.min(high, v))
  * memories without links on a tray of their own. A chosen memory raises its
  * own net and everything else lies down; two memories show the way between them.
  */
-export class LinksView implements SideView {
+export class LinksView implements TableView {
   readonly root = new Group();
   readonly xs: Float32Array;
   readonly ys: Float32Array;
   readonly zs: Float32Array;
   readonly leaping: ReadonlySet<number>;
-  readonly plate: SideView['plate'];
-  readonly home: SideView['home'];
+  readonly plate: TableView['plate'];
+  readonly home: TableView['home'];
   private readonly layout: LinkLayout;
   private readonly uniforms = threadUniforms();
   private readonly cords: Threads;

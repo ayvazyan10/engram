@@ -171,3 +171,20 @@
 .rl-fault:hover {
   background: color-mix(in srgb, var(--fault) 88%, var(--ink));
 }
+
+/* Over the galaxy it is night in both colour modes: the names and lines take
+   the dark values of the tokens, so that they read on it. */
+.rl[data-night] {
+  --tool: #1B1F25;
+  --ink: #E9ECF1;
+  --ink-2: #AAB3C0;
+  --on-ink: #14171B;
+  --rule: #2B313A;
+  --accent: #6EA8FF;
+  --accent-wash: #22324B;
+  --accent-line: #3F6194;
+  --on-accent: #0F1A2B;
+  --fault: #FF6B5E;
+  --on-fault: #2A0D0A;
+  --focus: #6EA8FF;
+}

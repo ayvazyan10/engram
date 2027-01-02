@@ -11,7 +11,7 @@ import FlatMap from './FlatMap.js';
 import type { ReliefHandle } from './relief/ReliefMap.js';
 import type { Shown } from './relief/side.js';
 import { toHash, useRouteStore } from '../../shell/routeStore.js';
-import { FlatLegend, LensBar, LinksLegend, ReliefLegend, ViewMenu, ZoomControls } from './MapControls.js';
+import { FlatLegend, GalaxyLegend, LensBar, LinksLegend, ReliefLegend, ViewMenu, ZoomControls } from './MapControls.js';
 import { loadFaults, loadMap, loadTitles, useMapStore } from './mapStore.js';
 import { useLinks, useTitles, useWay } from './useLinks.js';
 import { describeNode, faultLines, honesty, inLens, namesFor, pickable, regionName, type Lens, type LensState } from './lenses.js';
@@ -32,15 +32,13 @@ interface Props {
 
 /** The views drawn by a part of their own. */
 const VIEWS = [
-  // The sky stands in for the galaxy.
-  { id: 'galaxy', label: 'Galaxy', load: () => import('./views/SkyView.js') },
   { id: 'sky', label: 'Sky', load: () => import('./views/SkyView.js') },
   { id: 'landscape', label: 'Landscape', load: () => import('./views/LandscapeView.js') },
   { id: 'river', label: 'River', load: () => import('./views/RiverView.js') },
   { id: 'pulse', label: 'Pulse', load: () => import('./views/PulseView.js') },
 ].map((view) => ({ ...view, Component: lazy(view.load) }));
 /** All that are picked on the map rather than with the switch. */
-const MORE_VIEWS = [{ id: 'flat', label: 'Flat map' }, ...VIEWS.filter((view) => view.id !== 'galaxy')];
+const MORE_VIEWS = [{ id: 'flat', label: 'Flat map' }, ...VIEWS];
 
 /** three.js comes with the relief, so it is fetched when the map is there to be drawn. If it cannot be, the flat map stays. */
 const ReliefMap = lazy(() => import('./relief/ReliefMap.js').catch(() => ({ default: NoRelief as never })));
@@ -51,6 +49,9 @@ function NoRelief({ onLost }: { onLost: () => void }) {
   useEffect(onLost, []);
   return null;
 }
+
+/** What each side is called where it cannot be drawn yet. */
+const SAID = { galaxy: ['galaxy is', 'galaxy needs'], relief: ['relief is', 'relief needs'], links: ['links are', 'links need'] } as const;
 
 /** The flat map steps in when the relief takes longer than this; a shorter wait would only flicker. */
 const PATIENCE_MS = 500;
@@ -64,8 +65,8 @@ const DEFAULT_THRESHOLD = 0.05;
 
 /**
  * The centre of the window: the map of every memory, placed by meaning, and
- * its tools. It is a relief, or the links between the memories drawn from the
- * same model; the flat map stands in while that is on its way and where there
+ * its tools. It is a galaxy, a relief, or the links between the memories, all
+ * drawn from the same model; the flat map stands in while that is on its way and where there
  * is no 3D. The list beside it (features/list), the tree
  * and the field share its state through mapStore and memoryStore. Search
  * raises its results; an opened region is flown to; the keyboard walks from
@@ -76,7 +77,10 @@ export default function MapView({ area }: Props) {
   const active = VIEWS.find((view) => view.id === mapView(route));
   const isMap = !active;
   const flat = route.params.view === 'flat';
-  const onLinks = sideOf(route) === 'links';
+  const side = sideOf(route);
+  const onLinks = side === 'links';
+  /** The sides that draw the links: there an open memory shows its own, and a second one the way to it. */
+  const linked = onLinks || side === 'galaxy';
   const asking = route.name === 'recall';
   const marks = useRecall((s) => s.marks);
   const answer = useRecall((s) => s.data);
@@ -88,7 +92,7 @@ export default function MapView({ area }: Props) {
   };
   const { status, error, model, payload, lens, cutDays, regionId, focusId, hoverId, names: given, arrivals, faults, faultError, faultsTruncated, road, overRoad, path } = useMapStore();
   const { setLens, setRegion, setFocus, setHover, setRoad, setPath } = useMapStore.getState();
-  const links = useLinks();
+  const links = useLinks(side === 'galaxy');
   const way = useWay(links);
   const titleOf = useTitles();
   const { searchQuery, searchScope, searchResults, weakerResults, projectFilter, hiddenIds } = useMemoryStore();
@@ -133,10 +137,10 @@ export default function MapView({ area }: Props) {
     };
   }, [wanted]);
 
-  // The Links view and the Faults lens load the links the first time either opens on this map.
+  // The views that draw them and the Faults lens load the links the first time one opens on this map.
   useEffect(() => {
-    if ((lens === 'faults' || onLinks) && faults === null && model) void loadFaults();
-  }, [lens, onLinks, faults, model]);
+    if ((lens === 'faults' || linked) && faults === null && model) void loadFaults();
+  }, [lens, linked, faults, model]);
 
   const scopedSearch = searchQuery && searchScope === projectFilter;
   // An answer takes the search's place: what is given first, then what was left out.
@@ -207,12 +211,12 @@ export default function MapView({ area }: Props) {
         links,
         road: onLinks && links?.roads.some((r) => r.key === road) ? road : null,
         overRoad,
-        way: onLinks ? (way?.steps ?? null) : null,
+        way: linked ? (way?.steps ?? null) : null,
         arrivals,
         still: reduced,
         phone,
       },
-    [asked, focusId, pointed, nameOf, titleOf, lines, onLinks, links, road, overRoad, way, arrivals, reduced, phone]
+    [asked, focusId, pointed, nameOf, titleOf, lines, onLinks, linked, links, road, overRoad, way, arrivals, reduced, phone]
   );
 
   // A memory that arrives while the map is open is said as well as shown.
@@ -249,10 +253,10 @@ export default function MapView({ area }: Props) {
     shownRegion.current = regionId;
   }, [regionId, area.left, area.right, camera]);
 
-  // What is chosen in the Links view gives way to a memory, a search, and another view.
+  // A chosen road or way gives way to a memory, a search, and a view that cannot show it.
   useEffect(() => {
-    if (selectedId || hits || span || !onLinks) setRoad(null);
-  }, [selectedId, hits, span, onLinks, setRoad]);
+    if (selectedId || hits || span || !linked || (!onLinks && useMapStore.getState().road)) setRoad(null);
+  }, [selectedId, hits, span, linked, onLinks, setRoad]);
 
   // Escape gives up a road or a way, wherever the focus is.
   const chosen = road !== null || path !== null;
@@ -265,26 +269,26 @@ export default function MapView({ area }: Props) {
     return () => removeEventListener('keydown', onEscape);
   }, [chosen, setRoad]);
 
-  // The days strip marks when the open memory was stored, and in the Links view what belongs to it, or to a way.
+  // The days strip marks when the open memory was stored, and where links are drawn what belongs to it, or to a way.
   useEffect(() => {
     const at = selectedId && model ? model.at.get(selectedId) : undefined;
     const days = (list: readonly number[]) => list.map((i) => model!.created[i]!);
-    if (onLinks && links && way) markDays(days([way.from, way.to]), days(way.steps ?? [way.from, way.to]), 'this way');
-    else if (at !== undefined && onLinks && links) markDays(days([at]), days([at, ...links.bonds[at]!.map((bond) => bond.to)]), 'it and its links');
+    if (linked && links && way) markDays(days([way.from, way.to]), days(way.steps ?? [way.from, way.to]), 'this way');
+    else if (at !== undefined && linked && links) markDays(days([at]), days([at, ...links.bonds[at]!.map((bond) => bond.to)]), 'it and its links');
     else if (at !== undefined) markDays(days([at]), days([at]), 'the open memory');
     return () => markDays([], [], '');
-  }, [onLinks, links, model, way, selectedId]);
+  }, [linked, links, model, way, selectedId]);
 
   // Names that several memories share are told apart by their first words, where they will be read.
   useEffect(() => {
-    if (!onLinks || !model) return;
+    if (!linked || !model) return;
     if (selectedId) void loadTitles(selectedId);
     for (const i of way?.steps ?? []) void loadTitles(model.nodes[i]!.id);
-  }, [onLinks, model, selectedId, way]);
+  }, [linked, model, selectedId, way]);
 
-  /** A memory picked on the map. In the Links view a second one asks for the way from the first. */
+  /** A memory picked on the map. Where links are drawn a second one asks for the way from the first. */
   const open = (id: string) => {
-    if (onLinks && inRelief && selectedId && selectedId !== id && model?.at.has(selectedId)) {
+    if (linked && inRelief && selectedId && selectedId !== id && model?.at.has(selectedId)) {
       selectNeuron(null);
       setPath({ from: selectedId, to: id });
       setFocus(id);
@@ -385,6 +389,7 @@ export default function MapView({ area }: Props) {
       ) : ready ? (
         <div
           className="mp-map"
+          data-night={(side === 'galaxy' && (relief === 'coming' || relief === 'drawn')) || undefined}
           role="application"
           aria-roledescription="map"
           aria-label={`Memory map, ${count.toLocaleString('en-US')} memories in ${model.regions.length} regions`}
@@ -478,11 +483,13 @@ export default function MapView({ area }: Props) {
         <>
           {!flat && (relief === 'late' || relief === 'none') && (
             <p className="mp-instead" role="status">
-              {relief === 'late' ? `This is the flat map. The ${onLinks ? 'links are' : 'relief is'} on the way.` : `This is the flat map: the ${onLinks ? 'links need' : 'relief needs'} 3D drawing, which is not available here.`}
+              {relief === 'late' ? `This is the flat map. The ${SAID[side!][0]} on the way.` : `This is the flat map: the ${SAID[side!][1]} 3D drawing, which is not available here.`}
             </p>
           )}
           {lens === 'time' ? null : inRelief && onLinks ? (
             <LinksLegend asked={way ? 'way' : selectedId && model.at.has(selectedId) ? 'memory' : marks ? 'answer' : hits ? 'search' : null} faults={faultNote} />
+          ) : inRelief && side === 'galaxy' ? (
+            <GalaxyLegend asked={way ? 'way' : selectedId && model.at.has(selectedId) ? 'memory' : marks ? 'answer' : hits ? 'search' : null} faults={faultNote} truncated={faultsTruncated} unlinked={faultError} />
           ) : inRelief ? (
             <ReliefLegend note={honesty(payload)} faults={faultNote} answer={marks !== null} />
           ) : (
