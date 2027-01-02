@@ -9,8 +9,23 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ## [Unreleased]
 
+The dashboard has a new design, in light and dark, and a new map.
+
+### Added
+
+- The map shows your memories in three views, and a switch you can drag turns one into the next. **Galaxy** opens first: each memory is a star, each link a thread. **Relief** is higher where more is known. **Links** shows the roads between regions, the net of a memory and the shortest way between two.
+- **Ask** shows on the map what your AI would be told: the memories numbered in their order, why each was taken, the exact text, and a limit to drag.
+- A strip of days under the map. Pick one or more, and the map and the list show what was stored then.
+- The importance of an open memory can be moved by hand and is saved by itself.
+
+### Changed
+
+- One window instead of a rail of pages: a bar on top with one field for searching and asking, a tree on the left with what waits for you, projects and regions, and a line on the state of the server at the bottom. All earlier links to a screen work.
+- The earlier map is the **Flat map** under **More views**, beside Sky, Landscape, River and Pulse. It also stands in where the browser has no 3D.
+
 ### Fixed
 
+- A note file that was imported or mirrored is called by its description on the map and in Review, not `---`.
 - The demo script of the repository (`npx tsx scripts/demo.ts`) works with the new search model. It stopped in 0.23.0. Installed versions were not affected.
 - `pnpm db:generate` and `pnpm db:migrate` in the repository root do their work again. They did nothing and reported success, also in CI.
 - The error for `ENGRAM_DATABASE=postgresql` links to the cloud sync guide of this repository.
