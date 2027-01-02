@@ -106,6 +106,17 @@ describe('what an open memory is linked with', () => {
     expect(rows[1]).toHaveTextContent('Very close, Release · npm');
   });
 
+  it('promises the way to a second memory only while nothing else is asked', () => {
+    render(<LinkedWith id="b" />);
+    const hint = () => screen.queryByText(/Pick a second memory/);
+    expect(hint()).toBeInTheDocument();
+    act(() => useMemoryStore.setState({ searchQuery: 'sync' }));
+    expect(hint()).not.toBeInTheDocument();
+    act(() => useMemoryStore.setState({ searchQuery: '' }));
+    act(() => useDays.setState({ span: { from: 0, to: 1 } }));
+    expect(hint()).not.toBeInTheDocument();
+  });
+
   it('says so when it is linked to nothing', () => {
     render(<LinkedWith id="c" />);
     expect(screen.getByText(/Not linked to any other/)).toBeInTheDocument();

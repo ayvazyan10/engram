@@ -220,6 +220,22 @@
   }
 }
 
+/* The narrowest centre between two columns. */
+@media (min-width: 801px) and (max-width: 880px) {
+  .dy-head {
+    gap: 6px;
+    padding-inline: 10px;
+  }
+
+  .dy-head nav {
+    gap: 8px;
+  }
+
+  .dy-ticks span:nth-last-of-type(-n + 2) {
+    display: none;
+  }
+}
+
 @media (max-width: 800px) {
   .dy-scrub {
     padding: 4px 12px 8px;

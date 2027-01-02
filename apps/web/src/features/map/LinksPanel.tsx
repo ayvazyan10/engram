@@ -3,10 +3,13 @@ import { format } from 'date-fns';
 import { Icon } from '../../shell/icons.js';
 import { useRouteStore } from '../../shell/routeStore.js';
 import { sideOf } from '../../shell/switch/sides.js';
+import { useMemoryStore } from '../../store/memoryStore.js';
 import { useNeuralStore } from '../../store/neuralStore.js';
+import { useDays } from '../days/daysStore.js';
 import Cue from '../list/Cue.js';
 import Grab, { useSnap } from '../list/Grab.js';
 import { TypeMark } from '../memory/MemoryRow.js';
+import { useRecall } from '../recall/recallStore.js';
 import { nearness, oneFurther, type Link, type Links, type Road } from './lib/links.js';
 import type { MapModel } from './lib/model.js';
 import { namesFor, regionName } from './lenses.js';
@@ -58,6 +61,10 @@ export function LinkedWith({ id }: { id: string }) {
   const titleOf = useTitles();
   const nameOf = useRegionNames();
   const inGalaxy = useRouteStore((s) => sideOf(s.route)) === 'galaxy';
+  // While something else is asked a second memory opens, and no way is shown.
+  const searching = useMemoryStore((s) => s.searchQuery !== '');
+  const days = useDays((s) => s.span !== null);
+  const answer = useRecall((s) => s.marks !== null);
   const i = model?.at.get(id);
   if (!model || !links || i === undefined) return null;
   // What contradicts it has a section of its own in the column, with the way to settle it.
@@ -77,7 +84,7 @@ export function LinkedWith({ id }: { id: string }) {
         Linked with {number(bonds.length)}
         <small>one step further {number(oneFurther(links, i).size)} more</small>
       </h3>
-      <p>Pick a second memory on the map to see the way to it.</p>
+      {!searching && !days && !answer && <p>Pick a second memory on the map to see the way to it.</p>}
       {bonds.map(({ to, link }) => {
         const near = links.links[link]!;
         const { regionId } = model.nodes[to]!;
