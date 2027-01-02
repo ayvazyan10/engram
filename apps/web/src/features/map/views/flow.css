@@ -1,6 +1,12 @@
 /* The top padding keeps the heading below the Map view switcher, as .v3-heading does. */
 .flow-view { box-sizing: border-box; width: 100%; min-width: 0; max-width: 1440px; margin: 0 auto; padding: 76px 16px 28px; color: var(--ink); background: var(--paper); font-family: var(--font); }
 .flow-view *, .flow-view *::before, .flow-view *::after { box-sizing: border-box; }
+/* Every memory here is a round dot: its type is told by a hue, and named in ink. */
+.flow-view { --sem: #1f5ed9; --epi: #ad36a7; --pro: #00977c; }
+:root[data-theme="dark"] .flow-view { --sem: #447be4; --epi: #bf56b9; --pro: #05a388; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .flow-view { --sem: #447be4; --epi: #bf56b9; --pro: #05a388; }
+}
 .flow-head h1 { margin: 0 0 6px; font-size: clamp(24px, 3.2vw, 38px); font-weight: 720; font-stretch: 125%; letter-spacing: -.015em; line-height: 1.05; }
 .flow-head > p { max-width: 72ch; margin: 0 0 12px; color: var(--ink-2); font-size: 15px; line-height: 1.45; }
 .flow-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; list-style: none; margin: 12px 0; padding: 0; font-size: 12px; color: var(--ink-2); }
@@ -62,5 +68,6 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .flow-radial, :root:not([data-theme="light"]) .flow-river-stage { background: radial-gradient(closest-side, #142a2f 0%, transparent 100%); }
 }
-@media (max-width: 900px) { .flow-pulse-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }.flow-context-list { max-height: none; } }
+/* Between the two columns of the window. */
+@media (max-width: 1180px) { .flow-pulse-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }.flow-context-list { max-height: none; } }
 @media (max-width: 600px) { .flow-view { padding: 76px 12px 24px; }.flow-head > p { font-size: 14px; }.flow-river-stage { height: 58vh; }.flow-query strong { font-size: 12px; }.flow-query small { font-size: 9px; } }

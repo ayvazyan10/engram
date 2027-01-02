@@ -76,7 +76,7 @@ export default function PulseView({ payload }: { payload: MapPayload }) {
         <div className="flow-tools" aria-label="Suggested questions">{[...payload.regions].sort((a, b) => b.count - a.count).slice(0, 3).map((region) => <button type="button" key={region.id} onClick={() => ask(region.autoName)}>{region.autoName}</button>)}</div></>}
       <ul className="flow-legend" aria-label="Pulse legend">
         <li>● vector match</li><li>○ graph expansion</li><li>⌒ pulled in by (inferred link)</li><li>◌ dashed = graph, source unknown</li><li>dot size = tokens</li>
-        <li className="flow-sem">● semantic</li><li className="flow-epi">● episodic</li><li className="flow-pro">● procedural</li>
+        <li><span className="flow-sem">●</span> semantic</li><li><span className="flow-epi">●</span> episodic</li><li><span className="flow-pro">●</span> procedural</li>
       </ul>
     </header>
     {note && <p className="flow-note" role="status">{note}</p>}
@@ -87,7 +87,7 @@ export default function PulseView({ payload }: { payload: MapPayload }) {
         <svg width={size} height={size} viewBox={`${-size / 2} ${-size / 2} ${size} ${size}`} aria-label="Candidates by rank and region" onClick={() => setFocus(null)}>
           <defs>
             <filter id={`${prefix}-glow`} x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation={model.narrow ? 2.5 : 4} /></filter>
-            <radialGradient id={`${prefix}-wave`}><stop offset="70%" stopColor="var(--sem)" stopOpacity={0} /><stop offset="97%" stopColor="var(--sem)" stopOpacity={0.22} /><stop offset="100%" stopColor="var(--sem)" stopOpacity={0} /></radialGradient>
+            <radialGradient id={`${prefix}-wave`}><stop offset="70%" stopColor="var(--ink)" stopOpacity={0} /><stop offset="97%" stopColor="var(--ink)" stopOpacity={0.22} /><stop offset="100%" stopColor="var(--ink)" stopOpacity={0} /></radialGradient>
             {model.sectors.map((sector, i) => <path key={sector.id} id={`${prefix}-rim${i}`} d={rimPath(sector.start, sector.end, model.outer + (model.narrow ? 13 : 20)).path} />)}
           </defs>
           {model.sectors.map((sector, i) => <path key={sector.id} d={arc()({ innerRadius: model.center + 6, outerRadius: model.outer + 8, startAngle: sector.start + Math.PI / 2, endAngle: sector.end + Math.PI / 2 }) ?? ''} fill={i % 2 ? 'var(--wash)' : 'var(--wash-2)'} />)}
@@ -106,7 +106,7 @@ export default function PulseView({ payload }: { payload: MapPayload }) {
           })}
           {data && !reduced && elapsed >= START_MS && elapsed < START_MS + WAVE_MS + 400 && <g pointerEvents="none" opacity={waveAlpha}>
             <circle r={model.center} transform={`scale(${waveRadius / model.center})`} fill={`url(#${prefix}-wave)`} />
-            <circle r={model.center} transform={`scale(${waveRadius / model.center})`} fill="none" stroke="var(--sem)" strokeWidth={1.6} vectorEffect="non-scaling-stroke" />
+            <circle r={model.center} transform={`scale(${waveRadius / model.center})`} fill="none" stroke="var(--ink)" strokeWidth={1.6} vectorEffect="non-scaling-stroke" />
           </g>}
           {model.items.map((item) => {
             const puller = model.items.find((p) => p.id === item.puller);
@@ -131,7 +131,7 @@ export default function PulseView({ payload }: { payload: MapPayload }) {
               </g>
             </g>;
           })}
-          <g pointerEvents="none"><circle r={model.center} fill="var(--raised)" stroke="var(--sem)" strokeWidth={1.5} />
+          <g pointerEvents="none"><circle r={model.center} fill="var(--raised)" stroke="var(--ink)" strokeWidth={1.5} />
             <foreignObject x={-model.center + 5} y={-model.center * 0.7} width={model.center * 2 - 10} height={model.center * 1.4}>
               <div className="flow-query" title={query || 'Your question'}><strong>{query ? `“${query}”` : 'Your question'}</strong><small>{data ? `${data.candidates} candidates · ${data.latencyMs} ms` : 'Start a recall'}</small></div>
             </foreignObject>
@@ -141,7 +141,7 @@ export default function PulseView({ payload }: { payload: MapPayload }) {
           <strong>{active.label}</strong><span>{payload.regions.find((r) => r.id === active.regionId)?.name ?? 'Not on the map'} · {active.type}</span>
           <span>Rank {active.rank} · score {active.score.toFixed(3)} · similarity {active.similarity.toFixed(3)}</span>
           <span>{active.tokens} tokens · {active.via === 'vector' ? 'vector match' : active.puller ? `graph expansion, inferred link from “${model.items.find((p) => p.id === active.puller)?.label}”` : 'graph expansion, source unknown'}</span>
-          <span className={active.included ? 'flow-pro' : 'flow-fault'}>{active.why}</span>
+          <span className={active.included ? undefined : 'flow-fault'}>{active.why}</span>
           <button type="button" onClick={() => open(active.id)}>Open</button>
         </div>}
       </div>
